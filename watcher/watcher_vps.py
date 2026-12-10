@@ -15,8 +15,7 @@ def raw(sha, path):
     with urllib.request.urlopen(req, timeout=20) as r: return r.read().decode(errors="replace")
 def collect(db, sha):
     detail=api(f"/commits/{sha}"); files=[f["filename"] for f in detail.get("files",[])]
-    reports=[f for f in files if any(fnmatch.fnmatch(Path(f).name,g) for g in
-             ["*DELIVERY_REPORT.md","*TEST_REPORT*.md","*EVIDENCE_INDEX*.md","*SHA256SUMS*.txt","*MANIFEST*.md"])]
+    reports=[f for f in files if Path(f).suffix in (".md",".txt",".py",".yml",".yaml",".json")]
     blob={f["filename"]:f.get("sha") for f in detail.get("files",[])}
     out=[f"# Delivery event",f"- delivery_sha: {sha}",
          f"- parents: {[p['sha'] for p in detail.get('parents',[])]}",

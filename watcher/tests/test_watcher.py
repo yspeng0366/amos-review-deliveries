@@ -16,4 +16,12 @@ class T(unittest.TestCase):
     def test_lock_contention(self):
         import fcntl; f=open(f"{self.d}/watcher.lock","w"); fcntl.flock(f,fcntl.LOCK_EX)
         self.assertEqual(self.w.main(),0)
+class T2(T):
+    def test_bootstrap_and_duplicate(self):
+        self.w.api=lambda p: {"sha":"abc123"}
+        self.assertEqual(self.w.main(),0); self.assertEqual(self.w.main(),0)
+    def test_head_fetch_failure(self):
+        self.w.api=lambda p: (_ for _ in ()).throw(RuntimeError("down"))
+        self.assertEqual(self.w.main(),1)
+
 if __name__=="__main__": unittest.main(verbosity=2)
