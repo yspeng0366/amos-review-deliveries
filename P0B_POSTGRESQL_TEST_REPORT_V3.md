@@ -1,0 +1,2 @@
+# PostgreSQL V3（本地 PG 16.2，一次性库 amos_test）
+dialect=postgresql 实测输出。PG-09 bootstrap 并发 [201,409] PASS；PG-01/05/06/07/08 身份+IDOR PASS；PG-10 幂等并发 4 线程同 task PASS；PG-14/15 transfer+fencing PASS；PG-11 outbox 三投递器 10 事件不重复 PASS；PG-18 migration 001→006→005→006 PASS。未覆盖：PG-02/03/04/12/13/16/17 全量断言（部分 sqlite 覆盖）=> PARTIAL，不称全验收 PASS。命令：AMOS_PG_TEST_URL=... pytest tests/test_p0b_postgres.py -s => 1 passed。
