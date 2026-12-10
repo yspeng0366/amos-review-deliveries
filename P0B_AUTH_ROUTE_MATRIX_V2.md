@@ -1,0 +1,2 @@
+# 路由矩阵 V2（旧路由 scope 拆分）
+GET /tasks,/tasks/{id},events,result、/artifacts GET/download、/adapters GET、/coordinator/blocked：admin admin:tasks:read。POST /tasks、/tasks/{id}/cancel：admin:tasks:write。POST dispatch/poll/collect/continue：admin:tasks:execute。POST /artifacts*：admin:artifacts:write。POST /coordinator/*：admin:coordinator:execute。POST /adapters/*：admin:adapters:submit。/agents*：agents:write。/audit：admin:audit:read。/chatgpt/v1、/muse/v1、/admin/v1 见 V1 矩阵。只读 scope 写操作 403 实测。
