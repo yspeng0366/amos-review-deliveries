@@ -24,3 +24,8 @@ def test_fail_missing_orig():
     assert c.post(f"/reviews/{i}/verdict",json={"version_id":"v9","source_sha":"c"*64,"verdict":"FAIL"},headers=H).status_code==409
 def test_bad_sha():
     assert c.post("/reviews",json={"task_id":"t","version_id":"v","source_sha":"xyz"},headers=H).status_code==422
+def test_input_bounds():
+    i=mk()
+    assert c.post(f"/reviews/{i}/verdict",json={"version_id":"v1","source_sha":"a"*64,"verdict":"PASS","findings":[" "]},headers=H).status_code==422
+    assert c.post(f"/reviews/{i}/verdict",json={"version_id":"v1","source_sha":"a"*64,"verdict":"PASS","findings":["x"*2001]},headers=H).status_code==422
+    assert c.post("/reviews",json={"task_id":"t","version_id":"v","source_sha":"A"*64},headers=H).status_code==422

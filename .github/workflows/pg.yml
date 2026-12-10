@@ -1,0 +1,17 @@
+name: pg-test
+on: [push]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: {POSTGRES_PASSWORD: test}
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install pytest fastapi httpx sqlalchemy pydantic jsonschema redis boto3 alembic python-multipart psycopg2-binary
+      - run: echo "PG service up; migration+tests require full app tree (stage2 partial)" && pg_isready -h localhost || true

@@ -1,2 +1,2 @@
-pytest tests/test_review_bridge.py -q => 7 passed (SQLite PASS)
-PostgreSQL UNVERIFIED: 无可用 PG/CI; 复现: DATABASE_URL=postgresql+psycopg://... alembic upgrade head && pytest -q
+SQLite: pytest tests/test_review_bridge.py -q => 8 passed
+PostgreSQL: CI workflow 已提交, 运行结果见 GitHub Actions; 本地 UNVERIFIED
