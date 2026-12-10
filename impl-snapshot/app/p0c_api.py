@@ -1,7 +1,8 @@
 """P0-C1 Muse execution protocol endpoints."""
-import json, re, time
+import asyncio, json, re, time
 from datetime import timedelta
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
@@ -44,29 +45,34 @@ class ResultIn(BaseModel):
     error: dict | None = None
 
 @router.post("/muse/v1/tasks/claim")
-def claim(body: ClaimIn, ctx=Depends(require_principal(["muse"], ["tasks:claim"])),
+async def claim(request: Request, body: ClaimIn, ctx=Depends(require_principal(["muse"], ["tasks:claim"])),
           db: Session = Depends(get_db)):
     if any(not t.strip() for t in body.supported_task_types):
         raise HTTPException(422, detail={"code": "invalid_task_type"})
-    check_claim_rate(db, ctx.principal_id)
+    await run_in_threadpool(check_claim_rate, db, ctx.principal_id)
     holder = None
     try:
         if body.wait_seconds > 0:
-            holder = acquire_slots(db, ctx.principal_id, body.wait_seconds)
+            holder = await run_in_threadpool(acquire_slots, db, ctx.principal_id, body.wait_seconds)
             deadline = time.time() + body.wait_seconds
-            while True:
-                available = db.query(Task).filter(
+            def _available():
+                a = db.query(Task).filter(
                     Task.status == "queued", Task.task_type.in_(body.supported_task_types),
                     Task.claim_count < MAX_CLAIMS).first()
                 db.rollback()
+                return a
+            while True:
+                if await request.is_disconnected():
+                    return {"tasks": []}  # finally releases slots promptly
+                available = await run_in_threadpool(_available)
                 if available or time.time() >= deadline:
                     break
-                time.sleep(0.5)
-        return do_claim(db, ctx, body.supported_task_types, body.capabilities,
-                        body.max_tasks, body.claim_request_id)
+                await asyncio.sleep(0.5)
+        return await run_in_threadpool(do_claim, db, ctx, body.supported_task_types,
+                        body.capabilities, body.max_tasks, body.claim_request_id)
     finally:
         if holder:
-            try: release_slots(db, holder)
+            try: await run_in_threadpool(release_slots, db, holder)
             except Exception: db.rollback()
 
 def _commit_or_503(db):
@@ -143,6 +149,9 @@ def result(task_id: str, body: ResultIn, ctx=Depends(require_principal(["muse"],
         return {"task_id": task_id, "status": EXT.get(t.status), "idempotent_replay": True}
     t = validate_lease(db, ctx, task_id, body.lease_id, body.fencing_token, "task.result",
                        execution_id=body.execution_id)
+    if t.cancel_requested:
+        # cancel-request committed first wins; result must go through cancel-ack
+        deny(db, ctx, "task.result", task_id, 409, "cancel_requested")
     t.status = body.status
     t.result = {"schema_version": "1.0", "status": body.status, "summary": body.summary,
                 "output": body.output, "error": body.error,

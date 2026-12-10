@@ -136,6 +136,40 @@ except HTTPException as e: print(e.status_code)
         print(f"PG-22b HTTP long-poll waited {dt:.1f}s empty, slots released: PASS")
     finally:
         srv.terminate(); srv.wait(timeout=10)
+    # PG-22c HTTP overload 429 + client disconnect prompt slot release (real uvicorn)
+    srv=spawn("import uvicorn; uvicorn.run('app.api:app',host='127.0.0.1',port=18742)",{"LONG_POLL_GLOBAL_MAX":"4"})
+    try:
+        import urllib.request, urllib.error, socket as _sock
+        for _ in range(50):
+            try: urllib.request.urlopen("http://127.0.0.1:18742/health",timeout=2); break
+            except Exception: _time.sleep(0.3)
+        holders=[acquire_slots(db,m.id,25) for m in muses[:4]]
+        req=urllib.request.Request("http://127.0.0.1:18742/muse/v1/tasks/claim",
+            data=_json.dumps({"supported_task_types":["nope"],"claim_request_id":uuid.uuid4().hex,"wait_seconds":3}).encode(),
+            headers={"Content-Type":"application/json","Authorization":f"Bearer {tok}"})
+        try:
+            urllib.request.urlopen(req,timeout=15); assert False, "expected 429"
+        except urllib.error.HTTPError as e: assert e.code==429, e.code
+        for h in holders: release_slots(db,h)
+        db.expire_all(); assert db.query(LongPollSlot).filter_by(scope="global").count()==0; db.rollback()
+        # disconnect while waiting: raw socket, close after slots held
+        body=_json.dumps({"supported_task_types":["nope"],"claim_request_id":uuid.uuid4().hex,"wait_seconds":25}).encode()
+        sk=_sock.create_connection(("127.0.0.1",18742),timeout=5)
+        sk.sendall(b"POST /muse/v1/tasks/claim HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nAuthorization: Bearer "+tok.encode()+b"\r\nContent-Length: "+str(len(body)).encode()+b"\r\nConnection: close\r\n\r\n"+body)
+        held=0
+        for _ in range(20):
+            _time.sleep(0.3); db.expire_all(); held=db.query(LongPollSlot).filter_by(scope="global").count(); db.rollback()
+            if held==1: break
+        assert held==1, held
+        t_disc=_time.time(); sk.close()
+        freed=None
+        for _ in range(20):
+            _time.sleep(0.3); db.expire_all(); n=db.query(LongPollSlot).filter_by(scope="global").count(); db.rollback()
+            if n==0: freed=_time.time()-t_disc; break
+        assert freed is not None and freed<5, freed
+        print(f"PG-22c HTTP overload 429 no leak + disconnect slot freed in {freed:.1f}s: PASS")
+    finally:
+        srv.terminate(); srv.wait(timeout=10)
     # PG-23 mixed-G startup rejection (real subprocess startup gate, both directions after switch)
     def startup(g,pool="20",overflow="10"):
         code="from app.api import _startup; _startup(); print('STARTED')"
@@ -145,6 +179,10 @@ except HTTPException as e: print(e.status_code)
     rc,out=startup(4); assert rc==0 and "STARTED" in out, out[-500:]
     rc,out=startup(4,pool="5"); assert rc!=0 and "pool budget" in out, out[-500:]
     rc,out=startup(4,pool="7",overflow="0"); assert rc!=0 and "pool budget" in out, out[-500:]
+    db.expire_all(); cfg=db.get(LongPollConfig,1); cfg.state="draining"; cfg.pending_g=2; db.commit()
+    rc,out=startup(4); assert rc!=0 and "draining" in out, out[-500:]
+    db.expire_all(); cfg=db.get(LongPollConfig,1); cfg.state="active"; cfg.pending_g=None; db.commit()
+    rc,out=startup(4); assert rc==0, out[-500:]
     print("PG-23a startup gate: mixed-G/draining/pool fail-fast, legal starts: PASS")
     # PG-23b drain switch while slots held + sampling + kill-mid-drain + timeout abort
     holders=[acquire_slots(db,m.id,10) for m in muses[:4]]
@@ -187,7 +225,7 @@ except HTTPException as e: print(e.status_code)
     tid2=mk_expired(); t0=_time.time()
     sc=spawn("from app.scanner import main; main()",scan_env)
     try:
-        _time.sleep(2)
+        _time.sleep(4)  # several scanner transactions on dedicated lock conn
         sc2=spawn("from app.scanner import main; main()",scan_env)
         out2,err2=sc2.communicate(timeout=30)
         assert "another instance" in out2, out2+err2
@@ -201,16 +239,21 @@ except HTTPException as e: print(e.status_code)
         sc.kill(); sc.wait()
     tid3=mk_expired()
     sc=spawn("from app.scanner import main; main()",scan_env)
+    _time.sleep(0.3); sc.kill(); sc.wait()  # SIGKILL same task mid-handling window
+    db.expire_all(); st_at_kill=db.get(Task,tid3).status; db.rollback()
+    sc=spawn("from app.scanner import main; main()",scan_env)  # restart recovers
     try:
         for _ in range(40):
             _time.sleep(0.5); db.expire_all(); st=db.get(Task,tid3).status; db.rollback()
             if st=="timed_out": break
-        assert st=="timed_out"
+        assert st=="timed_out", (st_at_kill,st)
+        sc.kill(); sc.wait()  # kill again post-transition, restart once more
+        sc=spawn("from app.scanner import main; main()",scan_env)
         _time.sleep(3)
         db.expire_all()
         ev=db.query(TaskEvent).filter_by(task_id=tid3,event_type="task.timed_out").count(); db.rollback()
         assert ev==1, ev
-        print("PG-24b scanner kill/restart adjudicates, no duplicate event: PASS")
+        print(f"PG-24b scanner SIGKILL same task (state at kill={st_at_kill}) + restart x2, exactly one event: PASS")
     finally:
         sc.kill(); sc.wait()
     # PG-25 lease races dual-process via real HTTP endpoints (TestClient per process)
@@ -251,9 +294,25 @@ with TestClient(app, raise_server_exceptions=False) as c:
     codes=race([("POST",f"/chatgpt/v1/tasks/{tid}/cancel",None,ctok),
                 ("POST",f"/muse/v1/tasks/{tid}/result",{"schema_version":"1.0","lease_id":lid,"fencing_token":7,"execution_id":eid,"status":"succeeded","summary":"x"},mtok)])
     db.expire_all(); t=db.get(Task,tid); st,cr=t.status,t.cancel_requested; db.rollback()
-    assert not (st=="succeeded" and cr), (codes,st,cr)
-    assert st in ("succeeded","running"), (codes,st)
-    print("PG-25b cg-cancel vs result race serialized:",codes,st,"cancel_requested=",cr,"PASS")
+    assert sorted(codes) in ([200,409],[202,409]), codes  # exactly one winner
+    if codes[0]==202: assert st=="running" and cr is True, (codes,st,cr)
+    else: assert codes[1]==200 and st=="succeeded" and cr is False, (codes,st,cr)
+    print("PG-25b cg-cancel vs result race first-committer-wins:",codes,st,"cancel_requested=",cr,"PASS")
+    # both lock orders deterministically via TestClient
+    from fastapi.testclient import TestClient
+    from app.api import app as _app
+    with TestClient(_app, raise_server_exceptions=False) as c:
+        tid,lid,eid=mk_running()
+        r1=c.post(f"/chatgpt/v1/tasks/{tid}/cancel",headers={"Authorization":f"Bearer {ctok}"})
+        r2=c.post(f"/muse/v1/tasks/{tid}/result",json={"schema_version":"1.0","lease_id":lid,"fencing_token":7,"execution_id":eid,"status":"succeeded","summary":"x"},headers={"Authorization":f"Bearer {mtok}"})
+        db.expire_all(); t=db.get(Task,tid); assert (r1.status_code,r2.status_code)==(202,409),(r1.status_code,r2.status_code)
+        assert t.status=="running" and t.cancel_requested is True; db.rollback()
+        tid,lid,eid=mk_running()
+        r1=c.post(f"/muse/v1/tasks/{tid}/result",json={"schema_version":"1.0","lease_id":lid,"fencing_token":7,"execution_id":eid,"status":"succeeded","summary":"x"},headers={"Authorization":f"Bearer {mtok}"})
+        r2=c.post(f"/chatgpt/v1/tasks/{tid}/cancel",headers={"Authorization":f"Bearer {ctok}"})
+        db.expire_all(); t=db.get(Task,tid); assert (r1.status_code,r2.status_code)==(200,409),(r1.status_code,r2.status_code)
+        assert t.status=="succeeded" and t.cancel_requested is False; db.rollback()
+    print("PG-25b2 cancel/result both orders exact codes+state: PASS")
     tid,lid,eid=mk_running()
     codes=race([("POST",f"/muse/v1/tasks/{tid}/release",{"lease_id":lid,"fencing_token":7},mtok),
                 ("POST",f"/muse/v1/tasks/{tid}/renew",{"lease_id":lid,"fencing_token":7},mtok)])
@@ -261,6 +320,40 @@ with TestClient(app, raise_server_exceptions=False) as c:
     assert 200 in codes and st in ("queued","running"), (codes,st)
     # serialized: renew-then-release = [200,200] queued; release-then-renew loser 404/409
     print("PG-25c release vs renew race:",codes,st,"PASS")
+    # PG-25d/e release/renew vs reclaim (expired lease, independent processes)
+    def reclaim_race(action):
+        tid,lid,eid=mk_running()
+        db.expire_all(); t=db.get(Task,tid)
+        t.lease_expires_at=datetime.now(timezone.utc)-timedelta(seconds=1); db.commit()
+        go4=f"/tmp/pgc_go_{uuid.uuid4().hex}"
+        http_code=f"""
+import os,time
+os.environ.setdefault("AMOS_PEPPER_V1","test-pepper-not-a-real-secret"); os.environ["LONG_POLL_GLOBAL_MAX"]="4"
+while not os.path.exists("{go4}"): time.sleep(0.02)
+from fastapi.testclient import TestClient
+from app.api import app
+with TestClient(app, raise_server_exceptions=False) as c:
+    r=c.post("/muse/v1/tasks/{tid}/{action}",json={{"lease_id":"{lid}","fencing_token":7}},headers={{"Authorization":"Bearer {mtok}"}})
+    print(r.status_code)
+"""
+        rec_code=f"""
+import os,time
+os.environ.setdefault("AMOS_PEPPER_V1","test-pepper-not-a-real-secret")
+while not os.path.exists("{go4}"): time.sleep(0.02)
+from app.db import SessionLocal
+from app.lease import adjudicate
+db=SessionLocal(); n=adjudicate(db); db.commit(); print(n)
+"""
+        p1=spawn(http_code,{"LONG_POLL_GLOBAL_MAX":"4"}); p2=spawn(rec_code,{"LONG_POLL_GLOBAL_MAX":"4"})
+        _time.sleep(2); open(go4,"w").write("go")
+        code=int(p1.communicate(timeout=90)[0].strip().splitlines()[-1])
+        changed=int(p2.communicate(timeout=90)[0].strip().splitlines()[-1])
+        db.expire_all(); t=db.get(Task,tid)
+        assert code in (404,410) and changed==1, (action,code,changed)  # reclaim sole winner
+        assert t.status=="queued" and t.lease_id is None and t.fencing_token==8, (t.status,t.fencing_token)
+        db.rollback()
+        print(f"PG-25{'d' if action=='release' else 'e'} {action} vs reclaim: stale {code} vs adjudicate=1, queued fencing 7->8 PASS")
+    reclaim_race("release"); reclaim_race("renew")
     db.close()
     print("P0C PG SCENARIOS ALL PASS")
 

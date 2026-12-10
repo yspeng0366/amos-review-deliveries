@@ -60,6 +60,7 @@ def adjudicate(db, now=None, batch_limit=200, ctx=None):
                 _transition(db, t, "failed", "task.failed", ctx, {"code": "max_claims_exceeded"}); changed += 1
             else:
                 _clear_lease(t); t.cancel_requested = False; t.cancel_requested_at = None
+                t.fencing_token = (t.fencing_token or 0) + 1
                 _transition(db, t, "queued", "task.reclaimed", ctx); changed += 1
         elif t.status == "queued" and (t.claim_count or 0) >= MAX_CLAIMS:
             _transition(db, t, "failed", "task.failed", ctx, {"code": "max_claims_exceeded"})
