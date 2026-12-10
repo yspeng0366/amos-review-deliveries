@@ -8,10 +8,12 @@
 任务模型已有租约字段：`lease_owner`（`app/models.py:97`）、`lease_expires_at`（`app/models.py:98`）、`fencing_token`（`app/models.py:99`）。
 现状说明：现有状态机服务于 AMOS 内部编排，不是 ChatGPT/Muse 外部 API 合同；Redis Stream、Consumer Group 与内部 Worker 是内部机制，不能直接当成 Muse 外部领取协议；租约字段存在不等于外部租约协议完成。本文在保留内部编排能力前提下定义对外统一状态视图。
 
-## 2. 目标统一状态
-| 状态 | 含义 | 终态 | 对外可见主体 |
+## 2. 外部状态（唯一集合，八个）
+外部状态集合：`queued / claimed / running / succeeded / partial / failed / cancelled / timed_out`。
+内部状态单独定义：`draft`、`validating`、`planned`、`approval_required`、`dispatched`、`waiting_user`、`waiting_external`、`verifying`、`unknown` 仅属于 AMOS 内部状态机，不属于 ChatGPT/Muse 外部 API 状态，外部主体不可见、不可操作；外部创建直接进入 `queued`。
+
+| 外部状态 | 含义 | 终态 | 对外可见主体 |
 |---|---|---|---|
-| `draft` | 已创建、未提交执行，不进领取池 | 否 | owner、ADMIN |
 | `queued` | 已提交、等待领取，唯一可正常领取状态 | 否 | owner、ADMIN；Muse 仅领取时可见 |
 | `claimed` | 已被 Muse 领取、租约已建、尚未 ack 开始执行 | 否 | owner、当前 lease_owner、ADMIN |
 | `running` | Muse 已 ack 或已提交首个进度，执行中 | 否 | owner、当前 lease_owner、ADMIN |
@@ -25,14 +27,14 @@
 
 ## 3. 现有内部状态映射
 ### 3.1 映射原则
-对外只暴露九个统一状态；内部状态可保留为子状态供 Coordinator 与内部 Worker 编排；对外状态由内部状态确定性映射，写死在服务端，客户端不能提交内部状态；内部子状态变化可记事件但不必然改变对外状态；内部终态必须一对一映射为对外终态。
+对外只暴露八个外部状态（§2 集合）；内部状态可保留为子状态供 Coordinator 与内部 Worker 编排；对外状态由内部状态确定性映射，写死在服务端，客户端不能提交内部状态；内部子状态变化可记事件但不必然改变对外状态；内部终态必须一对一映射为对外终态。
 ### 3.2 映射表
 | 现有内部状态 | 对外统一状态 | 处理方式 | 说明 |
 |---|---|---|---|
 | `draft` | （不对外） | 内部状态 | 仅内部状态机，ChatGPT/Muse 接口不暴露、不可领取 |
-| `validating` | `draft` | 内部子状态 | 校验中未入队；失败回 `draft` 记事件或按合同转 `failed` |
-| `planned` | `draft` | 内部子状态 | 已规划未入队，对外不可领取 |
-| `approval_required` | `draft` | 内部子状态 | 待审批；通过转 `queued`，拒绝转 `cancelled` 或回 `draft`，合同写死 |
+| `validating` | （不对外） | 内部子状态 | 校验中未入队；失败回内部 `draft` 记事件或按合同转 `failed`；不映射为任何外部状态 |
+| `planned` | （不对外） | 内部子状态 | 已规划未入队，对外不可领取；不映射为任何外部状态 |
+| `approval_required` | （不对外） | 内部子状态 | 待审批；通过转 `queued`，拒绝转 `cancelled` 或回内部 `draft`；审批前不映射为外部状态 |
 | `queued` | `queued` | 直接对应 | 进入领取池 |
 | `dispatched` | `claimed` | 映射 | 已派发等价已领取，外部以租约建立为准 |
 | `running` | `running` | 直接对应 | 执行中 |
@@ -53,7 +55,7 @@
 4. 外部副作用可能已发生时，重新执行须带相同 `execution_id` 语义或外部幂等键（见第 10 节）。
 5. `unknown` 停留须有上限告警，不得无限期悬挂。
 ### 3.4 取舍说明
-保留内部子状态因现有编排依赖细粒度状态、审批/等待/验证是真实阶段、内部 Worker 与外部 Muse 可共用任务表与事件表；对外收敛九状态因外部主体只需领取/执行/终态语义、内部状态变化频繁暴露会造成兼容负担、权限与租约判断只需围绕对外状态与租约字段。代价：服务端须维护映射一致性；事件可附内部子状态供 ADMIN 排障，但 ChatGPT 侧不得依赖其做逻辑判断；新增内部状态必须先补映射表再上线。
+保留内部子状态因现有编排依赖细粒度状态、审批/等待/验证是真实阶段、内部 Worker 与外部 Muse 可共用任务表与事件表；对外收敛八个外部状态因外部主体只需领取/执行/终态语义、内部状态变化频繁暴露会造成兼容负担、权限与租约判断只需围绕对外状态与租约字段。代价：服务端须维护映射一致性；事件可附内部子状态供 ADMIN 排障，但 ChatGPT 侧不得依赖其做逻辑判断；新增内部状态必须先补映射表再上线。
 
 ## 4. 合法状态转换表
 触发主体：`chatgpt`/`muse`/`admin`/`system`（Hub 定时器、回收器、超时判定器）。所有转换写任务事件，关键转换同时写审计。
@@ -61,7 +63,7 @@
 |---|---|---|---|---|---|---|
 | 1 | （无） | `queued` | chatgpt/admin | `POST /chatgpt/v1/tasks` | 认证与 `tasks:create` 通过；owner 服务端绑定；创建直接 queued（draft 不对外） | `task.created` |
 | 2 | （无） | `queued` | chatgpt/admin | `POST /chatgpt/v1/tasks`（直接提交） | 同上；参数校验通过 | `task.created`、`task.queued` |
-| 4 | `draft` | `cancelled` | chatgpt/admin | `POST /chatgpt/v1/tasks/{task_id}/cancel` | owner 成立 | `task.cancelled` |
+| 4 | `draft`（内部） | `cancelled` | admin（内部管理） | AMOS 内部管理操作，非 ChatGPT/Muse 外部协议，外部 API 不可操作 draft | 内部任务未对外发布 | `task.cancelled` |
 | 5 | `queued` | `claimed` | muse | `POST /muse/v1/tasks/claim` | `tasks:claim`；在授权池；行锁内无有效租约 | `task.claimed` |
 | 6 | `claimed` | `running` | muse | `POST /muse/v1/tasks/{task_id}/ack` | 当前 lease_owner；fencing 有效；租约未过期 | `task.running` |
 | 7 | `claimed` | `queued` | muse | `POST /muse/v1/tasks/{task_id}/release` | 当前 lease_owner；fencing 有效 | `task.released` |
@@ -87,8 +89,8 @@
 以下转换一律非法，服务端必须拒绝：
 | 非法转换 | 原因 |
 |---|---|
-| `draft → claimed` / `draft → running` | 未入队不可领取或执行 |
-| `draft → succeeded/partial/failed` | 未执行不可产生结果 |
+| 内部 `draft → claimed` / `draft → running` | 内部状态未入队，外部不可领取或执行 |
+| 内部 `draft → succeeded/partial/failed` | 内部状态未执行不可产生结果 |
 | `queued → running` | 必须先领取建立租约 |
 | `queued → succeeded/partial/failed` | 无执行者回传不可终结 |
 | `claimed → succeeded`（未 ack 且非失败报告） | 成功结果须经 running 阶段回传 |
@@ -126,7 +128,7 @@
 ## 8. 取消语义
 | 当前状态 | 取消方式 | 结果 |
 |---|---|---|
-| `draft` | 直接取消 | 立即 `cancelled` |
+| `draft`（内部） | 内部管理取消（非外部取消 API） | 立即 `cancelled`；ChatGPT/Muse 外部 API 不可达此路径 |
 | `queued` | 直接取消 | 立即 `cancelled`，移出领取池 |
 | `claimed` | 直接取消并作废租约 | 立即 `cancelled`；后续 ack/回传被拒 |
 | `running` | 协作取消 | 见下 |
@@ -182,7 +184,7 @@ No-op 边界：请求与已生效操作完全一致、当前状态正是目标�
 |---|---|---|---|
 | 1 | 内部状态机存在 | `app/task_state.py` 已有十六状态 | PASS |
 | 2 | 终态集合明确 | succeeded/partial/failed/cancelled/timed_out | PASS |
-| 3 | 对外九状态映射 | 未建立映射层 | NOT STARTED |
+| 3 | 对外八状态映射 | 未建立映射层 | NOT STARTED |
 | 4 | `unknown` 收敛规则 | 未建立对外收敛 | NOT STARTED |
 | 5 | Muse 领取转换 | 无 Muse 外部身份与领取 API | NOT STARTED |
 | 6 | 租约字段 | lease/fencing 字段已存在 | PARTIAL |
@@ -205,4 +207,4 @@ No-op 边界：请求与已生效操作完全一致、当前状态正是目标�
 8. PostgreSQL 下并发领取、取消竞态、超时竞态均通过。
 
 ## 15. 未决事项
-已冻结：draft 不对外开放（创建直接 queued）；租约过期 `410 lease_expired`、fencing 被取代 `409 stale_fencing_token`；终态重复取消 `409`；lease_duration=120s、续租间隔 40s、max_claims=5（主规格 §7）。`waiting_user` 是否需要 ChatGPT 补充输入回路接口，如需要单独设计且不改变九状态集合。未决事项不改变终态不可重开、fencing 防护与合法转换表基本结论。
+已冻结：draft 不对外开放（创建直接 queued）；租约过期 `410 lease_expired`、fencing 被取代 `409 stale_fencing_token`；终态重复取消 `409`；lease_duration=120s、续租间隔 40s、max_claims=5（主规格 §7）。`waiting_user` 是否需要 ChatGPT 补充输入回路接口，如需要单独设计且不改变八个外部状态集合。未决事项不改变终态不可重开、fencing 防护与合法转换表基本结论。

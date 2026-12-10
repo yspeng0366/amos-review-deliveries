@@ -22,7 +22,7 @@
 - `AMOS_CHATGPT_MUSE_INTEGRATION_TECHNICAL_PLAN_V3.md`（873 行）：最终架构、三身份、认证选型（不透明 Token+服务端 HMAC 哈希）、owner 绑定、14 接口合同、租约/fencing、幂等、错误码、MCP Gateway、网络方案、审计恢复、实施/回滚/风险。
 - `AMOS_CHATGPT_MUSE_SOURCE_EVIDENCE_V3.md`（737 行）：仓库身份、VPS 原始输出、87 文件哈希表、脱敏 compose/Caddy、导入图、路由行号、BLOCKED 清单。
 - `AMOS_CHATGPT_MUSE_PERMISSION_MATRIX_V3.md`（221 行）：scope、20 行矩阵与服务端强制点、现状差距。
-- `AMOS_CHATGPT_MUSE_TASK_STATE_MACHINE_V3.md`（209 行）：九状态与现有十六内部状态映射、22 条合法转换、租约回收、取消/超时/事务。
+- `AMOS_CHATGPT_MUSE_TASK_STATE_MACHINE_V3.md`（209 行）：八个外部状态与现有内部状态映射（draft 仅内部）、22 条合法转换、租约回收、取消/超时/事务。
 - `AMOS_CHATGPT_MUSE_ACCEPTANCE_TEST_PLAN_V3.md`（277 行）：环境分层、E2E 13 步、AT-01~30、PG-01~12。
 - `AMOS_CHATGPT_MUSE_SECURITY_TEST_PLAN_V3.md`（259 行）：威胁模型、ST-01~42、统一 404 防枚举。
 - `schemas/chatgpt-api-v1.json`、`schemas/muse-api-v1.json`、`schemas/result-envelope-v1.json`、`schemas/error-envelope-v1.json`：版本化合同。
@@ -79,3 +79,9 @@
 
 本次只修复两处残余合同冲突：①主规格 §5.1 外部状态集合去除 draft（外部八状态 queued/claimed/running/succeeded/partial/failed/cancelled/timed_out；draft 明确仅 AMOS 内部状态，删外部 draft→queued 转换）；②一致性报告 P1-07 与 §4 补 504 gateway_timeout 并区分 Gateway 504 与 Hub 503、标注 AT-21/ST-38 覆盖。校验脚本新增 9 项语义检查（解析 §5.1 外部集合/映射表/转换段与报告 P1-07/§4，非全仓禁词扫描，历史记录保留）。
 实测：本地 `python3 contract_validation/validate_contracts.py` total=60 PASS=60 FAIL=0，机器可读结果 `contract_validation/validation-result.json`；变异测试（临时副本把 draft 塞回外部集合）能正确 FAIL。GitHub Actions：仓库无 workflow，未实际执行，无 CI PASS 声明。PostgreSQL NOT STARTED、MCP 平台 BLOCKED、真实 E2E NOT STARTED。文档合同 PASS 不等于实现 PASS 或部署 PASS。原始生产证据与 source_snapshot 未改动。完成后暂停等待固定 SHA 复审。
+
+---
+
+## 状态机跨文档一致性修订（基准 119ab2483aa1c9593f83acf12b1f4edb4127ba3e）
+
+外部八状态统一至状态机/一致性报告/本报告；draft 仅内部状态。校验本地 total=71 PASS=71 FAIL=0，含四类变异测试预期失败实测检出。GitHub Actions 无 workflow 未执行。PG NOT STARTED、MCP BLOCKED、真实 E2E NOT STARTED；合同 PASS 非实现/部署 PASS。快照与生产证据未改。暂停等待固定 SHA 复审。

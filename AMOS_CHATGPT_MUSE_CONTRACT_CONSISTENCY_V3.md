@@ -31,7 +31,7 @@
 认证统一：`audience=amos-hub`，以 principal_type（chatgpt/muse/admin）+ principal_id + scopes 区分；错误 audience 401。
 服务端字段（Hub 生成、客户端不得覆盖，注入即 422）：principal_id/owner、lease_owner、lease_id、execution_id、fencing_token、claim_count、deadline_at、status。
 E2E 唯一顺序：创建→claim→ack→执行→上传 Artifact→提交 Result 引用 artifact_id→Hub 原子终态→ChatGPT 查询下载；终态/租约失效后禁止上传。
-取消：九状态不变，cancel_requested 为事件+布尔标记；竞态以先成功提交事务为准；取消完成后旧执行者写入全拒。
+取消：八个外部状态不变，cancel_requested 为事件+布尔标记；竞态以先成功提交事务为准；取消完成后旧执行者写入全拒。
 
 ## 3. 字段级冲突清单与修订（P1/P2 逐项关闭）
 
@@ -72,3 +72,7 @@ E2E 唯一顺序：创建→claim→ack→执行→上传 Artifact→提交 Resu
 逐项关闭：①ACK scope 统一 tasks:claim（Schema/报告改齐主规格与矩阵）；②取消语义唯一规则入主规格 §5.13（queued/claimed 200 立即 cancelled、running 202 cancel_requested 协作取消、终态重复取消 409、竞态先提交者胜）；③Progress 成功统一 202（E2E 步 7 修正）；④凭据过期 410 credential_expired（矩阵认证顺序、ST-04；无效/撤销/audience 401）；⑤补 504 gateway_timeout 至独立与内嵌 Error Schema、code 映射、AT-21、ST-38；⑥Artifact multipart 改机器可读字段 Schema + OpenAPI 3.1 requestBody（task_id 仅 path、注入 422、零字节 422、413/415/410/409/404 分明）；⑦Renew 响应四字段、Result 响应含 completed_at+idempotent_replay、删「Envelope+lease_id」表述；⑧draft 仅内部、删 submit 公开路径与草稿模式、ChatGPT Schema 状态集去 draft；⑨AT-03/07a/07b/15a/15b/21/23/27/28/29 与 ST-04/08/09/14/15/16/21/22a/22b/23a/23b/24/25a/25b/28a/28b/31/32/34/36 逐项冻结，租约错误码统一表落地；⑩ChatGPT 事件只输出 actor_type，不暴露其他主体 principal ID；⑪新增可复现校验脚本 `contract_validation/validate_contracts.py`（纯标准库）与机器可读结果 `contract_validation/validation-result.json`。
 
 实测（本地 python3，非 GitHub Actions）：**51/51 checks passed**，含四 Schema 解析、内嵌定义与独立定义一致、14 接口示例、multipart 约束与注入拒绝、504 映射、负例拒绝、冲突词扫描。PG/MCP/E2E 未执行，NOT STARTED/BLOCKED 不变。
+
+## 7. 状态机跨文档一致性（基准 119ab24，NEEDS REVISION 响应）
+
+外部状态唯一集合八个：queued/claimed/running/succeeded/partial/failed/cancelled/timed_out。状态机 §2 删除 draft 外部行、内部状态单独定义；§3.1/§3.4 九状态改八个外部状态；§3.2 validating/planned/approval_required 不映射为外部状态；§4 draft→cancelled 明确为 AMOS 内部管理操作、非外部协议；§5/§8 draft 标注内部边界。本报告与交付报告九状态表述已修正。校验脚本新增跨文档语义检查与四类变异测试（draft 入外部集合、§3.1 九状态、draft owner 可见行、draft 取消改外部 API 均预期 FAIL 且实测被检出）。本地实测 total=71 PASS=71 FAIL=0（非 GitHub Actions，仓库无 workflow 未执行）。PG NOT STARTED、MCP BLOCKED、真实 E2E NOT STARTED 不变。

@@ -1,8 +1,8 @@
 {
   "contract_version": "1.0",
-  "passed": 60,
+  "passed": 71,
   "failed": 0,
-  "total": 60,
+  "total": 71,
   "all_pass": true,
   "results": [
     {
@@ -302,6 +302,61 @@
     },
     {
       "check": "consistency covers AT-21 and ST-38 for 504",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "state machine external set == 8 states",
+      "pass": true,
+      "detail": "['cancelled', 'claimed', 'failed', 'partial', 'queued', 'running', 'succeeded', 'timed_out']"
+    },
+    {
+      "check": "plan and state machine external sets equal",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "state machine has no draft-boundary violations",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "state machine section 2 draft not externally visible",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "state machine internal draft boundary stated",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "AMOS_CHATGPT_MUSE_CONTRACT_CONSISTENCY_V3.md no current nine-state contract",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "AMOS_CHATGPT_MUSE_DELIVERY_REPORT_V3.md no current nine-state contract",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "mutation draft in external set detected",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "mutation nine states in 3.1 detected",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "mutation draft owner-visible row detected",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "mutation draft-cancel as external API detected",
       "pass": true,
       "detail": ""
     }

@@ -162,6 +162,55 @@ def main():
           bool(re.search(r"503[^。\n]*504|504[^。\n]*503", report)) and "gateway_timeout" in report)
     check("consistency covers AT-21 and ST-38 for 504",
           "AT-21" in sec4 and "ST-38" in sec4)
+
+    # --- cross-document state machine consistency (semantic, section-scoped) ---
+    sm = (ROOT / "AMOS_CHATGPT_MUSE_TASK_STATE_MACHINE_V3.md").read_text()
+    def sm_external_set(text):
+        m = re.search(r"外部状态集合：`([^`]+)`", text)
+        return {s.strip() for s in m.group(1).split("/")} if m else set()
+    def sm_section(text, start_pat, end_pat):
+        m = re.search(start_pat + r".*?(?=" + end_pat + r")", text, re.S)
+        return m.group(0) if m else ""
+    def sm_violations(text):
+        v = []
+        if sm_external_set(text) != expected_external: v.append("external-set")
+        sec2 = sm_section(text, r"## 2\.", r"\n## 3\.")
+        # draft as a row in the external table (first column) = externally visible
+        if re.search(r"^\| `draft` \|", sec2, re.M): v.append("draft-external-row")
+        for pat, label in [(r"### 3\.1 .*?(?=\n### 3\.2 )", "3.1"), (r"### 3\.4 .*?(?=\n## 4\.)", "3.4")]:
+            sec = sm_section(text, pat.split(" .*?")[0], pat.split("(?=")[1].rstrip(")"))
+            if re.search(r"九个|九状态", sec): v.append(f"nine-states-{label}")
+        if "仅属于 AMOS 内部状态机" not in text: v.append("internal-boundary-missing")
+        # mapping table: internal draft/validating/planned/approval must not map to an external state
+        for line in text.splitlines():
+            mm = re.match(r"\| `(draft|validating|planned|approval_required)` \| `?([^|`]+)`? \|", line)
+            if mm and mm.group(2).strip() in expected_external | {"draft"}:
+                v.append(f"internal-mapped-external-{mm.group(1)}")
+        for line in text.splitlines():
+            if re.search(r"`draft`.*`cancelled`", line) and ("/chatgpt/" in line or "/muse/" in line):
+                v.append("draft-cancel-external")
+        return v
+    check("state machine external set == 8 states", sm_external_set(sm) == expected_external, str(sorted(sm_external_set(sm))))
+    check("plan and state machine external sets equal", declared == sm_external_set(sm))
+    check("state machine has no draft-boundary violations", not sm_violations(sm), ",".join(sm_violations(sm)))
+    sec2 = sm_section(sm, r"## 2\.", r"\n## 3\.")
+    check("state machine section 2 draft not externally visible", not re.search(r"^\| `draft` \|", sec2, re.M))
+    check("state machine internal draft boundary stated", "仅属于 AMOS 内部状态机" in sm and "不属于 ChatGPT/Muse 外部 API 状态" in sm)
+    # current-contract reports must not present nine states as current external contract
+    for fname in ["AMOS_CHATGPT_MUSE_CONTRACT_CONSISTENCY_V3.md", "AMOS_CHATGPT_MUSE_DELIVERY_REPORT_V3.md"]:
+        txt = (ROOT / fname).read_text()
+        bad = [l for l in txt.splitlines() if re.search(r"九状态|九个外部", l) and "历史" not in l]
+        check(f"{fname} no current nine-state contract", not bad, ";".join(bad)[:80])
+    # mutation tests: each mutation must be detected
+    mut1 = sm.replace("外部状态集合：`queued", "外部状态集合：`draft / queued", 1)
+    check("mutation draft in external set detected", bool(sm_violations(mut1)))
+    mut2 = sm.replace("对外只暴露八个外部状态", "对外只暴露九个统一状态", 1)
+    check("mutation nine states in 3.1 detected", bool(sm_violations(mut2)))
+    mut3 = sm.replace("| `queued` | 已提交", "| `draft` | 已创建 | 否 | owner、ADMIN |\n| `queued` | 已提交", 1)
+    check("mutation draft owner-visible row detected", bool(sm_violations(mut3)))
+    mut4 = sm.replace("AMOS 内部管理操作，非 ChatGPT/Muse 外部协议，外部 API 不可操作 draft",
+                      "`POST /chatgpt/v1/tasks/{task_id}/cancel`", 1)
+    check("mutation draft-cancel as external API detected", bool(sm_violations(mut4)))
     passed = sum(r["pass"] for r in results)
     summary = {"contract_version": "1.0", "passed": passed, "failed": len(results)-passed, "total": len(results),
                "all_pass": passed == len(results), "results": results,
