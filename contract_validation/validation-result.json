@@ -1,8 +1,8 @@
 {
   "contract_version": "1.0",
-  "passed": 71,
+  "passed": 75,
   "failed": 0,
-  "total": 71,
+  "total": 75,
   "all_pass": true,
   "results": [
     {
@@ -357,6 +357,26 @@
     },
     {
       "check": "mutation draft-cancel as external API detected",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "state machine sec8 cancel semantics unique",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "plan 5.13 and state machine sec8 running-cancel agree",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "mutation optional cancel mark detected",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "mutation cancelling external state detected",
       "pass": true,
       "detail": ""
     }

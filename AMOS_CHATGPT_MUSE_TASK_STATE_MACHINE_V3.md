@@ -129,12 +129,12 @@
 | 当前状态 | 取消方式 | 结果 |
 |---|---|---|
 | `draft`（内部） | 内部管理取消（非外部取消 API） | 立即 `cancelled`；ChatGPT/Muse 外部 API 不可达此路径 |
-| `queued` | 直接取消 | 立即 `cancelled`，移出领取池 |
-| `claimed` | 直接取消并作废租约 | 立即 `cancelled`；后续 ack/回传被拒 |
-| `running` | 协作取消 | 见下 |
+| `queued` | 直接取消，HTTP 200 | 立即 `cancelled`，移出领取池 |
+| `claimed` | 直接取消并作废租约、fencing 递增，HTTP 200 | 立即 `cancelled`；后续 ack/回传被拒 |
+| `running` | 协作取消，HTTP 202，状态仍 `running`，设置 cancel_requested | 见下 |
 | 终态 | 拒绝取消 | `409`，状态不变 |
 
-Running 协作取消：owner/ADMIN 发起写 `task.cancel_requested`；确认前对外保持 `running`（或合同定义的取消中标记），不得伪造已取消；Muse 在下一次进度/续租/轮询得知后尽快停止并清理未完成副作用，确认后转 `cancelled`；宽限期内未确认且租约过期，服务端可强制转 `cancelled` 并递增 fencing；取消确认前回传成功结果的竞态合同写死，建议先提交事务为准、后到者 `409` 并记事件。
+Running 协作取消：owner/ADMIN 发起写 `task.cancel_requested` 事件并设置独立布尔标志；确认前对外状态始终保持 `running`，通过 `cancel_requested` 事件及独立布尔标志表达取消请求。`cancel_requested` 不是任务状态，不得增加第九个外部状态，不得引入 cancelling/cancel_pending 等额外外部状态。Muse 在下一次进度/续租/轮询得知后尽快停止并清理未完成副作用，Muse 确认停止后，Hub 才将任务状态转换为 `cancelled`；或服务端按已冻结的超时规则（宽限期内未确认且租约失效）强制取消后转 `cancelled` 并作废租约、递增 fencing。取消与成功结果竞态按主规格 §5.13 先提交者胜规则执行，后到者 `409` 并记事件。
 权限与记录：ChatGPT 只能取消自己任务（`tasks:cancel-own`）；Muse 不能取消，只能释放或报失败；ADMIN 可取消任意任务须记原因审计；取消事件记发起者、原因、时间；已上传 Artifact 不自动删除；取消不删历史事件与审计。
 
 ## 9. 超时判定（timed_out）

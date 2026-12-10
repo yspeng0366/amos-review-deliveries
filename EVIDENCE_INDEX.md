@@ -1,23 +1,23 @@
-# AMOS V3 证据索引（状态机跨文档一致性版，合同版本 1.0）
+# AMOS V3 证据索引（取消语义收口版，合同版本 1.0）
 
-基准提交：`119ab2483aa1c9593f83acf12b1f4edb4127ba3e`。校验：本地 total=71 PASS=71 FAIL=0（GitHub Actions 未执行）。原始生产证据与源码快照未改写。
+基准提交：`a442bb0ffc007b3d7d595136df4dcb943f0fb875`。校验：本地 total=75 PASS=75 FAIL=0（GitHub Actions 未执行）。原始生产证据与源码快照未改写。
 
 | 文件 | 字节 | SHA256 |
 |---|---:|---|
 | `AMOS_CHATGPT_MUSE_INTEGRATION_TECHNICAL_PLAN_V3.md` | 65105 | `9168e774b493fcf399c6e88cdce5830aebb8139efc935a3a24829cf5b31c4e69` |
 | `AMOS_CHATGPT_MUSE_SOURCE_EVIDENCE_V3.md` | 40189 | `4458de88051ef5d6d2a0fa79fe730d4db1f9ffb095e1ccee439f6dd3253ca7d6` |
 | `AMOS_CHATGPT_MUSE_PERMISSION_MATRIX_V3.md` | 20200 | `384a228dc61d574978c68138ae0c45000f50532f9f9b94a151908c830a246681` |
-| `AMOS_CHATGPT_MUSE_TASK_STATE_MACHINE_V3.md` | 23715 | `03b280e2d2ad1995b192cba6b88a3d0458df3ab606033fd4d33c515186632e87` |
+| `AMOS_CHATGPT_MUSE_TASK_STATE_MACHINE_V3.md` | 24095 | `da3175ab15f12b452b6b332b2229245c5fd7141dbafe0f698acd2530cc00fb95` |
 | `AMOS_CHATGPT_MUSE_ACCEPTANCE_TEST_PLAN_V3.md` | 24620 | `91f10e350e914fc6c470614dc1174e02ad1616b76fbb6460778157e062868eda` |
 | `AMOS_CHATGPT_MUSE_SECURITY_TEST_PLAN_V3.md` | 21405 | `c5d739b88e44b4c1e9138fa45baff3a8a9ffa2e24a31edbe9bc5800c65c5f71c` |
 | `AMOS_CHATGPT_MUSE_CONTRACT_CONSISTENCY_V3.md` | 9922 | `a3d541b366d403a30ddb11afcb623df5dcc7a6dea218ce2155c91663c9c52fcc` |
-| `AMOS_CHATGPT_MUSE_DELIVERY_REPORT_V3.md` | 8423 | `3fb585038594f161ee8d9ec4561843ad9425ce648280733b4bdae266077bfc66` |
+| `AMOS_CHATGPT_MUSE_DELIVERY_REPORT_V3.md` | 9177 | `e2e4328103c6bc19e5f5096c8bb8de199b1f9e3702a05cd92026eac3c424534d` |
 | `schemas/chatgpt-api-v1.json` | 30180 | `03f12e664793d7fe850075a11fb134f6eaeed22602deaad8c8be64739182dbaf` |
 | `schemas/muse-api-v1.json` | 24635 | `e0955eb0265f418654676820252b02c9ced1548725426c2bd0931dd7ae668c5b` |
 | `schemas/result-envelope-v1.json` | 2092 | `71bbeccee5adea5f7181b6ab03b08c41d478f6bc93a247edbb9165e4edd806b4` |
 | `schemas/error-envelope-v1.json` | 2276 | `a50f1e4ec2d11178bb7d00fa63273bef13a5d46a8372eb846a9c274fc20e6f16` |
-| `contract_validation/validate_contracts.py` | 17093 | `5560cfff7981f4e193ddef5a62a25f137437edef1bfb194a71485f56abaa2a1b` |
-| `contract_validation/validation-result.json` | 8482 | `40fe855a0a075c43f4f683295924e4d4e7f5afa89eac7e44f4dff9d1b846eb30` |
+| `contract_validation/validate_contracts.py` | 18826 | `73bcc5c4af71fee63da8586824239ca0489132a93099c76b01e7ab1b89a234d3` |
+| `contract_validation/validation-result.json` | 8942 | `698800a65409ea6f220b90ffb3ae45bb4b341e19cc7933ec685fba46e0006204` |
 | `SOURCE_SHA256SUMS.txt` | 10716 | `79d57576d394691918708087371b2fe77bc3c91e7133e3f085ffb7725801da83` |
 
 `source_snapshot/` 102 文件不变。

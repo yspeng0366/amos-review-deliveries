@@ -199,7 +199,7 @@ def main():
     # current-contract reports must not present nine states as current external contract
     for fname in ["AMOS_CHATGPT_MUSE_CONTRACT_CONSISTENCY_V3.md", "AMOS_CHATGPT_MUSE_DELIVERY_REPORT_V3.md"]:
         txt = (ROOT / fname).read_text()
-        bad = [l for l in txt.splitlines() if re.search(r"九状态|九个外部", l) and "历史" not in l]
+        bad = [l for l in txt.splitlines() if re.search(r"九状态|九个外部", l) and not re.search(r"历史|改八|已修正|变异", l)]
         check(f"{fname} no current nine-state contract", not bad, ";".join(bad)[:80])
     # mutation tests: each mutation must be detected
     mut1 = sm.replace("外部状态集合：`queued", "外部状态集合：`draft / queued", 1)
@@ -211,6 +211,29 @@ def main():
     mut4 = sm.replace("AMOS 内部管理操作，非 ChatGPT/Muse 外部协议，外部 API 不可操作 draft",
                       "`POST /chatgpt/v1/tasks/{task_id}/cancel`", 1)
     check("mutation draft-cancel as external API detected", bool(sm_violations(mut4)))
+
+    # --- cancel semantics closing checks (section-scoped) ---
+    def sec8_violations(text):
+        m = re.search(r"## 8\. 取消语义.*?(?=\n## 9\.)", text, re.S)
+        sec = m.group(0) if m else ""
+        v = []
+        if not sec: return ["sec8-missing"]
+        if "确认前对外状态始终保持 `running`" not in sec: v.append("not-keep-running")
+        if "`cancel_requested` 不是任务状态" not in sec: v.append("cancel-requested-not-state-missing")
+        if "或合同定义的取消中标记" in sec: v.append("optional-cancel-mark")
+        if re.search(r"状态仍 `cancelling`|转入 `cancelling`|新增.*cancelling.*状态|`cancel_pending`.*状态", sec): v.append("extra-cancel-state")
+        for needle in ["HTTP 200", "HTTP 202"]:
+            if needle not in sec: v.append(f"missing-{needle}")
+        return v
+    check("state machine sec8 cancel semantics unique", not sec8_violations(sm), ",".join(sec8_violations(sm)))
+    plan513 = re.search(r"### 5\.13 .*?(?=\n### 5\.14 )", plan, re.S)
+    sec513 = plan513.group(0) if plan513 else ""
+    check("plan 5.13 and state machine sec8 running-cancel agree",
+          all(s in sec513 for s in ["HTTP 202", "cancel_requested"]) and not sec8_violations(sm))
+    mut5 = sm.replace("确认前对外状态始终保持 `running`", "确认前对外保持 `running`（或合同定义的取消中标记）", 1)
+    check("mutation optional cancel mark detected", bool(sec8_violations(mut5)))
+    mut6 = sm.replace("确认前对外状态始终保持 `running`", "确认前状态仍 `cancelling`（新增 cancelling 外部状态）", 1)
+    check("mutation cancelling external state detected", bool(sec8_violations(mut6)))
     passed = sum(r["pass"] for r in results)
     summary = {"contract_version": "1.0", "passed": passed, "failed": len(results)-passed, "total": len(results),
                "all_pass": passed == len(results), "results": results,

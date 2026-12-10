@@ -85,3 +85,9 @@
 ## 状态机跨文档一致性修订（基准 119ab2483aa1c9593f83acf12b1f4edb4127ba3e）
 
 外部八状态统一至状态机/一致性报告/本报告；draft 仅内部状态。校验本地 total=71 PASS=71 FAIL=0，含四类变异测试预期失败实测检出。GitHub Actions 无 workflow 未执行。PG NOT STARTED、MCP BLOCKED、真实 E2E NOT STARTED；合同 PASS 非实现/部署 PASS。快照与生产证据未改。暂停等待固定 SHA 复审。
+
+---
+
+## 最终取消语义收口（基准 a442bb0ffc007b3d7d595136df4dcb943f0fb875）
+
+状态机 §8 唯一规则：queued HTTP 200 立即 cancelled；claimed HTTP 200 立即 cancelled、租约作废、fencing 递增；running HTTP 202、状态始终 running、cancel_requested 为事件+独立布尔标志而非任务状态、不新增第九个外部状态，Muse 确认或冻结超时规则强制后才转 cancelled，竞态按 §5.13 先提交者胜。校验新增 §8 语义检查与两类变异测试（可选取消中标记、cancelling 外部状态均预期 FAIL 且实测检出）。本地 total=75 PASS=75 FAIL=0。GitHub Actions 无 workflow 未执行，不伪称 CI PASS。生产证据与 source_snapshot 未改。暂停等待最终复审。
