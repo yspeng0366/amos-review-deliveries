@@ -12,7 +12,8 @@ class Create(BaseModel):
  @field_validator("source_sha")
  @classmethod
  def _sha(cls,v):
-  assert re.fullmatch(r"[0-9a-f]{64}",v),"sha256 hex required"; return v
+  if not re.fullmatch(r"[0-9a-f]{64}",v): raise ValueError("sha256 hex required")
+  return v
 class Submit(BaseModel): version_id:str=Field(min_length=1,max_length=64); source_sha:str; verdict:str; findings:list[str]=Field(default_factory=list,max_length=50); evidence_refs:list[str]=Field(default_factory=list,max_length=50); spec_version:str="1"
 def out(t): return {"id":t.id,"task_id":t.task_id,"version_id":t.version_id,"source_sha":t.source_sha,"state":t.state,"rework_task_id":t.rework_task_id}
 @r.post("/reviews",status_code=201)
@@ -21,7 +22,13 @@ def create(b:Create,db:Session=Depends(get_db)):
     if e:
         if e.source_sha!=b.source_sha: raise HTTPException(409,"version immutable")
         return out(e)
-    t=ReviewTask(**b.model_dump()); db.add(t); db.add(AuditLog(action="review.create",detail={"task_id":b.task_id})); db.commit(); return out(t)
+    t=ReviewTask(**b.model_dump()); db.add(t); db.add(AuditLog(action="review.create",detail={"task_id":b.task_id}))
+    try: db.commit()
+    except Exception:
+        db.rollback(); e=db.query(ReviewTask).filter_by(task_id=b.task_id,version_id=b.version_id).first()
+        if e and e.source_sha==b.source_sha: return out(e)
+        raise HTTPException(409,"version conflict")
+    return out(t)
 @r.get("/reviews")
 def lst(state:str|None=None,db:Session=Depends(get_db)):
     q=db.query(ReviewTask)
@@ -34,7 +41,7 @@ def get(rid:str,db:Session=Depends(get_db)):
     return out(t)
 @r.post("/reviews/{rid}/start")
 def start(rid:str,db:Session=Depends(get_db)):
-    t=db.get(ReviewTask,rid)
+    t=db.query(ReviewTask).filter_by(id=rid).with_for_update().first()
     if not t or t.state!="REVIEW_PENDING": raise HTTPException(409,"illegal transition")
     t.state="IN_PROGRESS"; db.add(AuditLog(action="review.start",detail={"id":rid})); db.commit(); return out(t)
 @r.post("/reviews/{rid}/verdict")
