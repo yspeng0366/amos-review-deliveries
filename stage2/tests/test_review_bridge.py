@@ -36,3 +36,7 @@ def test_cancel_in_progress():
     r=c.post("/reviews",json={"task_id":"tc","version_id":"v1","source_sha":"d"*64},headers=H); i=r.json()["id"]
     c.post(f"/reviews/{i}/start",headers=H)
     assert c.post(f"/reviews/{i}/cancel",headers=H).status_code==200
+def test_cancel_terminal_rejected():
+    r=c.post("/reviews",json={"task_id":"tt","version_id":"v1","source_sha":"e"*64},headers=H); i=r.json()["id"]
+    c.post(f"/reviews/{i}/verdict",json={"version_id":"v1","source_sha":"e"*64,"verdict":"PASS"},headers=H)
+    assert c.post(f"/reviews/{i}/cancel",headers=H).status_code==409
