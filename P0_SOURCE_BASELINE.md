@@ -35,3 +35,14 @@ Alembic 001→005 线性链（001_initial…005_submitted_ms_bigint），head=00
 1. 实现仓：建议新建独立仓（暂名 amos-hub-impl）承载源码/迁移/测试，交付仓继续只做审查材料；或用户指定既有仓。未定前不写业务代码。
 2. 依赖锁：生成 uv.lock 并以之为准（需确认工具链）。
 3. 一次性 PG/Redis 的 provision 方式（本地 compose / CI service / 云上测试实例）。
+
+## 6. R8–R10 实施基线补齐（本轮）
+| 项 | 证据 | 状态 |
+|---|---|---|
+| 实现仓 | 私有仓 `yspeng0366/amos-hub-impl`（PRIVATE，gh 实查） | PASS |
+| 基线 commit | `974f6c3914291ec1d4635af7ea33b2addf7cf211` master，工作树干净 | PASS |
+| 来源 | 已核验 source_snapshot 102 文件导入，未复制 .venv/amos.db；与 SOURCE_SHA256SUMS 核对 match=100、diff=2（.gitignore、pyproject.toml 为基线补齐）、missing=0 | PASS |
+| Python/锁 | Python 3.12（.python-version，requires-python >=3.12,<3.13），uv 0.13.9 生成 uv.lock（45 包，81309 字节）已提交 | PASS |
+| CI workflow | 已编写（PG16/Redis7 service、uv lock --check、uv sync --locked、redis 探针、pytest 全量），但当前 GitHub token 无 workflow scope，push 被平台拒绝（remote rejected），workflow 未进入实现仓、CI 未运行 | BLOCKED |
+| PG/Redis 测试 | 待 CI workflow 落地后由 service containers 提供一次性环境；本地未运行 | NOT STARTED |
+解锁路径：用户为 token 增加 workflow scope 或在 GitHub 网页端添加 workflow 文件后，CI 即可运行；在此之前不声称 CI/PG PASS。

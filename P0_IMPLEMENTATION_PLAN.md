@@ -34,4 +34,4 @@ ADMIN ────────────────────────�
 一次性 PG16 + Redis7（compose test profile 或 CI service，独立凭据、独立卷、用后销毁）；测试命令固定：`pytest -q`（sqlite 层）与 `AMOS_PG_TEST_URL=... pytest tests/test_postgres_integration.py`（PG 层），报告注明环境/版本/结果。CI：实现仓建 GitHub Actions（pg/redis service）后才可称 CI，未建前如实标注未执行。
 
 ## 阻塞项
-实现仓未定、依赖锁缺失、PG/Redis 测试环境未 provision（见基线 §5）。三项确认后进 P0-B 代码。
+实现仓已建（amos-hub-impl 私有，基线 974f6c3）、uv.lock 已提交；CI workflow 因 token 无 workflow scope 被拒推送（BLOCKED），PG/Redis 一次性环境待 CI 落地。P0-B 代码继续暂停等设计复审。
