@@ -1,125 +1,258 @@
-# AMOS P0-C 方案（仅设计，待复审授权后实施）
+# AMOS P0-C 方案 Revision 2（仅设计，待复审授权后实施）
 
 - 日期：2026-12-11
-- 授权依据：`REVIEWS/P0B_REVISION6_REVIEW_20261211.md`（交付仓 `4abde77`）§5——P0-C 仅授权方案设计；实施/迁移/部署均未授权，须本方案复审通过后另行批准。
-- 合同依据：V3.1 冻结合同（`AMOS_CHATGPT_MUSE_INTEGRATION_TECHNICAL_PLAN_V3.md` §5.6–§5.13、§6、§7、§8.1；`P0_AUTHORIZATION_DESIGN.md` §3 七元组；`P0_IMPLEMENTATION_PLAN.md` P0-C 行）。
+- 修订依据：`REVIEWS/P0C_SCHEME_REVIEW_20261211.md`（交付仓 `07167c5`）——Verdict NEEDS REVISION，方向接受、实施未授权；D1–D5 已裁定，另有 A–G 七项阻塞修正。本版逐项落实，§11 给出对照表。
+- 授权依据：`REVIEWS/P0B_REVISION6_REVIEW_20261211.md`（`4abde77`）§5——P0-C 仅授权方案设计。本版仍不含实现代码；P0-C1/C2 实施、迁移 007、任何非生产库升级均须本版复审通过后另行明确批准。
+- 合同依据：V3.1 冻结合同（`AMOS_CHATGPT_MUSE_INTEGRATION_TECHNICAL_PLAN_V3.md` §5.6–§5.15、§6、§7、§8；`P0_AUTHORIZATION_DESIGN.md` §3 七元组；`P0_IMPLEMENTATION_PLAN.md` P0-C 行）。
 - 实现基线：私有实现仓 `yspeng0366/amos-hub-impl` HEAD `b73d299`；P0-B 已验收（交付 `d69bb51`）。PostgreSQL 覆盖仍 PARTIAL、CI 仍 BLOCKED，本方案不改变这两项标注。
-- 边界确认：本方案不含任何实现代码；生产 VPS/DB/Redis/容器/凭据、原始证据、`source_snapshot/` 全部不动；不启 R11/M2-1B、不接 Cue/豆包/Today/Hark Provider、不新增付费 API。
+- 边界确认：生产 VPS/DB/Redis/容器/凭据、原始证据、`source_snapshot/` 全部不动；不启 R11/M2-1B/P0-D/E/F、不接 Cue/豆包/Today/Hark Provider、不新增付费 API、不改 MinIO 后端选型。
 
-## 1. 目标
+## 1. 目标与范围切分（D1 裁定）
 
-在 P0-B 身份/owner/对象级授权之上，补齐 Muse 执行端外部协议与租约机制，使「ChatGPT 创建 → Muse 领取执行 → 回传结果」在非生产环境可闭环：
+在 P0-B 身份/owner/对象级授权之上补齐 Muse 执行端协议与租约机制，分两批交付、各自固定 SHA 独立复审，**两批都通过才算 P0-C 完成**：
 
-1. **claim**：`POST /muse/v1/tasks/claim`（scope `tasks:claim`），请求 `supported_task_types`*（1–32 项）、`claim_request_id`*（客户端 UUID）、`capabilities`、`max_tasks`（1–10，缺省 1）、`wait_seconds`（0–25 长轮询，缺省 0）；空领取返回 `200 {tasks:[]}` 非错误；审计 `task.claim`（含空领取 `outcome=empty`）。
-2. **租约建立**：claim 即转 `claimed` 并写租约：`lease_owner=principal_id`、新 `lease_id`、新 `execution_id`、`fencing_token` 严格递增、`lease_expires_at=now+120s`（且不超过 `deadline_at`）、`claim_count+1`。响应含 `task_id/objective/payload/required_agents/deadline_at/lease_id/fencing_token/lease_expires_at/execution_id`。
-3. **ack / renew / release**：`ack`（`tasks:claim`，`claimed→running`，同 lease 重复 ack 幂等 200）；`renew`（`tasks:execute`，到期 = now+120s 只延不缩、不超 `deadline_at`；执行端建议 40s 周期续租）；`release`（`tasks:execute`，回 `queued`、清租约字段、fencing 基数不回退、已释放重复 release 幂等 200）。
-4. **回收与上限**：租约过期任务在 claim 事务前段惰性回收（+ 服务端扫描兜底，二者并用），`claim_count` 不清零；`claim_count` 达 `max_claims=5` 仍未终态 → `failed`（`error.code=max_claims_exceeded`）；`deadline_at` 到达 → `timed_out` 裁定（与回收同路径，见 §6 决策点 D3）。
-5. **七元组校验**（`P0_AUTHORIZATION_DESIGN.md` §3）：ack/renew/progress/result/release/Artifact 上传下载全部校验——当前 `principal_id == lease_owner`、`lease_id`、`execution_id`、`fencing_token`、`lease_expires_at` 未过期、任务状态合法、scope 匹配。写入类操作以带条件 UPDATE 落地（`WHERE id AND lease_owner AND fencing_token AND status NOT IN 终态`），影响行数 0 即拒绝，防过期执行者覆盖新租约。
-6. **错误语义**：非 lease_owner / 不存在统一 `404`（不可见，不泄露存在性）；租约过期且未被接管 `410 lease_expired`；fencing 已被新租约取代 `409 stale_fencing_token`；终态写入/终态 release/终态 renew `409 state_conflict`；`claimed` 未 ack 时 progress `409`；参数越界（类型为空/超 32、`max_tasks`/`wait_seconds` 越界）`422`；领取过频 `429`（claim 单独 60 req/min，带 `Retry-After`）。
-7. **幂等**：`principal_id + claim_request_id` 唯一约束兜底——同 ID 同参数重放返回同一批领取结果、不重复占用；同 ID 不同参数 `409`。不得用无约束「先查后插」。
-8. **取消 202 联动**（合同 §5.13 中与租约相关部分）：`claimed` 取消立即作废租约+fencing 递增→`cancelled` 200；`running` 取消写 `cancel_requested` 标志+事件、返回 202、状态保持 `running` 并保留租约供确认停止；确认/强制取消后旧执行者写入全拒 409；取消与 result 竞态以先提交事务为准、后到 409；终态重复取消 409；非 owner 404。
+- **P0-C1（核心协议）**：claim、ack、renew、progress、result、release、cancel-ack（D4 新增）、租约回收/fencing、claim 幂等、取消 202 联动、惰性裁定+周期扫描器（D3）、跨进程限流（E）。
+- **P0-C2（Artifact 上传）**：`POST /muse/v1/tasks/{id}/artifacts` 七元组授权、内容校验（50MB/零字节 422/魔数 415）、字节与元数据一致性、上传幂等（`task_id+idempotency_key`）。P0-B 已有 ChatGPT Artifact 只读/下载路径不变。
 
-### 范围切分建议（请复审裁定，见 §9 D1）
+C1 端点与语义：
 
-P0 实施计划将 P0-C 定义为「外部协议全端点、租约/fencing/取消202/幂等」。建议 P0-C 一次交付 claim/ack/renew/release/progress/result + 取消 202 联动（七元组守卫无写入端点则无法验收）；Artifact 上传（§5.10，含 multipart/魔数/MinIO）建议仍归 P0-C 但可拆为 P0-C2 子批次单独固定 SHA 交付，避免单批过大。若复审要求严格单批，则按全端点一次交付，测试矩阵相应扩容。
+1. **claim**：`POST /muse/v1/tasks/claim`（scope `tasks:claim`），请求 `supported_task_types`*（1–32 项）、`claim_request_id`*（客户端 UUID）、`capabilities`、`max_tasks`（1–10，缺省 1）、`wait_seconds`（0–25，缺省 0）；空领取 `200 {tasks:[]}`；审计 `task.claim`（含空领取 `outcome=empty`）。
+2. **租约建立**：claim 即转 `claimed`：`lease_owner=principal_id`、新 `lease_id`、新 `execution_id`（同事务原子生成）、`fencing_token` 严格递增、`lease_expires_at=min(now+120s, deadline_at)`、`claim_count+1`。响应含 `task_id/objective/payload/required_agents/deadline_at/lease_id/fencing_token/lease_expires_at/execution_id`。
+3. **ack / renew / release**：`ack`（`tasks:claim`，`claimed→running`，同 lease 重复 ack 幂等 200）；`renew`（`tasks:execute`，到期 = `min(now+120s, deadline_at)` 只延不缩，执行端建议 40s 周期；`cancel_requested` 后规则见 §5.4）；`release`（`tasks:execute`，回 `queued`、清租约、fencing 基数不回退；第五次 release 的终局见 §5.3；重放凭据见 §5.5）。**release 保持冻结 §5.12 语义，绝不兼作取消确认（D4）。**
+4. **cancel-ack**（D4 新增）：`POST /muse/v1/tasks/{id}/cancel-ack`，Muse 确认已停止，Hub 同事务转 `cancelled`（细节 §5.4）。Result Envelope `status` 仍仅 `succeeded/partial/failed`，不以 `failed/error.code=cancelled` 冒充取消。
+5. **回收与裁定**：惰性裁定（claim 前段、任务读取路径）与周期扫描器（间隔 ≤30s）共用同一事务性幂等裁定函数（D3，§5.2）；`deadline_at` 到达 → `timed_out`；租约过期 → 回 `queued` 或达上限转 `failed`（§5.3）。
+6. **七元组校验**：见 §5.6 逐端点绑定表（C 修正：明确哪些由客户端回传、哪些由服务端以当前行绑定，不虚称全为客户端提供）。
+7. **错误语义**：非 lease_owner / 不存在统一 `404`；租约过期未接管 `410 lease_expired`；fencing 已被取代 `409 stale_fencing_token`；`execution_id` 不符 `409 execution_mismatch`（仅 result）；终态写入/renew/release `409 state_conflict`；`claimed` 未 ack 时 progress `409`；参数越界 `422`；过频 `429` 带 `Retry-After`。
+8. **幂等**：claim 幂等含并发败者路径（B 修正，§5.7）；release/cancel-ack 重放凭持久化凭据（F 修正，§5.5）。
 
-## 2. 文件范围（实施时，全部在私有实现仓）
+### API 矩阵（C1 新增行以 ★ 标示，其余沿冻结 §5.15）
 
-| 文件 | 变更 |
-|---|---|
-| `app/p0c_api.py`（新增） | `/muse/v1/tasks/claim|{id}/ack|renew|progress|result|release` 路由与请求/响应 Schema；取消 202 联动改 `app/p0b_api.py` 既有 cancel 路由 |
-| `app/lease.py`（新增） | 租约服务：claim 事务（`FOR UPDATE SKIP LOCKED`，SQLite 降级路径见 §5）、惰性回收、七元组校验、条件 UPDATE 写入守卫、claim 幂等记录读写 |
-| `app/models.py` | 新增 `ClaimRequest` 模型（见 §4）；Task 租约字段 P0-B 已建（`lease_owner/lease_id/lease_expires_at/fencing_token/claim_count/execution_id`），原则上不改 |
-| `migrations/versions/007_p0c_claim.py`（新增） | `claim_requests` 表 + 索引（见 §4）；可逆 down |
-| `app/principal_auth.py` | 复用 P0-B principal/scope 解析；如需 claim 限流计数器在此扩展，不改既有语义 |
-| `app/audit_outbox.py` | 复用既有 outbox；新增审计动作 `task.claim/ack/renew/release`（renew 可采样、失败必记）、`task.reclaimed` |
-| `tests/test_p0c_claim.py`（新增） | SQLite 层 API 矩阵 |
-| `tests/test_p0c_pg.py` + `tests/pg_scenarios.py` 扩展 | PG 并发领取/回收/fencing 场景（复用 `tests/pg_guard.py` 临时库隔离） |
-| 交付仓 | 交付报告 + 脱敏源码快照 + evidence（沿 P0-B 固定 SHA 模式） |
+| 方法路径 | 身份 | Scope | 成功 | 幂等键 |
+|---|---|---|---|---|
+| POST `/muse/v1/tasks/claim` | Muse | tasks:claim | 200 | claim_request_id |
+| POST `/muse/v1/tasks/{id}/ack` | Muse | tasks:claim | 200 | lease 幂等 |
+| POST `/muse/v1/tasks/{id}/renew` | Muse | tasks:execute | 200 | 只延不缩 |
+| POST `/muse/v1/tasks/{id}/progress` | Muse | tasks:execute | 202 | 事件追加（限流） |
+| POST `/muse/v1/tasks/{id}/result` | Muse | tasks:execute | 200 | execution_id |
+| POST `/muse/v1/tasks/{id}/release` | Muse | tasks:execute | 200 | lease 凭据重放（§5.5） |
+| ★ POST `/muse/v1/tasks/{id}/cancel-ack` | Muse | tasks:execute | 200 | lease 凭据重放（§5.5） |
+| POST `/chatgpt/v1/tasks/{id}/cancel` | ChatGPT | tasks:cancel-own | 200/202 | 状态幂等 |
+| POST `/muse/v1/tasks/{id}/artifacts`（C2） | Muse | artifacts:write | 201/200 重放 | task+idempotency_key |
+
+cancel-ack 为 D4 裁定新增的合同增补端点（冻结 §5.15 无此行），本版将其请求元组/scope/响应/重放/错误/审计完整定义于 §5.4，请复审确认其作为合同增补成立；其余端点不偏离冻结线格式。
+
+## 2. 文件范围（实施时，全部在私有实现仓；C1/C2 分批）
+
+| 文件 | 变更 | 批次 |
+|---|---|---|
+| `app/p0c_api.py`（新增） | claim/ack/renew/progress/result/release/cancel-ack 路由与 Schema；取消 202 联动改 `app/p0b_api.py` 既有 cancel 路由；任务创建同事务写 `tasks.task_type` 列（D2） | C1 |
+| `app/lease.py`（新增） | claim 事务（候选窗扫描 §5.1、幂等 §5.7）、统一裁定函数 `adjudicate()`（§5.2）、七元组校验（§5.6）、条件 UPDATE 写入守卫、release/cancel-ack 凭据读写（§5.5） | C1 |
+| `app/scanner.py`（新增） | 周期扫描器入口：间隔配置（默认 15s，上限钳制 30s）、单例 advisory lock、分批调用 `adjudicate()`、过期限流桶清理；仅非生产运行证据，生产常驻部署不在本期授权内 | C1 |
+| `app/rate_limit.py`（新增） | 跨进程限流（PG/SQLite 共用表原子计数，§5.8）；长轮询并发槽（advisory lock） | C1 |
+| `app/models.py` | 新增 `ClaimRequest`、`LeaseReceipt`、`RateLimitBucket`；Task 加 `task_type`、`cancel_requested_at`（迁移 007） | C1 |
+| `migrations/versions/007_p0c_claim.py`（新增） | 见 §4；可逆 down | C1 |
+| `app/audit_outbox.py` | 复用既有 outbox；新增审计动作 `task.claim/ack/renew/release/cancel_ack/reclaimed/timed_out`（renew 可采样、失败必记） | C1 |
+| `app/p0c_artifacts.py`（新增） | Artifact 上传端点与校验/幂等 | C2 |
+| `tests/test_p0c_claim.py`、`tests/test_p0c_pg.py` + `tests/pg_scenarios.py` 扩展 | SQLite 矩阵 + PG 并发场景（`tests/pg_guard.py` 临时库隔离） | C1（C2 另加上传测试） |
+| 交付仓 | 交付报告 + 脱敏源码快照 + evidence（沿 P0-B 固定 SHA 模式），C1/C2 各一份 | C1/C2 |
 
 不触碰：生产任何文件、`source_snapshot/`、既有迁移 001–006、CI workflow（仍 BLOCKED，不以本地结果冒充）。
 
 ## 3. 依赖与兼容假设
 
-- P0-B 已验收能力：三 principal、scope 体系（`tasks:claim` 含 ack、`tasks:execute`、`artifacts:write`）、owner 绑定、拒绝审计、audit_outbox 事务性持久化、PG 测试库隔离。
-- 任务创建侧现状：`task_type` 目前存于 `payload["task_type"]`（`app/p0b_api.py:58`），tasks 表无独立列。claim 按类型匹配需可索引查询——方案二选一（§9 D2）：(a) 迁移 007 增加 `tasks.task_type` 列并从 payload 回填（仅测试数据）；(b) 查询 JSON 字段（PG `payload->>'task_type'`，SQLite `json_extract`），不加列。推荐 (a)：匹配语义明确、索引简单、与合同 §7.3 SQL 一致；回填仅非生产测试数据。
-- `capabilities` 与 `required_agents` 求交集匹配：`required_agents` 为 JSON 列，匹配在候选集内应用层过滤（候选集由 `status='queued' AND task_type IN (...)` 行锁圈定后过滤，仍在同一事务内，避免竞态）。
-- 长轮询 `wait_seconds`：服务端轮询间隔建议 500ms、总时长不超 `wait_seconds`；等待期间不持有行锁/事务（每轮独立短事务尝试领取），防连接池耗尽；客户端断开即停。
-- 时钟：租约到期以服务端 `now()` 为准；测试用可注入时钟或直接改 `lease_expires_at` 构造过期，不 sleep 等真实 120s。
-- Redis 非权威：P0-C 不依赖 Redis 正确性；通知/唤醒不在本期（长轮询为 DB 轮询）。
+- P0-B 已验收能力：三 principal、scope 体系（`tasks:claim` 含 ack、`tasks:execute`、`artifacts:write`）、owner 绑定、拒绝审计、audit_outbox 事务性持久化、PG 测试库隔离。006 已建 `lease_owner/lease_expires_at/fencing_token/execution_id/lease_id/claim_count/deadline_at/cancel_requested`。
+- `task_type` 按 D2 落独立列（§4），不用 JSON 提取作生产 claim 选择器；`payload["task_type"]` 保留为原始输入。
+- `capabilities` 与 `required_agents` 匹配语义沿 Rev1：`required_agents` 为空/null 或与 `capabilities` 交集非空即兼容；候选选择算法见 §5.1（A 修正）。
+- 长轮询按 D5：DB 轮询 500ms，不要求 LISTEN/NOTIFY/Redis（§5.8）。
+- 时钟：租约/宽限/deadline 一律以服务端 `now()` 为准；测试用可注入时钟或直接改时间列构造过期，不 sleep 等真实 120s（扫描器间隔测试除外，用配置注入短间隔）。
+- Redis 非权威：P0-C 正确性不依赖 Redis；限流与并发槽均以 PostgreSQL 为准（E 修正）。
 
-## 4. 迁移与回滚
+## 4. 迁移 007 与回滚（仅非生产库，实施获批后执行）
 
-迁移 007（仅非生产库，实施获批后执行）：
+实施前先以实测核对 006 基线 schema（`\d tasks` 等），差异写入交付报告。迁移内容：
 
-- 新增表 `claim_requests`：`id`、`principal_id`（FK principals）、`claim_request_id`、`request_digest`（参数摘要，判同 ID 不同参数 409）、`response_json`（重放返回同一批结果）、`created_at`；唯一约束 `(principal_id, claim_request_id)`；索引 `created_at`（供过期清理，保留期建议 24h，清理任务不在本期、仅留索引）。
-- （若采 D2-a）`tasks` 加 `task_type` 列（可空→回填→非空默认 `''` 视回填结果定）+ 索引 `(status, task_type, created_at)` 支撑 claim 查询；`tasks` 加索引 `(status, lease_expires_at)` 支撑回收扫描。
-- Task 租约字段已存在于 006，不重复加列；实施前以 `\d tasks` 实测核对字段与类型，差异写入交付报告。
-- 前向：`alembic upgrade head` 于一次性测试库；回滚：`alembic downgrade -1` 删除新表/新列/新索引（数据仅测试数据，无生产回滚议题）；验收含 up→down→up 三段实测（沿 P0 计划）。
-- 已知遗留：全链 sqlite migration 在既有 005 失败（非 006/007 引入，P0-B 已记录）；007 的 sqlite 可逆性以「006 基线库」为起点验证并如实标注，不掩盖 005 问题。
+1. **`tasks.task_type`**（D2）：加可空列 → 确定性回填：`payload["task_type"]` 为非空字符串（strip 后非空）者原样写入；缺失/非字符串/空/歧义历史值留 NULL，不臆造类型、NULL 行不可领取 → 建索引 `(status, task_type, created_at)`。不设空串等一刀切默认值；数据审计证明全行可满足前不加 NOT NULL。C1 起任务创建路径同事务写该列（与 payload 一致）。
+2. **`tasks.cancel_requested_at timestamptz NULL`**：取消宽限时钟起点（§5.4）；`cancel_requested` 标志沿用 006 列。**`tasks.last_progress_at timestamptz NULL`**：progress 跨进程限流判定列（§5.8）。
+3. **索引** `(status, lease_expires_at)`、`(status, deadline_at)` 支撑裁定扫描。
+4. **`claim_requests`**：`id`、`principal_id`（FK principals）、`claim_request_id`、`request_digest`、`response_json`（可空，胜者事务内回填后才提交，见 §5.7）、`created_at`；唯一约束 `(principal_id, claim_request_id)`；`created_at` 索引（保留期建议 24h，清理不在本期）。
+5. **`lease_receipts`**（F 修正）：`task_id`、`lease_id`、`principal_id`、`action`（`release`/`cancel_ack`）、`fencing_token`、`execution_id`、`result_status`、`response_json`、`created_at`；唯一约束 `(task_id, lease_id, action)`。保留期与任务同寿命，本期不清理。
+6. **`rate_limit_buckets`**（E 修正）：`principal_id`、`bucket_start`（分钟窗起点）、`count`；主键 `(principal_id, bucket_start)`；扫描器清理过期桶。
+7. 前向 `alembic upgrade head` 于一次性非生产 PG16 库；回滚 `alembic downgrade -1` 删新表/新列/新索引（仅测试数据）；验收含 **up→down→up** 三段实测证据。已知遗留：全链 sqlite migration 在既有 005 失败（非 006/007 引入）；007 的 sqlite 可逆性以 006 基线库为起点验证并如实标注。
 
 ## 5. 并发与一致性设计
 
-- PG claim 单事务：前段惰性回收（行锁圈定 `status IN ('claimed','running') AND lease_expires_at < now()`，转 `queued` 或达上限转 `failed`，写 `reclaimed` 事件+审计）→ `SELECT ... WHERE status='queued' AND task_type = ANY(:types) AND (deadline_at IS NULL OR deadline_at > now()) ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT :max_tasks` → 同事务 UPDATE 建租约（fencing+1）→ 写 `claim_requests` 幂等记录 + 事件 + outbox → commit。任一步失败全回滚，审计失败按 P0-B 语义 503 且操作不执行。
-- SQLite 降级：无 `SKIP LOCKED`，以 `BEGIN IMMEDIATE` 写锁 + 条件 UPDATE（`WHERE status='queued'`，影响行数校验）保证单领取；SQLite 层只验语义正确性，并发强度结论以 PG 为准，不以 SQLite 代替 PG 验收。
-- fencing 防覆盖：所有执行端写入走条件 UPDATE；过期执行者迟到 result/progress/renew 影响行数 0 → `409 stale_fencing_token`，结果不落库（仅审计摘要，不存 payload）。
-- at-least-once 明示：租约过期重领意味着任务可能执行两次；Hub 只保证记录不重复，不撤销外部副作用（合同 §8.2），交付报告须原样声明。
-- 取消竞态：cancel 与 result 均以行锁+状态条件提交，先提交者胜、后到 409；`running` 取消 202 后租约保留，执行者确认停止的通道为 release/result(failed,error.code=cancelled) 二选一（§9 D4 请裁定），宽限期（建议 = 租约剩余时长）后回收路径强制 `cancelled`。
+### 5.1 claim 候选选择——能力过滤不饥饿（A 修正）
+
+单事务内：先 `adjudicate()` 前段（§5.2）→ 候选窗扫描 → 建租约 → 写幂等记录/事件/outbox → commit；任一步失败全回滚，审计失败 503 且操作不执行。
+
+候选窗算法（同一事务、同一行锁语义）：
+
+- 按 `(created_at, id)` 升序分批取候选：`SELECT ... WHERE status='queued' AND task_type = ANY(:types) AND task_type IS NOT NULL AND claim_count < 5 AND (deadline_at IS NULL OR deadline_at > now()) ORDER BY created_at, id FOR UPDATE SKIP LOCKED LIMIT :batch`，`batch = min(200, max(50, max_tasks*10))`。
+- 应用层按 capabilities 过滤本批；兼容者收集至 `max_tasks` 即停；不足且本批取满时，排除已扫描 id 后取下一批，**累计扫描上限 1000 行**（或 20 批，先到者）。
+- 不兼容行状态不改动、事务提交即释放其行锁，不被丢弃、不阻塞后续 claim（其他 claim 以 SKIP LOCKED 跳过本事务锁定的行，可能先领到更靠后的兼容任务——这是可接受的并发交错，不变量是单领取而非全局 FIFO）。
+- 扫描上限耗尽仍不足：返回已收集者（可为空）并审计 `outcome=candidate_window_exhausted`（含扫描行数），不领取不兼容任务、不无限扫描。
+- SQLite 降级：`BEGIN IMMEDIATE` 写锁 + 条件 UPDATE（`WHERE status='queued'` 影响行数校验）；候选窗算法相同。SQLite 只验语义，并发结论以 PG 为准。
+
+### 5.2 统一裁定：惰性 + 扫描器（D3 裁定）
+
+单一函数 `adjudicate(session, now, batch_limit)`，惰性路径与扫描器共用，保证同一不变量只有一份实现：
+
+- 触发点：claim 事务前段；任务读取路径（ChatGPT detail/result/events 读取前，若目标任务疑似逾期则先裁定再呈现，绝不把逾期任务呈现为可执行）；扫描器每 ≤30s 一轮（默认 15s）。
+- 圈定：行锁分批（`FOR UPDATE SKIP LOCKED`，批上限 200）取 `status IN ('queued','claimed','running') AND (deadline_at <= now OR lease_expires_at <= now)` 中需裁定者，逐行按 §5.3 优先级转换；状态变更+事件+audit outbox 同事务，作废租约并 `fencing_token+1`（回 queued 的回收除外：fencing 基数保留、下次 claim 递增；转终态者递增以拒迟到写入）。
+- 幂等：条件 UPDATE（状态+时间条件）影响行数为准，多触发点并发裁定同一行恰一成功、其余跳过；重复调用无副作用。
+- 扫描器进程：`app/scanner.py` 独立入口，PG advisory lock 保证单例（多实例启动时其余待命/退出并记日志），每轮短事务、批间让出；崩溃重启后靠同一裁定函数续跑，无内存状态。**C1 验收含扫描器真实进程运行证据**（非生产 PG：启动→逾期任务在 ≤30s 内转 `timed_out`→杀进程重启→不重复裁定）。生产常驻部署不在本期授权内；若未来不部署扫描器，须正式提出合同变更，不得宣称符合 ≤30s deadline 行为。
+
+### 5.3 max_claims 边界与裁定优先级（D 修正）
+
+`claim_count` 在 claim 建租约时 +1，上限 `max_claims=5`。裁定/释放时按以下优先级（先到先判，单事务内定版）：
+
+1. `deadline_at <= now`（非终态）→ `timed_out`；
+2. `cancel_requested=true` 且租约已到期（宽限届满，§5.4）→ `cancelled`；
+3. 租约到期且 `claim_count >= 5` → `failed`（`error.code=max_claims_exceeded`）；
+4. 租约到期且 `claim_count < 5` → 回 `queued`（清租约，`claim_count` 不清零）。
+
+第五次领取的终局（无第六次）：
+
+- **显式 release**：release 事务内若 `claim_count >= 5`，不回 `queued`，直接转 `failed/max_claims_exceeded`（清租约、fencing+1、事件+审计）；release 响应 `200` 且 `status:"failed"` 明示，不伪装 queued。
+- **租约过期**：裁定按优先级 3 转 `failed`，不回 `queued`。
+- **防御**：claim 候选查询恒带 `claim_count < 5`；若发现 `queued AND claim_count>=5` 的历史/异常行，claim 前段裁定将其转 `failed` 后再选候选。第六次 claim 在查询层即不可能。
+- 第四次 release/过期正常回 `queued`，第五次仍可领取（边界正例）。
+
+### 5.4 取消 202、cancel-ack 与 renew 交互（D4 + G 修正）
+
+- `queued` 取消 → `cancelled` 200；`claimed` 取消 → 作废租约、fencing+1、`cancelled` 200；`running` 取消 → 写 `cancel_requested=true`、`cancel_requested_at=now`、事件+审计，返回 202，状态保持 `running`。
+- **宽限时钟**：取消请求时冻结租约到期：`lease_expires_at = min(原 lease_expires_at, cancel_requested_at + 120s)`，即宽限上限为一个租约时长、且不延长原租约。**`cancel_requested=true` 后 renew 一律 `409 cancel_requested`**（不许以续租无限拖延取消）；progress、release 同样 `409 cancel_requested`（应停止工作并 cancel-ack；release 不得把已请求取消的任务送回 `queued` 复活，亦不兼作取消确认）。result 保留竞态通道：cancel-ack/强制取消提交前 result 先提交者胜（转其终态），后到 cancel-ack 得 409（见下）。
+- **cancel-ack**：`POST /muse/v1/tasks/{id}/cancel-ack`，scope `tasks:execute`，请求 `{lease_id, fencing_token}`（线格式与 ack/renew/release 一致；`execution_id` 服务端绑定见 §5.6）。前置：任务 `running`、`cancel_requested=true`、当前 lease_owner=请求者、lease 未过期、fencing 匹配。单事务：转 `cancelled`、清租约、fencing+1、写 `cancelled` 事件+audit（`task.cancel_ack`）+ lease_receipt（§5.5）。响应 `200 {task_id, status:"cancelled", idempotent_replay:false}`。
+- **cancel-ack 错误/重放**：同 lease 重放（凭据命中）→ `200` 存储响应 + `idempotent_replay:true`；任务已终态（result 先胜/已被强制取消且非本 lease 凭据）或租约已被取代 → `409 state_conflict`/`stale_fencing_token`，不覆盖终态；未请求取消（`cancel_requested=false`）→ `409 cancel_not_requested`；非 lease_owner/不存在 → `404`；租约过期未裁定 → `410 lease_expired`（随后裁定按 §5.3 优先级 2 强制 `cancelled`）。
+- **强制取消**：宽限届满（租约到期）后裁定（惰性或扫描器）按同一状态转换函数转 `cancelled`；其后旧执行者一切写入 409。取消完成路径有界：`cancel_requested_at + ≤120s + 扫描间隔 ≤30s`。
+- 取消与 result 竞态以先提交事务为准、后到 409；终态重复取消 409；非 owner 404。
+
+### 5.5 release / cancel-ack 重放凭据（F 修正）
+
+租约字段清空后靠持久化凭据证明重放，而非靠现状猜测：
+
+- release/cancel-ack 成功事务内、清租约前，写 `lease_receipts` 一行（task_id、lease_id、principal_id、action、fencing_token、execution_id、result_status、response_json），与状态变更+事件+审计同事务提交。
+- 重放判定顺序：认证+scope → 按 `(task_id, lease_id, action)` 查凭据：命中且 `principal_id` = 请求者且 `fencing_token` 与凭据一致 → 返回存储响应 `200` + `idempotent_replay:true`，**不改动任务现状**（即使任务已被重领或转终态，返回的是当时结果并以 replay 标志明示）；凭据存在但 principal 不符 → `404`（不可见）；fencing 不符 → `409 stale_fencing_token`。
+- 无凭据时按现行租约校验：当前 lease_owner 且 lease/fencing 匹配 → 执行首次 release/cancel-ack；当前 owner 但 lease/fencing 不符 → `409`；非当前 owner（包括曾持有但租约过期被回收、无凭据的旧执行者）→ `404`，不得凭旧 lease_id 换得假 200。
+- 跨 lease 隔离：A 的 lease 凭据不能重放 B 的 release；同一 lease 的 release 凭据不能冒充 cancel-ack（action 入唯一键）。
+
+### 5.6 execution_id 绑定与七元组（C 修正）
+
+冻结线格式中 ack/renew/progress/release 请求为 `{lease_id, fencing_token}`（§5.7–§5.9、§5.12），Artifact 上传为 multipart `lease_id+fencing_token`（§5.10），均不带 `execution_id`；仅 result Envelope 带 `execution_id+lease_id+fencing_token`（§6）。本方案不改线格式、不另提 Schema 修订，按下表校验，并明确区分来源：
+
+| 元组项 | ack/renew/progress/release/cancel-ack | result | Artifact 上传（C2） |
+|---|---|---|---|
+| principal_id == lease_owner | 客户端凭据认证 + 服务端比对行 | 同左 | 同左 |
+| lease_id | 客户端回传，比对行 | Envelope 回传，比对行 | 表单回传，比对行 |
+| execution_id | **服务端绑定**：行锁内以当前行 `execution_id` 为准，写入事件/审计 | 客户端回传，比对行，不符 `409 execution_mismatch` | **服务端绑定**（同左） |
+| fencing_token | 客户端回传，比对行 | 同左 | 同左 |
+| lease_expires_at 未过期 | 服务端时钟比对行 | 同左 | 同左 |
+| 任务状态合法 | 服务端比对行 | 同左 | 同左 |
+| scope | 认证层 | 认证层 | 认证层 |
+
+服务端绑定的等价性依据：`lease_id` 与 `execution_id` 在 claim 事务内原子同生、全局唯一，`lease_id+fencing_token+lease_owner` 全对即唯一确定当前 execution，不存在「lease 对而 execution 错」的行状态；故七元组在服务端完整校验，但**不声称 execution_id 由客户端提供**。ack/renew/progress/release/cancel-ack 请求体出现合同外字段（含自拟 `execution_id`）按 Schema `extra=forbid` 返回 `422`，不静默忽略。写入类操作以带条件 UPDATE 落地（`WHERE id AND lease_owner AND lease_id AND fencing_token AND status NOT IN 终态`），影响行数 0 即拒绝；过期执行者迟到写入 `409`，结果不落库（仅审计摘要）。
+
+### 5.7 claim 幂等并发败者路径（B 修正）
+
+唯一约束 `(principal_id, claim_request_id)` + 插入优先协议（单事务）：
+
+1. 事务开始先 `INSERT INTO claim_requests(principal_id, claim_request_id, request_digest, response_json) VALUES (..., NULL) ON CONFLICT (principal_id, claim_request_id) DO NOTHING RETURNING id`。
+2. **胜者**（插入成功）：同事务完成裁定前段、候选选择、建租约、事件/outbox，并 `UPDATE claim_requests SET response_json=<完整响应>` 后 commit——响应与租约原子可见，不存在「有记录无响应」的已提交中间态。
+3. **败者**（冲突无返回行）：PG 唯一索引使并发未提交插入的冲突判定等待胜者 commit/rollback；胜者 rollback 时败者插入转为成功、成为新胜者继续执行；胜者 commit 后败者回读已提交记录：`request_digest` 相同 → 返回存储的完整响应（同一批 lease_id/fencing/execution_id，`claim_count` 不再增）；不同 → `409`。败者事务在此之前未做任何领取动作，无双领、无第二租约。
+4. `request_digest` 为规范化参数摘要：`supported_task_types`/`capabilities` 排序去重后与 `max_tasks` 一并摘要；`wait_seconds` 为传输轮询参数、不入摘要（同 ID 以不同等待时长重试仍重放同一结果），此点明示于交付报告。
+5. 长轮询期间的探测轮次只做只读可用性检查、不写幂等记录；真正领取（或等待超时返回空）在单个最终事务内走上述协议。等待中途的重复请求与胜者并发时按败者路径等待并重放；等待上限以 `lock_timeout=5s` 钳制，超时返回 `503` 可重试，不无限阻塞连接。
+6. SQLite：`BEGIN IMMEDIATE` 串行化同协议；并发强度结论以 PG 双进程测试为准（§6）。
+
+### 5.8 限流与长轮询（E 修正 + D5 裁定）
+
+- **claim 限流跨进程**：60 req/min/principal，PostgreSQL 表原子计数（Redis 不作权威）：独立短事务 `INSERT INTO rate_limit_buckets(principal_id, bucket_start, count) VALUES (:p, date_trunc('minute', now()), 1) ON CONFLICT (principal_id, bucket_start) DO UPDATE SET count = rate_limit_buckets.count + 1 RETURNING count`；`count > 60` → `429` + `Retry-After`（至下一分钟窗秒数），计数照常落盘（洪泛尝试亦计数），且不进入领取事务。限流事务与领取事务分离，领取回滚不抹除计数。SQLite 同表 + `BEGIN IMMEDIATE`。阈值可配置注入以便测试以小阈值验证跨进程。
+- **progress 限流**：同任务 ≥5s 间隔，以 `tasks.last_progress_at`（007 增加）条件 UPDATE（`WHERE last_progress_at IS NULL OR last_progress_at <= now()-5s`，影响行数定版）跨进程判定，超频 `429`。
+- **长轮询**（D5）：500ms DB 轮询，每轮独立短事务/会话，睡眠期间不持行锁、不持打开事务；客户端断开即停；`wait_seconds` 上限 25s，超时空结果 `200 {tasks:[]}`。
+- **并发长轮询上限**：每 principal ≤4，跨进程以 PG advisory lock 槽位实现（`pg_try_advisory_lock(hash(principal_id), slot)`，slot 0–3，等待期间持有、结束/断开释放；该连接不开启事务）。超限 `429`。连接池保护：长轮询占用连接数上限 = 4×活跃 principal 且配置校验 `pool_size >= 长轮询上限 + 预留 4`，实施时以配置断言+测试证明不耗尽池；SQLite 降级为进程内计数（标注仅语义验证）。
+
+### 5.9 其他不变量
+
+- fencing 防覆盖、at-least-once 明示（租约过期重领可能执行两次，Hub 只保证记录不重复，合同 §8.2），交付报告原样声明。
+- 取消/result 竞态、回收/领取竞态均以行锁+状态条件单事务定版。
 
 ## 6. 测试计划
 
 SQLite 层（`pytest -q`，新增 `tests/test_p0c_claim.py`）：
 
-1. claim 基本流：类型匹配/不匹配、空领取 200 `[]`、`max_tasks` 上限与越界 422、`supported_task_types` 空/超 32 项 422、缺 `claim_request_id` 422、scope 不足 403、ChatGPT/ADMIN 身份 claim 403。
-2. 幂等：同 `claim_request_id` 同参数重放返回同一批（lease_id/fencing 不变、`claim_count` 不增）；同 ID 不同参数 409；不同 principal 同 ID 互不干扰。
-3. ack/renew/release：正常转换、重复 ack/release 幂等、renew 只延不缩且不超 deadline、终态 renew/release 409、未 ack progress 409。
-4. 七元组矩阵：逐项破坏（错 owner→404、错 lease_id、错 execution_id、旧 fencing→409、过期未接管→410、非法状态→409、错 scope→403）× ack/renew/progress/result/release。
-5. 回收与上限：构造过期租约后 claim 触发回收再领取（fencing 递增、claim_count 累计）；`claim_count=5` 后回收转 `failed/max_claims_exceeded`；deadline 到达转 `timed_out`（按 D3 裁定）。
-6. 取消联动：queued 取消 200、claimed 取消作废租约 200 且旧执行者写入 409、running 取消 202 状态不变+`cancel_requested`、终态重复取消 409、非 owner 404。
-7. 长轮询：`wait_seconds=0` 立即返回；等待期间新任务入队被领到；超时返回空；等待不阻塞其他 claim。
-8. 审计：claim（含空领取）/ack/release/reclaim 事件与 outbox 落盘；审计写失败 503 且租约不建立（复用 PG-17 手法，SQLite 层以故障注入模拟）。
+1. claim 基本流：类型匹配/不匹配、NULL task_type 不可领、空领取 200 `[]`、`max_tasks` 上限与越界 422、`supported_task_types` 空/超 32 项 422、缺 `claim_request_id` 422、scope 不足 403、ChatGPT/ADMIN claim 403。
+2. 能力饥饿（A）：队首 ≥`max_tasks` 个不兼容任务、其后有兼容任务 → 兼容者被领、不兼容者仍 `queued` 且随后可被有能力者领取；扫描上限耗尽返回已收集+审计标记。
+3. 幂等顺序重放：同 ID 同参数返回同一批（lease/fencing 不变、claim_count 不增）；同 ID 不同参数 409；不同 principal 同 ID 互不干扰；不同 `wait_seconds` 同 ID 重放成功。
+4. ack/renew/release：正常转换、重复 ack 幂等、renew 只延不缩且不超 deadline、终态 renew/release 409、未 ack progress 409、合同外字段（含自拟 execution_id）422。
+5. 七元组矩阵：逐项破坏（错 owner→404、错 lease_id、旧 fencing→409、过期未接管→410、非法状态→409、错 scope→403）× ack/renew/progress/result/release/cancel-ack；result 错 execution_id→409 `execution_mismatch`。
+6. 回收与上限（D）：过期回收再领取（fencing 递增、claim_count 累计）；第四次 release 回 queued 且第五次可领；**第五次 release → `failed/max_claims_exceeded`**；**第五次过期 → 裁定 `failed`**；queued 异常行 `claim_count>=5` 被裁定 failed、无第六次领取；deadline 到达 → `timed_out`（惰性与扫描两路径）。
+7. 取消联动（D4/G）：queued/claimed 取消 200、running 取消 202+`cancel_requested_at` 落盘、cancel-ack 转 cancelled 且旧写入全 409、cancel-ack 重放 200 replay、result 先胜后 cancel-ack 409、未请求取消 cancel-ack 409、**cancel 后 renew/progress 409**、宽限届满裁定强制 cancelled、终态重复取消 409、非 owner 404、cancel 后 release 409 不回 queued、不冒充取消。
+8. release 重放（F）：同 lease 重放 200 replay 且不改现状（重领后重放旧凭据仍只返回存储响应）；跨 lease/跨 principal 凭据 404；fencing 不符 409；无凭据旧执行者 release 404；release 凭据冒充 cancel-ack 失败。
+9. 长轮询：`wait_seconds=0` 立即返回；等待期间新任务入队被领到；超时返回空；等待不阻塞其他 claim；并发超 4 个长轮询 429（SQLite 语义层）。
+10. 限流语义：小阈值注入下第 N+1 次 claim 429+`Retry-After`；progress 5s 间隔 429。
+11. 审计：claim（含空领取/窗口耗尽）/ack/release/cancel_ack/reclaim/timed_out 事件与 outbox 落盘；审计写失败 503 且租约不建立。
 
-PostgreSQL 层（真实 PG16 临时库，`pg_guard.py` 隔离，新增场景编号续 PG-19 起）：
+PostgreSQL 层（真实 PG16 临时库，`pg_guard.py` 隔离，场景编号续 PG-19 起）：
 
-9. 并发领取：N 个进程/连接并发 claim 同一批 queued 任务，断言无任务被双领、`SKIP LOCKED` 不阻塞、每任务 fencing 恰递增一次。
-10. 并发回收+领取竞态：过期租约回收与新 claim 并发，断言单租约不变量。
-11. 过期执行者防覆盖：A 领取→过期→B 重领→A 迟到 result/renew/progress 全 409 且 B 结果不受影响。
-12. 取消与 result 竞态：并发提交，断言恰一成功、另一 409、终态唯一。
-13. 迁移 007 up→down→up 实测；claim 幂等唯一约束并发重放（同 ID 并发两请求恰一建租约、另一重放同一结果）。
+12. 并发领取：N 进程/连接并发 claim 同批 queued，无双领、SKIP LOCKED 不阻塞、每任务 fencing 恰递增一次；含队首不兼容+队尾兼容的并发变体（A）。
+13. **claim 幂等双进程并发**（B）：两独立进程以 barrier 同步同 `claim_request_id` 同参数并发 → 恰一建租约、另一返回完全相同的存储响应；同 ID 不同参数并发 → 一成功一 409；胜者事务回滚注入后败者转为胜者成功领取。
+14. 并发回收+领取竞态：过期租约回收与新 claim 并发，单租约不变量。
+15. 过期执行者防覆盖：A 领取→过期→B 重领→A 迟到 result/renew/progress/release 全拒且 B 不受影响。
+16. 取消竞态：cancel-ack 与 result 并发恰一成功；强制取消与迟到 result 并发终态唯一。
+17. **扫描器真实进程**（D3）：启动 `app/scanner.py`（短间隔注入）→ deadline 逾期任务 ≤30s 内 `timed_out`、租约逾期回收、cancel 宽限届满强制 cancelled；杀进程重启不重复裁定；双实例 advisory lock 单例。
+18. **跨进程限流**（E）：两独立进程合计打满小阈值 → 超限者 429，计数不因进程分离而翻倍放行；长轮询槽位跨进程 ≤4。
+19. 迁移 007 up→down→up 实测（含 task_type 回填正/负例：有效字符串回填、缺失/非字符串/空留 NULL 且不可领）；006 基线 schema 核对记录。
 
-CI：仍 BLOCKED（token 无 workflow scope）；本期不新增 workflow、不以本地通过冒充 CI；解锁路径不变（用户给 token 加 scope 或网页端添加），解锁后补真实 run 证据。PG 覆盖在 P0-C 验收后仍如实标注范围（新增场景通过 ≠ 全覆盖 PASS）。
+C2 测试（单独批次）：上传七元组矩阵、50MB/零字节/魔数、幂等同键同 SHA 重放/异 SHA 409、字节-元数据一致性与孤儿清理、cancel_requested 后上传 409。
+
+CI：仍 BLOCKED（token 无 workflow scope）；不新增 workflow、不以本地通过冒充 CI。PG 覆盖如实标注范围，新增场景通过 ≠ 全覆盖 PASS。
 
 ## 7. 安全与授权影响
 
-- 新增攻击面为 Muse 身份端点：全部经 P0-B principal 认证（无效/撤销 401、过期 410 `credential_expired`、scope 不足 403）；ADMIN 经 Gateway 403 规则不变，ADMIN 不可 claim。
-- 越权统一 404：非 lease_owner 与任务不存在同响应，防存在性探测；claim 响应只含被领任务字段，不泄露 owner principal_id 等合同外字段；ChatGPT 侧视图仍不含 lease_id/fencing/execution_id。
-- 限流：claim 60 req/min/principal、progress 同任务 ≥5s 间隔，429 带 `Retry-After`；长轮询连接数按 principal 限并发（建议 ≤4，超限 429）。
-- progress/result 内容沿合同脱敏与凭据正则拒绝（422+安全审计、不落原文）；result `output` ≤256KB、summary ≤1000。
-- 审计：成功与拒绝均审计（拒绝含匿名指纹，沿 P0-B）；claim 空领取也审计防探测不可见。
+- 新增攻击面为 Muse 身份端点（含 cancel-ack）：全部经 P0-B principal 认证（无效/撤销 401、过期 410 `credential_expired`、scope 不足 403）；ADMIN 不可 claim/cancel-ack，Gateway 403 规则不变。
+- 越权统一 404；claim 响应不泄露 owner principal_id 等合同外字段；ChatGPT 侧视图不含 lease_id/fencing/execution_id；lease_receipts 不对外暴露，重放响应仅含原响应字段。
+- 限流见 §5.8（claim 60/min 跨进程、progress 5s、长轮询并发 ≤4）；progress/result 脱敏与凭据正则拒绝（422+安全审计、不落原文）；result `output` ≤256KB、summary ≤1000。
+- 审计成功与拒绝均记（拒绝含匿名指纹，沿 P0-B）；claim 空领取/窗口耗尽亦审计。
 - 无新秘密、无新付费 API、无生产凭据变更；测试用独立测试凭据。
 
 ## 8. 排除项
 
-- P0-C 实施本身（本方案复审批准前不编码/不迁移/不部署）。
-- MCP Gateway（P0-E）、非生产 E2E 十步（P0-F）、安全/Redis 中断专项（P0-D；本期仅含 §6 所列并发与竞态）。
-- Artifact 字节存储/MinIO 选型变更（若 D1 拆分，上传端点归 P0-C2；下载侧 P0-B 已有只读路径不动）。
+- P0-C1/C2 实施本身（本版复审批准前不编码/不迁移/不部署，含扫描器生产常驻部署）。
+- MCP Gateway（P0-E）、非生产 E2E 十步（P0-F）、安全/Redis 中断专项（P0-D；本期仅含 §6 并发与竞态）。
+- Artifact 字节存储/MinIO 选型变更（上传端点归 C2，下载侧 P0-B 只读路径不动）。
 - Provider/Agent 接入（Cue/豆包/Today/Hark）、R11、M2-1B、生产部署与生产迁移、CI workflow 新增、付费 API/套餐升级。
-- claim_requests 过期清理定时任务、服务端扫描回收的常驻进程部署（本期只实现扫描函数+测试调用，常驻调度另议）。
+- claim_requests/lease_receipts 过期清理定时任务（仅留索引/保留期约定）。
 
-## 9. 待复审裁定的决策点
+## 9. D1–D5 裁定落实（无待裁定项）
 
-- D1 范围切分：全端点单批 vs claim 核心 + Artifact 上传拆 P0-C2（§1 建议后者）。
-- D2 `task_type` 落列（迁移加列+回填）vs JSON 查询（§3 推荐前者）。
-- D3 `timed_out` 裁定触发：仅回收扫描时裁定 vs claim/读取时惰性裁定并用（建议并用，与回收同路径）。
-- D4 running 取消后执行者确认停止通道：release vs result(failed/cancelled)（建议两者皆可、Hub 均转 `cancelled`）。
-- D5 长轮询实现：DB 轮询 500ms（本期）是否接受，或要求 LISTEN/NOTIFY（建议 DB 轮询，P0-D 再评估）。
+- D1：C1 核心协议 + C2 Artifact 上传分批，各自固定 SHA 复审，两批通过才算 P0-C 完成（§1、§2、§10）。
+- D2：`tasks.task_type` 可空列 + 确定性回填 + `(status, task_type, created_at)` 索引，不用 JSON 提取、不设一刀切默认值、暂不 NOT NULL（§4.1）。
+- D3：惰性裁定 + ≤30s 周期扫描器共用同一裁定函数，扫描器进程运行证据入 C1 验收（§5.2、§6.17）。
+- D4：新增 `POST /muse/v1/tasks/{id}/cancel-ack` 专司取消确认，release 语义不变，Result status 不冒充取消（§5.4）。
+- D5：DB 轮询 500ms，短事务、断开即停、并发上限与连接池保护（§5.8）。
 
-## 10. 验收标准（实施获批后，固定 SHA 交付）
+## 10. 验收标准（实施获批后，C1/C2 各自固定 SHA 交付）
 
-1. §6 全部用例通过并附原始输出证据（SQLite 全套 + PG 新增场景），失败/未跑如实标 BLOCKED/PARTIAL，不以总 PASS 掩盖。
-2. API 矩阵与合同 §5.15 逐行对账（方法/路径/身份/scope/成功码/幂等键），偏差逐条列明。
-3. 七元组矩阵（§6.4）全格有断言；410/409/404 语义各有正反例。
-4. 并发不变量（单租约、fencing 单调、终态唯一）在 PG 真实并发下断言通过。
-5. 迁移 007 up→down→up 实测记录；生产未触碰声明与基线 SHA 对照。
+1. §6 对应批次全部用例通过并附原始输出证据（SQLite 全套 + PG 新增场景，含双进程幂等、跨进程限流、扫描器真实进程），失败/未跑如实标 BLOCKED/PARTIAL，不以总 PASS 掩盖。
+2. API 矩阵与冻结 §5.15 + D4 增补行逐行对账（方法/路径/身份/scope/成功码/幂等键），偏差逐条列明。
+3. 七元组矩阵（§6.5）全格有断言；410/409/404 语义各有正反例；execution_id 来源区分与 §5.6 一致。
+4. 并发不变量（单租约、fencing 单调、终态唯一、幂等单胜者、限流跨进程）在 PG 真实多进程下断言通过。
+5. 迁移 007 up→down→up 实测记录（含 task_type 回填正/负例）；生产未触碰声明与基线 SHA 对照。
 6. 交付仓固定 SHA + 脱敏快照 + manifest，暂停等独立复审；CI 仍 BLOCKED、PG 覆盖范围如实标注。
-7. 本方案 §9 决策点在实施前全部有裁定记录，实施不偏离裁定；偏离须停工回报。
+7. 实施不偏离 D1–D5 裁定与 A–G 修正；偏离须停工回报。C1 通过不自动授权 C2 实施细节之外的范围扩张，C2 仍按本方案 §1/§6 交付复审。
+
+## 11. 复审修正对照表（07167c5 → 本版）
+
+| 复审项 | 落实位置 |
+|---|---|
+| D1 拆 C1/C2 | §1、§2、§10 |
+| D2 task_type 独立列 | §4.1、§6.1/6.19 |
+| D3 惰性+≤30s 扫描器 | §5.2、§6.6/6.17 |
+| D4 cancel-ack 端点 | §1 API 矩阵、§5.4、§6.7 |
+| D5 DB 轮询 500ms | §5.8、§6.9 |
+| A 能力过滤饥饿 | §5.1 候选窗扫描、§6.2/6.12 |
+| B 并发幂等败者路径 | §5.7 插入优先协议、§6.13 双进程 |
+| C execution_id 绑定 | §5.6 逐端点来源表、§6.4/6.5 |
+| D max_claims 第五次终局 | §5.3 裁定优先级、§6.6 |
+| E 跨进程限流 | §5.8 PG 原子计数、§6.18 |
+| F release 重放凭据 | §5.5 lease_receipts、§6.8 |
+| G cancel 后 renew | §5.4 宽限时钟+renew 409、§6.7 |
