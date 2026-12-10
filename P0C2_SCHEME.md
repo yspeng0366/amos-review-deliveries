@@ -1,6 +1,7 @@
-# AMOS P0-C2 实施提案 Revision 2（Artifact 上传，仅方案，待复审+用户批准后实施）
+# AMOS P0-C2 实施提案 Revision 3（Artifact 上传，仅方案，待复审+用户批准后实施）
 
-- Revision 2（2026-12-11）：按 Revision 1 复审 `b4499ab8a3f42ca64bf5f326391b3e95f7e28a3f`（`REVIEWS/P0C2_SCHEME_REVISION1_REVIEW_20261211.md`，REVISE）修订。Q1–Q3 按裁定定版（§9）；C2-R1–R5 逐项落实（对照表 §11）。仍只改方案，未编码、未执行迁移 008。
+- Revision 3（2026-12-11）：按 Revision 2 复审 `7f8b3d84c326c96a1b858f13cfd1619e069e1664`（`REVIEWS/P0C2_SCHEME_REVISION2_REVIEW_20261211.md`，REVISE）修订：C2-R6 流式写接口 `put_stream`（§2.5/§3.2/§5.3）、C2-R7 孤儿回收持久化账本状态机定版（§4/§5.3）、C2-R8 选 A 并附上位合同补充条款全文（§3.5、`CONTRACT_ADDENDUM_ARTIFACT_TIMEOUT_V3.1.md`，复审通过+用户批准后生效）。Q1–Q3、C2-R1/R3/R5 维持关闭。仍只改方案，未编码、未执行迁移 008。
+- Revision 2（2026-12-11）：按 Revision 1 复审 `b4499ab` 修订，Q1–Q3 定版、C2-R1–R5 落实。
 
 - 日期：2026-12-11
 - 前置：P0-C1 实现验收 **PASS**（复审 `37c50c4d5fbbd881c4be5547fd9bbe196e724b97`，交付 `e472b0618a79ecb7a9167f3f623496f071a91c90`，实现 `ba141325dd3e646ad62088c752f4cc3543156ffa`）。PostgreSQL 覆盖仍 PARTIAL、CI 仍 BLOCKED，本提案不改变标注。
@@ -26,7 +27,7 @@
 2. 现有上传仅 ADMIN 旧路由 `POST /artifacts`（`app/api.py`，`admin:artifacts:write`），`ArtifactService.register_bytes` 先 `storage.put` 后写元数据并自行 commit，**无租约校验、无大小/MIME 校验、无幂等、元数据失败不清理孤儿字节**；Muse 身份上传端点不存在。
 3. ChatGPT 只读路径（P0-B）：`GET /chatgpt/v1/tasks/{id}/artifacts` 列表 + `GET /chatgpt/v1/tasks/{id}/artifacts/{artifact_id}` **只回元数据不回字节**，且路径与冻结 §5.14 的 `GET /chatgpt/v1/artifacts/{artifact_id}/download` 不一致；owner 靠 Task 联表（权威），无冗余列比对。Muse 租约绑定只读列表已存在（`tasks:execute`）。
 4. Result 提交（C1 `app/p0c_api.py`）未校验 `artifacts[]` 引用是否绑定本任务——冻结 §6 要求引用他人/他任务 Artifact `422`，目前可写入任意 UUID 列表。
-5. 存储层 `app/storage.py`：Local（路径逃逸防护）/MinIO（SigV4）同接口 `put/get/exists/delete`，整字节进内存；**无流式读取、无对象枚举**。C2 须扩展接口（§5.3）：分块读取 `open_read`（下载先校验后发送，C2-R1）与分页枚举 `list_keys`（孤儿发现，C2-R2）；两后端同语义、同测试。
+5. 存储层 `app/storage.py`：Local（路径逃逸防护）/MinIO（SigV4）同接口 `put/get/exists/delete`，整字节进内存；**无流式读取、无对象枚举**。C2 须扩展接口（§5.3）：流式写入 `put_stream`（spool 分块落存储，上传链路禁用整字节 `put(bytes)`，C2-R6）、分块读取 `open_read`（下载先校验后发送，C2-R1）与分页枚举 `list_keys`（孤儿发现，C2-R2）；两后端同语义、同测试。旧 `put/get` 仅保留给 ADMIN 旧路径，Muse 上传/ChatGPT 下载路径不得调用（测试以替身断言零调用，§8.7）。
 
 ## 3. 上传端点设计（冻结 §5.10）
 
@@ -42,9 +43,9 @@
 multipart 字段顺序不可靠（`file` 可能先于 `lease_id` 到达），故分两段，**租约的最终判定在落库事务行锁内**，不做无锁先查后写：
 
 1. **认证段**（读 body 前，C2-R3）：不用普通 FastAPI `UploadFile/Form` 参数解析（其在 endpoint 执行前即触发 multipart 解析，无法证明认证先于 body）。实现为**纯 ASGI middleware**（非 `BaseHTTPMiddleware`，后者会预读 body）：仅拦截 `POST /muse/v1/tasks/{task_id}/artifacts`，在调用下游 app、即首次 `receive()` 读 body 之前，先以 `Authorization` 头完成 principal 认证（无效/撤销 `401`、过期 `410 credential_expired`）+ scope `artifacts:write`（不足/身份类型不符 `403`）+ 限流计数；认证通过后把 principal 注入 ASGI scope 供 endpoint 复检（纵深防御，endpoint 不信任 middleware 结论之外的任何东西）。拒绝时**不调用下游、不消费 body 通道**，直接回错误信封并写拒绝审计（匿名指纹沿 P0-B）；审计写失败回 `503` 且仍不读 body（失败关闭）。附带 `Content-Length` 预检：声明长度超 50MB+multipart 开销上限（+1MB）时认证后、读 body 前直接 `413`（无 Content-Length 的分块传输靠接收段边读边限）。可验证性：§8 新增未认证/scope 不足大 body 测试，断言 spool 目录无文件、存储 `put` 未被调用、无元数据行、拒绝审计落盘。注：反向代理/TCP 层可能已缓冲字节入内核，合同保证的是应用层不读取、不 spool、不落盘。
-2. **接收段**：流式读入临时 spool（磁盘临时文件，非内存整载），边读边计字节与 SHA256；超 50MB 立即中止读入、删 spool、回 `413 payload_too_large`（不落字节/元数据）；零字节 `422`。并发上传内存/磁盘有界：spool 总量配置上限，超限 `503` 可重试（不静默截断）。客户端断开即删 spool、不落任何记录。
+2. **接收段**：流式读入临时 spool（磁盘临时文件，非内存整载），边读边计字节与 SHA256；超 50MB 立即中止读入、删 spool、回 `413 payload_too_large`（不落字节/元数据）；零字节 `422`。并发上传内存/磁盘有界：spool 总量配置上限 + 全局并发上传槽（默认 4）+ 单 principal 并发 ≤2，超限 `503` 可重试（不静默截断）；内存峰值界见 §5.3 `put_stream`。慢速接收防护（C2-R8）：接收总截止 120s 且 **idle 超时 15s**（连续 15s 无字节到达即中止），防极低速长期占用 spool 槽。客户端断开/超时即删 spool、不落任何记录、释放槽位与限流计数不回滚（已计入的请求计数保留，防重试放大）。
 3. **内容校验段**（spool 完整后）：声明 `content_type` 规范化（小写、去参数）须在白名单内，且与魔数/结构复核一致，否则 `415 unsupported_media_type`，删 spool、无记录（§3.3）。
-4. **授权+落库段**（单事务）：`SELECT task FOR UPDATE` → 七元组校验（§3.4）→ 幂等判定（§5）→ 字节写入存储（key=`{artifact_id}/...`）→ 写元数据（owner 复制任务 `owner_principal_id`、`execution_id` 服务端绑定当前行、上传者 principal）+ `artifact.upload` 审计 outbox → commit。任一步失败回滚并清理已写字节（§5.2 崩溃窗）。
+4. **授权+落库段**（单事务）：`SELECT task FOR UPDATE` → 七元组校验（§3.4）→ 幂等判定（§5）→ 字节经 `put_stream` 自 spool 分块写入存储（key=`{artifact_id}/...`，§5.3，禁止整文件读入内存）→ 写元数据（owner 复制任务 `owner_principal_id`、`execution_id` 服务端绑定当前行、上传者 principal）+ `artifact.upload` 审计 outbox → commit。任一步失败回滚并清理已写字节（§5.2 崩溃窗）。
    - 存储写入在事务内、commit 前：存储故障 → 回滚、`503`、不写元数据（冻结 §12.3）。持任务行锁写存储会拉长临界区（50MB 本地/MinIO 写入）；取舍：正确性优先（租约判定与落库原子），且同任务并发上传本就应串行化；跨任务互不阻塞。锁等待以 `lock_timeout=5s` 钳制，超时 `503` 可重试（与 C1 claim 败者路径同规）。
    - 接收段耗时内租约可能过期/被回收/被取消：以落库段行锁内复核为准，迟到上传按 §3.4 拒绝且不落字节——上传不续租、不延长租约。
 
@@ -79,15 +80,16 @@ multipart 字段顺序不可靠（`file` 可能先于 `lease_id` 到达），故
 
 拒绝一律写审计 `artifact.upload`（outcome=denied + 脱敏 reason；不记文件内容/文件名原文以外的敏感物，沿 §12.2 禁记项）；审计写失败 `503` 且不落字节/元数据（失败关闭，沿 P0-B/C1）。
 
-### 3.5 请求预算与超时对齐（C2-R4）
+### 3.5 请求预算与超时对齐（C2-R4/C2-R8，选 A：上位合同补充条款）
 
-冻结 §5.0 通用预算为「单请求**服务端处理**预算 10s（claim 长轮询除外）」。50MB 数据面传输与 10s 控制面预算的对齐定版如下（与 claim 例外同类：数据传输不计入处理预算，处理本身仍受 10s 约束）：
+冻结 §5.0 现文：「单请求服务端处理预算 10s（claim 长轮询除外，§5.6）」——未明示 Artifact 数据面。本提案**不自行类比** claim 例外，选复审方案 A：随本件提交上位合同补充条款全文 `CONTRACT_ADDENDUM_ARTIFACT_TIMEOUT_V3.1.md`（对 §5.0 超时条的补充），**经本方案复审通过并经用户批准后生效**，实施首个 commit 将其并入 V3 合同 §5.0 并更新基线记录；补充条款生效前不实施 C2。补充条款冻结数值如下，本节与之一致：
 
-- **上传**：body 接收阶段（spool 流式读入+增量哈希）设独立接收截止 **120s**（50MB 在约 0.42MB/s 下可完成；超时中止读入、删 spool、回 `408`/`503` 可重试，不落字节/元数据）；spool 完整后的服务端处理（魔数复核、行锁等待、存储 put、元数据+审计 commit）**严格 ≤10s**，以处理段计时器钳制，超限回滚+清理已写字节+`503` 可重试。`lock_timeout=5s` 计入该 10s。
-- **下载**：先校验后发送（§6.2）的 spool 校验段计入 10s 处理预算；校验通过后的字节发送阶段设 **120s** 发送截止（慢客户端超时断开并清理 spool，不影响元数据）。经 MCP Gateway 的 `amos_download_artifact` 工具超时冻结为 30s（§10.2）且内联上限 10MB 待 P0-E 定版——Gateway 路径的实际可下载大小由 P0-E 裁定，本批只保证 Hub REST 端点语义，不承诺 Gateway 内联 50MB。
-- **客户端/Gateway 预算**：Muse 上传为直连 REST（不经 MCP Gateway），客户端请求超时须 ≥150s（接收 120s+处理 10s+余量），交付报告与客户端说明明示；超时/断开后以**同一 idempotency_key** 重试（§5.1），禁止换键盲重试。
-- **超时收敛**：接收超时/断开→删 spool、无记录；处理超时→事务回滚、已写存储字节清理（清理失败留孤儿由 §5.2 回收）；commit 后响应超时→同键重试得 `200` 原 Artifact。任何超时路径都不产生半可见元数据。
-- 若复审认为上述数据面例外仍与冻结合同冲突，则须先走合同修订再实施，本提案不自行改合同。
+- **10s 处理预算**只约束 body 接收完成后的 Hub 处理阶段（魔数复核、行锁等待、存储写入、元数据+审计 commit），以处理段计时器钳制，`lock_timeout=5s` 计入；超限回滚+清理已写字节+`503` 可重试。
+- **上传接收例外**：`POST /muse/v1/tasks/{task_id}/artifacts` 的 body 接收阶段（spool 流式读入+增量哈希）独立截止 **120s**，且 idle 超时 **15s**（§3.2）；**总请求上限 150s**（接收 120s+处理 10s+余量），超时中止删 spool、回 `408`/`503` 可重试、不落字节/元数据。
+- **下载**：先校验后发送（§6.2）的 spool 校验段计入 10s 处理预算；字节发送阶段截止 **120s**、总请求上限 **150s**，慢客户端超时断开并清理 spool，不影响元数据。经 MCP Gateway 的 `amos_download_artifact` 工具超时冻结 30s（§10.2）、内联上限 10MB 待 P0-E 定版——Gateway 路径实际可下载大小由 P0-E 裁定，本批只保证 Hub REST 语义，不承诺 Gateway 内联 50MB。
+- **反向代理**：Caddy 对上传/下载两条数据面路径的读/写超时须 ≥150s（其余路径维持现值）；部署配置核对列入实施验收（非生产环境以配置文本+真实慢速请求实测证明，生产 Caddy 变更仍须另行授权）。
+- **客户端**：Muse 上传直连 REST（不经 MCP Gateway），客户端请求超时须 ≥150s，交付报告与客户端说明明示；超时/断开后以**同一 idempotency_key** 重试（§5.1），禁止换键盲重试。
+- **超时收敛**：接收超时/断开→删 spool、无记录、释放并发槽；处理超时→事务回滚、已写存储字节清理（清理失败留孤儿由 §5.3 账本回收）；commit 后响应超时→同键重试得 `200` 原 Artifact。任何超时路径都不产生半可见元数据。
 
 ### 3.6 限流
 
@@ -98,7 +100,8 @@ multipart 字段顺序不可靠（`file` 可能先于 `lease_id` 到达），故
 1. `artifacts` 加列（均可空起步）：`owner_principal_id`（FK principals，ON DELETE SET NULL）、`idempotency_key`（String(128)）、`execution_id`（String(64)）、`uploaded_by_principal_id`（FK principals，SET NULL）。
 2. 确定性回填：`owner_principal_id` 自所属任务复制（任务 owner 为 NULL 的历史行留 NULL、不臆造，与 006 纪律一致；此类行不经 ChatGPT 路径暴露）。`idempotency_key/execution_id/uploaded_by` 历史行留 NULL。
 3. 唯一约束：部分唯一索引 `(task_id, idempotency_key) WHERE idempotency_key IS NOT NULL`（历史/ADMIN 行不参与）；索引 `(task_id, created_at)` 支撑列表分页。
-4. 前向 `alembic upgrade head` 于一次性非生产 PG16 库；回滚 `alembic downgrade -1` 删列/索引（仅测试数据）；验收含 **up→down→up** 实测 + 回填正/负例（有 owner 任务回填、无 owner 留 NULL、重复键插入被拒）。已知遗留同 C1：全链 sqlite migration 在既有 005 失败（非 008 引入），008 的 sqlite 可逆性以 007 基线库为起点验证并如实标注。
+3b. 新增孤儿回收账本表 `artifact_reclaim_ops`（C2-R7，§5.3 状态机）：`op_id`(UUID PK)、`storage_key`、`key_sha256`、`size_bytes`、`last_modified`、`candidate_confirmed_at`、`status`（`pending`/`retryable`/`completed`/`cancelled_ref_found`）、`attempts`、`next_retry_at`、`last_error`（脱敏）、`claimed_by`、`claim_expires_at`、`created_at`/`updated_at`/`completed_at`。部分唯一索引 `storage_key WHERE status IN ('pending','retryable')`（同一对象同时至多一个未决回收操作；completed/cancelled 历史行保留审计追溯，同 key 再现孤儿可新建操作）。
+4. 前向 `alembic upgrade head` 于一次性非生产 PG16 库；回滚 `alembic downgrade -1` 删列/索引并删 `artifact_reclaim_ops` 表（仅测试数据）；验收含 **up→down→up** 实测 + 回填正/负例（有 owner 任务回填、无 owner 留 NULL、重复键插入被拒）。已知遗留同 C1：全链 sqlite migration 在既有 005 失败（非 008 引入），008 的 sqlite 可逆性以 007 基线库为起点验证并如实标注。
 5. 实施前以实测核对 007 基线 schema，差异写入交付报告；不触碰既有迁移 001–007。
 
 ## 5. 幂等与字节-元数据一致性
@@ -123,21 +126,22 @@ multipart 字段顺序不可靠（`file` 可能先于 `lease_id` 到达），故
 
 清理本批只交付可手动运行的回收函数/CLI + 测试证据；常驻定时部署不在授权内（与 scanner 同规）。
 
-### 5.3 存储接口扩展与孤儿发现（C2-R2）
+### 5.3 存储接口扩展与孤儿回收账本协议（C2-R2/C2-R6/C2-R7）
 
 `app/storage.py` 两后端同接口扩展（不改选型、不改 ADMIN 旧路径语义）：
 
+- `put_stream(key, spool_path, size_bytes, sha256) -> None`（C2-R6）：自 spool 文件分块写入，**任何时刻不把完整文件载入 Python 内存**。读块 ≤1MB；Local：写同目录临时文件→`fsync`→原子 `rename` 到最终 key（rename 前最终 key 不可见，失败/崩溃只留临时文件由启动清理+TTL 回收）；MinIO：S3 multipart upload，part 大小 8MB（末 part 除外 ≥5MB 约束满足），全部 part 成功后 `complete` 才使对象可见，任一 part 失败 `abort` 并抛错（崩溃遗留的 incomplete multipart 由回收轮次 `list_multipart_uploads` 枚举、超龄 ≥1h 后 abort，计入回收报告）。写入后校验：Local 核对落盘大小、MinIO HEAD 核对 `Content-Length` 与声明 `size_bytes` 一致，不一致删对象并抛错（`503` 路径）；内容 SHA256 已在接收段增量算得并随元数据落盘，下载侧全量复核（§6.2）兜底存储侧损坏。内存峰值界：单上传 ≤1MB 读块+8MB part 缓冲（Local 无 part 缓冲），全局并发槽默认 4（§3.2）⇒ 上传链路峰值 ≤~36MB，与文件大小无关。旧整字节 `put(bytes)` 在 Muse 上传路径禁用。
 - `open_read(key) -> Iterator[bytes]`：分块读取（块 ≤1MB）。Local 顺序读文件；MinIO GET 流式响应体分块。供下载 spool 校验（§6.2），整字节 `get()` 不再用于下载路径。
 - `list_keys(prefix, cursor, limit) -> (items[{key,size_bytes,last_modified}], next_cursor)`：分页枚举。Local 在存储根下递归扫描、按 key 字典序稳定分页（cursor=末 key）；MinIO 用 ListObjectsV2 `continuation-token` 分页。枚举失败（IO/S3 错误）抛错，调用方失败关闭。
 
-孤儿回收算法（手动 CLI/函数，单次运行）：
+孤儿回收协议（C2-R7 定版，持久化账本+审计同事务；手动 CLI/函数，单次运行可重入）：
 
-1. 分页枚举全部对象（prefix 为 Artifact key 命名空间）；任一页枚举失败→整轮中止、不删任何对象、审计记录失败。
-2. 逐批（≤500 key）查 DB `artifacts.storage_key` 集合；DB 不可用→整轮中止、不删（失败关闭，绝不凭枚举单方证据删除）。
-3. 候选=无元数据行引用 **且** 对象 `last_modified` 距服务端时钟（以 DB `now()` 为准，避免本机时钟漂移）超龄 **≥1h**（覆盖最长上传处理+重试窗，防误删在途 put）。
-4. 删除前对每个候选**再次单查**元数据引用（防枚举后新行落库的竞态），仍无引用才 `delete`；删除失败记录并留待下轮重试，不中断其余候选。
-5. 每删一对象写审计 `artifact.orphan_reclaim`（key 哈希/大小/超龄秒数，不记内容）；审计写失败则该对象本轮不删（先审计意图、删后审计结果，或同事务账本——实施时定版并测试，原则：无审计不删）。
-6. 输出回收报告（枚举数/候选数/已删/失败/跳过未超龄），供交付证据核对。
+1. **发现**：分页枚举全部对象（prefix 为 Artifact key 命名空间）；任一页枚举失败→整轮中止、不删任何对象、审计记录失败。逐批（≤500 key）查 DB `artifacts.storage_key` 引用集合；DB 不可用→整轮中止、不删（失败关闭，绝不凭枚举单方证据删除）。候选=无元数据引用 **且** `last_modified` 距 DB `now()` 超龄 **≥1h**（覆盖最长上传处理+重试窗，防误删在途写入）。
+2. **意图落账（删前，硬前置）**：每候选在一个 DB 事务内插入 `artifact_reclaim_ops` 行（status=`pending`，含 key 哈希/size/last_modified/确认时间）**并同事务写审计 outbox `artifact.orphan_reclaim.intent`**；部分唯一索引保证同 key 至多一个未决操作（冲突=已有操作在途，本轮跳过）。**事务提交成功才允许删除**；PG 不可用/intent 无法持久化/审计写失败→该对象本轮不删（无审计不删，无账本不删）。
+3. **执行**：回收器以 `SELECT ... FOR UPDATE SKIP LOCKED` 领取 pending/retryable（且 `next_retry_at` 已到）操作并写 claim 租约（`claimed_by`/`claim_expires_at=now+60s`），多回收器并发不重复执行同一操作。删除前**再次单查**元数据引用：引用已出现→事务内标记 `cancelled_ref_found`+审计结果、不删；仍无引用→`delete(key)`（对象已不存在视为删除成功，幂等）。
+4. **结果落账**：删除成功/对象已不存在→单事务标记 `completed`（`completed_at`、`attempts+1`）+同事务审计 `artifact.orphan_reclaim.completed`；删除失败→单事务标记 `retryable`（`attempts+1`、`last_error` 脱敏、`next_retry_at=now+min(2^attempts 分钟, 60 分钟)`）+审计 `artifact.orphan_reclaim.failed`。结果审计与状态迁移同事务，恰一胜者（行锁+状态前置条件），不重复记结果。
+5. **崩溃恢复（逐窗）**：intent 已提交、删除前崩溃→操作留 `pending`，重启后重新领取、复核引用与对象状态后继续；删除已执行、结果未落账时崩溃→操作仍 `pending`，重启复核发现对象已不存在→按第 4 步标记 completed+审计（恰一条结果审计）；删除失败后崩溃→`retryable` 按退避重试；claim 租约过期（60s）的操作可被其他回收器重新领取。审计/DB 不可用期间回收器只发现不删除，恢复后自账本续跑，不依赖内存状态。
+6. **报告**：输出枚举数/候选数/新建 intent/已删/失败待重试/取消（引用出现）/跳过未超龄/incomplete multipart abort 数，供交付证据核对；账本与审计可逐 op 对账。
 
 ## 6. 关联补齐（最小范围）
 
@@ -157,7 +161,8 @@ multipart 字段顺序不可靠（`file` 可能先于 `lease_id` 到达），故
 | `migrations/versions/008_p0c2_artifacts.py`（新增） | §4，可逆 down |
 | `app/p0c_api.py` | result `artifacts[]` 绑定校验（§6.1） |
 | `app/p0b_api.py` | 下载字节端点、列表字段/分页、transfer 同步 owner 列（§6.2/6.3） |
-| `app/storage.py` | 扩展 `open_read` 分块读 + `list_keys` 分页枚举（Local/MinIO 同语义，§5.3）；不改后端选型、不改 ADMIN 旧路径语义 |
+| `app/storage.py` | 扩展 `put_stream` 流式写 + `open_read` 分块读 + `list_keys` 分页枚举（Local/MinIO 同语义，§5.3）；不改后端选型、不改 ADMIN 旧路径语义 |
+| `app/models.py`（账本）+ 迁移 008 | `artifact_reclaim_ops` 表与部分唯一索引（§4.3b、§5.3） |
 | ASGI middleware（`app/main.py` 或新模块） | 上传路径认证先于 body 读取（§3.2 认证段，C2-R3） |
 | `tests/test_p0c2_artifacts.py`（新增）+ `tests/pg_p0c_scenarios.py` 扩展 | §8 矩阵 |
 | 交付仓 | 交付报告 + 脱敏源码快照 + evidence + manifest（沿 C1 固定 SHA 模式） |
@@ -175,7 +180,8 @@ SQLite 层（`tests/test_p0c2_artifacts.py`）：
 5. Result 引用：引用他任务/他人/不存在 Artifact → 422 结果不落；引用本任务成功。
 6. 下载：owner 下载字节+响应头断言（含 filename/filename*）；非 owner/不存在 404；owner 列与任务 owner 不一致（构造损坏行）404+审计；**字节损坏（改存储字节使 SHA 不符）→ 503 且响应体不含损坏字节、spool 已清理**（C2-R1）；客户端中途断开 spool 清理；列表字段形状与分页（limit/cursor 往返、稳定排序）。
 7. 故障注入：存储 put 失败 → 503 无元数据行；元数据 commit 失败注入 → 字节被清理；审计写失败 503 且不落字节；**认证先于 body（C2-R3）：未认证与 scope 不足各发大 body（≥10MB）→ 401/403 且 spool 目录为空、存储 put 零调用、无元数据行、拒绝审计落盘；审计注入失败时仍不读 body 回 503**。
-7b. 孤儿回收（C2-R2）：Local 与 MinIO（或其等价替身）枚举分页往返；回收删无行超龄对象、不删有行对象、不删未超龄无行对象；枚举失败/DB 不可用整轮中止零删除；删除失败下轮重试；**真实崩溃恢复：子进程 put 成功后 commit 前 SIGKILL→重启→回收恰删该孤儿且审计在案**。
+7b. 孤儿回收（C2-R2/C2-R7）：Local 与 MinIO（或其等价替身）枚举分页往返；回收删无行超龄对象、不删有行对象、不删未超龄无行对象；枚举失败/DB 不可用整轮中止零删除；删除失败→`retryable` 退避后重试成功；引用在 intent 后出现→`cancelled_ref_found` 不删；双回收器并发同候选恰一操作恰一删除；**真实崩溃恢复三窗**：①子进程 `put_stream` 成功后元数据 commit 前 SIGKILL→重启→回收恰删该孤儿、账本 completed、intent/completed 审计各恰一条；②intent 提交后、delete 前 SIGKILL 回收器→重启续跑恰删一次；③delete 执行后、结果落账前 SIGKILL→重启复核对象不存在→completed 且结果审计恰一条、不重复删。
+7c. 流式写内存界（C2-R6）：50MB 上传全程替身断言旧 `put(bytes)`/`get()` 零调用；`tracemalloc` 峰值增量 <16MB（单上传）；Local 中途失败无最终 key 残留、MinIO part 失败 abort 且对象不可见；并发 4×50MB 峰值有界、超槽 `503`。
 8. transfer 后 Artifact owner 列同步、新 owner 可下载、原 owner 404。
 
 PostgreSQL 层（真实 PG16 临时库，`pg_guard.py` 隔离，场景编号续 PG-26 起）：
@@ -185,7 +191,7 @@ PostgreSQL 层（真实 PG16 临时库，`pg_guard.py` 隔离，场景编号续 
 11. 上传与 cancel 竞态：cancel 先提交 → 上传 409 cancel_requested 无字节；上传先提交 → Artifact 落盘、随后 cancel 202 流程不受影响、result 竞态仍先提交者胜（C1 不变量不回退）。
 12. 上传与租约回收竞态：A 上传接收中租约过期被 B 重领 → A 落库段被拒（409/410 按时序）无字节落盘，B 上传成功；A 迟到字节不覆盖。
 13. 迁移 008 up→down→up + 回填正/负例 + 部分唯一索引负例（同 task 同键第二行被拒、NULL 键多行可共存）。
-14. 大文件真实 HTTP 上传（50MB 边界经 HTTP 层，非直调函数）+ 客户端中途断开无残留；接收超时（慢速滴流超 120s 或测试缩短截止）中止删 spool 无记录；处理段超 10s 注入（慢存储替身）→ 503 回滚无半可见行、同键重试成功（C2-R4）。
+14. 大文件真实 HTTP 上传（50MB 边界经 HTTP 层，非直调函数）+ 客户端中途断开无残留；接收超时（慢速滴流超 120s 或测试缩短截止）与 idle 超时（停发 >15s 或测试缩短）中止删 spool 无记录、槽位释放；处理段超 10s 注入（慢存储替身）→ 503 回滚无半可见行、同键重试成功（C2-R4/C2-R8）；补充条款数值（120s/15s/150s/代理 ≥150s）与实现常量逐项对账。
 
 CI 仍 BLOCKED、PG 覆盖如实标注范围；新增场景通过 ≠ 全覆盖 PASS。失败/未跑标 BLOCKED/PARTIAL，不以总 PASS 掩盖。
 
@@ -202,7 +208,16 @@ CI 仍 BLOCKED、PG 覆盖如实标注范围；新增场景通过 ≠ 全覆盖 
 - 验收（实施获批后）：§8 全矩阵原始证据（SQLite 全套 + PG-26 起新场景）；API 与冻结 §5.10/§5.14/§5.15 逐行对账、偏差逐条列明；迁移 008 up→down→up 记录；交付仓固定 SHA + 脱敏快照 + manifest 后暂停等独立复审；CI BLOCKED、PG PARTIAL 如实标注；C1 已验收行为不回退（全套回归同跑）。
 - 本提案通过后请明确批准 P0-C2 实施范围（或指出仍须修订项）；批准前仓库与环境保持不变。
 
-## 11. Revision 2 修订对照表（对 Revision 1 复审 `b4499ab`）
+## 11. Revision 3 修订对照表（对 Revision 2 复审 `7f8b3d8`）
+
+| 项 | 要求 | 落实位置 |
+|---|---|---|
+| C2-R6 | 流式写接口，chunk/失败清理/可见性/SHA 校验，证明不调用旧 `put(bytes)` | §2.5、§3.2、§5.3 `put_stream`（Local 临时文件+rename、MinIO multipart 8MB part+complete/abort、内存峰值界）、§7、§8.7c |
+| C2-R7 | 回收审计崩溃协议定版：账本状态机/唯一键/恢复/审计/重试，删「实施时定版」 | §4.3b 账本表、§5.3 第 1–6 步（intent+审计同事务→claim 租约→复核→结果+审计同事务→逐窗恢复）、§8.7b 三窗 SIGKILL |
+| C2-R8 | 选 A/B 冻结预算边界、代理/客户端超时、慢速防护与收敛 | 选 A：§3.2 idle 15s、§3.5、补充条款 `CONTRACT_ADDENDUM_ARTIFACT_TIMEOUT_V3.1.md`（120s 接收/10s 处理/150s 总上限/代理 ≥150s/客户端 ≥150s，复审+用户批准后生效并并入 §5.0）、§8.14 |
+| 维持关闭 | Q1–Q3、R1/R3/R5 及复审 §三实施验收约束 | §9、§6.2、§3.2 认证段、§3.1（不变） |
+
+### Revision 2 对照（对 Revision 1 复审 `b4499ab`，保留备查）
 
 | 项 | 裁定/要求 | 落实位置 |
 |---|---|---|
