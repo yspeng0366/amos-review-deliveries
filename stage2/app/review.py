@@ -13,7 +13,7 @@ class Create(BaseModel):
  @classmethod
  def _sha(cls,v):
   assert re.fullmatch(r"[0-9a-f]{64}",v),"sha256 hex required"; return v
-class Submit(BaseModel): version_id:str=Field(min_length=1,max_length=64); source_sha:str; verdict:str; findings:list[str]=[]; evidence_refs:list[str]=[]; spec_version:str="1"
+class Submit(BaseModel): version_id:str=Field(min_length=1,max_length=64); source_sha:str; verdict:str; findings:list[str]=Field(default_factory=list,max_length=50); evidence_refs:list[str]=Field(default_factory=list,max_length=50); spec_version:str="1"
 def out(t): return {"id":t.id,"task_id":t.task_id,"version_id":t.version_id,"source_sha":t.source_sha,"state":t.state,"rework_task_id":t.rework_task_id}
 @r.post("/reviews",status_code=201)
 def create(b:Create,db:Session=Depends(get_db)):
@@ -46,7 +46,10 @@ def verdict(rid:str,b:Submit,db:Session=Depends(get_db)):
     if t.state not in ("REVIEW_PENDING","IN_PROGRESS"): raise HTTPException(409,"terminal")
     v=Verdict(review_task_id=rid,reviewer="admin",**b.model_dump()); db.add(v); t.state=b.verdict
     if b.verdict=="FAIL":
-        rw=Task(title=f"rework:{t.task_id}:{t.version_id}",objective="isolated rework copy",status="draft",payload={"isolated_copy":True,"review_task_id":rid,"orig_task_id":t.task_id,"version_id":t.version_id,"source_sha":t.source_sha,"findings":b.findings,"evidence_refs":b.evidence_refs}); db.add(rw); db.flush(); t.rework_task_id=rw.task_id
+        orig=db.get(Task,t.task_id)
+        if not orig: db.rollback(); raise HTTPException(409,"orig task missing")
+        db.flush()
+        rw=Task(parent_task_id=orig.task_id,title=orig.title,objective=orig.objective,requester=orig.requester,required_agents=list(orig.required_agents or []),plan=dict(orig.plan or {}),status="draft",payload={**(orig.payload or {}),"isolated_copy":True,"review_task_id":rid,"orig_task_id":t.task_id,"version_id":t.version_id,"source_sha":t.source_sha,"failed_verdict_id":v.id,"findings":b.findings,"evidence_refs":b.evidence_refs}); db.add(rw); db.flush(); t.rework_task_id=rw.task_id
     db.add(AuditLog(action="review.verdict",detail={"id":rid,"verdict":b.verdict}))
     db.commit(); return {"verdict":b.verdict,"state":t.state,"rework_task_id":t.rework_task_id}
 @r.get("/reviews/{rid}/history")
