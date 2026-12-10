@@ -113,7 +113,7 @@ print("PG-16 transfer race:", outs, "owner ok:", t.owner_principal_id == b["prin
 db.close()
 print("PG R4 scenarios PASS")
 
-# PG-12 crash recovery: AuditLog written, outbox still pending (crash before mark)
+# Seeded-state reconciliation (NOT crash evidence; real PG-12 = test_pg12_crash_recovery.py)
 db = SessionLocal()
 p12 = {"principal_id": "x", "action": "crash.test", "outcome": "success"}
 db.add(AuditLog(actor="x", action="crash.test", detail=p12, dedupe_key="pg12",
@@ -122,7 +122,7 @@ db.add(AuditOutbox(dedupe_key="pg12", status="pending", payload=p12)); db.commit
 deliver_pending(db)  # restart recovery
 row = db.query(AuditOutbox).filter_by(dedupe_key="pg12").first()
 n = db.query(AuditLog).filter_by(dedupe_key="pg12").count()
-print("PG-12 crash recovery:", row.status, "audit rows:", n)
+print("seeded reconciliation:", row.status, "audit rows:", n)
 assert row.status == "delivered" and n == 1
 db.close()
 # PG-17 audit DB failure -> 503, protected op not executed
@@ -134,4 +134,4 @@ print("PG-17 audit failure status:", r.status_code)
 db = SessionLocal(); db.execute(_text("ALTER TABLE audit_outbox_bak RENAME TO audit_outbox")); db.commit()
 t = db.get(Task, rtid); print("PG-17 owner unchanged:", t.owner_principal_id == b["principal_id"]); db.close()
 assert r.status_code == 503
-print("PG-12/17 PASS")
+print("seeded-reconciliation/PG-17 PASS")

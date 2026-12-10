@@ -1,0 +1,51 @@
+command: AMOS_PG_ADMIN_URL=postgresql+psycopg://postgres@/postgres?host=/tmp/pgtest&port=54329 AMOS_ALLOW_DESTRUCTIVE_TEST_DB=1 .venv/bin/python -m pytest tests/test_pg12_crash_recovery.py -v -s
+date: 2026-12-10T21:01:58+00:00
+unit-test dialect: sqlite (PG tests gated by AMOS_PG_TEST_URL, no fallback)
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/hatch/workspace/amos-hub-impl/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/hatch/workspace/amos-hub-impl
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collecting ... collected 1 item
+
+tests/test_pg12_crash_recovery.py::test_pg12_sigkill_before_commit_then_restart_delivers_once ephemeral db: amos_test_53e6825bfb7a ('amos_test_53e6825bfb7a', 'postgres', 16)
+$ /home/hatch/workspace/amos-hub-impl/.venv/bin/python -m alembic upgrade head -> rc 0
+006 precheck: existing tasks=0, owner left NULL (not guessed, not externally exposed)
+[stderr] INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 001, 001 initial: agents, agent_capabilities, audit_log, manual_handoffs
+INFO  [alembic.runtime.migration] Running upgrade 001 -> 002, Task infrastructure: tasks, task_events, artifacts.
+INFO  [alembic.runtime.migration] Running upgrade 002 -> 003, Adapter turn persistence + dispatch idempotency records.
+INFO  [alembic.runtime.migration] Running upgrade 003 -> 004, agent conversation locks (M2-1D-C R2)
+INFO  [alembic.runtime.migration] Running upgrade 004 -> 005, adapter_turns.submitted_ms -> BigInteger (M2-1D-C R2)
+INFO  [alembic.runtime.migration] Running upgrade 005 -> 006, 006 P0-B identity: principals/credentials/audit_outbox + task owner columns.
+Precheck: never guess historical task owners (owner stays NULL, not exposed
+externally). Downgrade precheck: refuse if cross-owner duplicate
+idempotency keys would violate restored global unique constraint.
+$ /home/hatch/workspace/amos-hub-impl/.venv/bin/python tests/pg12_child.py enqueue -> rc 0
+enqueued+committed dedupe_key=pg12-crash-recovery
+$ /home/hatch/workspace/amos-hub-impl/.venv/bin/python tests/pg12_child.py check -> rc 0
+{"outbox_status": "pending", "audit_rows": 0, "attempts": 0}
+state after enqueue: {'outbox_status': 'pending', 'audit_rows': 0, 'attempts': 0}
+$ /home/hatch/workspace/amos-hub-impl/.venv/bin/python tests/pg12_child.py crash-deliver -> rc -9
+in-txn audit rows before kill: 1
+crash-deliver returncode: -9 (expected -9 )
+$ /home/hatch/workspace/amos-hub-impl/.venv/bin/python tests/pg12_child.py check -> rc 0
+{"outbox_status": "pending", "audit_rows": 0, "attempts": 0}
+state after SIGKILL (crash boundary): {'outbox_status': 'pending', 'audit_rows': 0, 'attempts': 0}
+$ /home/hatch/workspace/amos-hub-impl/.venv/bin/python tests/pg12_child.py deliver -> rc 0
+deliver_pending result: {'delivered': 1, 'failed': 0}
+$ /home/hatch/workspace/amos-hub-impl/.venv/bin/python tests/pg12_child.py check -> rc 0
+{"outbox_status": "delivered", "audit_rows": 1, "attempts": 0}
+state after restart deliver: {'outbox_status': 'delivered', 'audit_rows': 1, 'attempts': 0}
+$ /home/hatch/workspace/amos-hub-impl/.venv/bin/python tests/pg12_child.py deliver -> rc 0
+deliver_pending result: {'delivered': 0, 'failed': 0}
+$ /home/hatch/workspace/amos-hub-impl/.venv/bin/python tests/pg12_child.py check -> rc 0
+{"outbox_status": "delivered", "audit_rows": 1, "attempts": 0}
+state after second replay: {'outbox_status': 'delivered', 'audit_rows': 1, 'attempts': 0}
+PG-12 real crash recovery PASS
+PASSED
+
+============================== 1 passed in 7.80s ===============================
+exit_code=0

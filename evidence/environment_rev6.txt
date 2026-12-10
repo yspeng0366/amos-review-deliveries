@@ -1,0 +1,6 @@
+2026-12-10T21:02:26+00:00
+Linux htch-runtime 7.0.0-56-generic #1 SMP PREEMPT_DYNAMIC Mon Dec  7 13:13:59 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+Python 3.12.3
+pytest 9.2.0
+PostgreSQL 16.2 (socket /tmp/pgtest port 54329, ephemeral db per pg_guard)
+impl HEAD b73d2997406c5113bcfa55f97aa7a4378a702e03
