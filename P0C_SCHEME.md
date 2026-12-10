@@ -1,7 +1,7 @@
-# AMOS P0-C 方案 Revision 3（仅设计，待复审授权后实施）
+# AMOS P0-C 方案 Revision 4（仅设计，待复审授权后实施）
 
 - 日期：2026-12-11
-- 修订依据：`REVIEWS/P0C_SCHEME_REVISION2_REVIEW_20261211.md`（交付仓 `8942a1a`，审查对象 Revision 2 `5535537`）——Verdict NEEDS REVISION，仅两项阻塞：§3.1 长轮询全局并发上限、§3.2 release 重放返回现状。本版只修此两项（§5.5、§5.8、§6 测试、§7、§11 对照），其余 Revision 2 内容不变。
+- 修订依据：`REVIEWS/P0C_SCHEME_REVISION3_REVIEW_20261211.md`（交付仓 `d03cc0d`，审查对象 Revision 3 `6804e27`）——Verdict NEEDS REVISION，Revision 2 两项阻塞已关闭，仅新增阻塞 R3-1：长轮询 advisory-lock key 命名空间未隔离且 principal hash 碰撞未处理。本版只修 R3-1（§4 迁移表、§5.8、§6 测试、§11 对照），其余 Revision 3 内容不变。
 - 授权依据：`REVIEWS/P0B_REVISION6_REVIEW_20261211.md`（`4abde77`）§5——P0-C 仅授权方案设计。本版仍不含实现代码；P0-C1/C2 实施、迁移 007、任何非生产库升级均须本版复审通过后另行明确批准。
 - 合同依据：V3.1 冻结合同（`AMOS_CHATGPT_MUSE_INTEGRATION_TECHNICAL_PLAN_V3.md` §5.6–§5.15、§6、§7、§8；`P0_AUTHORIZATION_DESIGN.md` §3 七元组；`P0_IMPLEMENTATION_PLAN.md` P0-C 行）。
 - 实现基线：私有实现仓 `yspeng0366/amos-hub-impl` HEAD `b73d299`；P0-B 已验收（交付 `d69bb51`）。PostgreSQL 覆盖仍 PARTIAL、CI 仍 BLOCKED，本方案不改变这两项标注。
@@ -48,8 +48,8 @@ cancel-ack 为 D4 裁定新增的合同增补端点（冻结 §5.15 无此行）
 | `app/p0c_api.py`（新增） | claim/ack/renew/progress/result/release/cancel-ack 路由与 Schema；取消 202 联动改 `app/p0b_api.py` 既有 cancel 路由；任务创建同事务写 `tasks.task_type` 列（D2） | C1 |
 | `app/lease.py`（新增） | claim 事务（候选窗扫描 §5.1、幂等 §5.7）、统一裁定函数 `adjudicate()`（§5.2）、七元组校验（§5.6）、条件 UPDATE 写入守卫、release/cancel-ack 凭据读写（§5.5） | C1 |
 | `app/scanner.py`（新增） | 周期扫描器入口：间隔配置（默认 15s，上限钳制 30s）、单例 advisory lock、分批调用 `adjudicate()`、过期限流桶清理；仅非生产运行证据，生产常驻部署不在本期授权内 | C1 |
-| `app/rate_limit.py`（新增） | 跨进程限流（PG/SQLite 共用表原子计数，§5.8）；长轮询并发槽（advisory lock） | C1 |
-| `app/models.py` | 新增 `ClaimRequest`、`LeaseReceipt`、`RateLimitBucket`；Task 加 `task_type`、`cancel_requested_at`（迁移 007） | C1 |
+| `app/rate_limit.py`（新增） | 跨进程限流（PG/SQLite 共用表原子计数，§5.8）；长轮询并发槽（全局 advisory lock + principal 槽位表，§5.8） | C1 |
+| `app/models.py` | 新增 `ClaimRequest`、`LeaseReceipt`、`RateLimitBucket`、`LongPollSlot`；Task 加 `task_type`、`cancel_requested_at`（迁移 007） | C1 |
 | `migrations/versions/007_p0c_claim.py`（新增） | 见 §4；可逆 down | C1 |
 | `app/audit_outbox.py` | 复用既有 outbox；新增审计动作 `task.claim/ack/renew/release/cancel_ack/reclaimed/timed_out`（renew 可采样、失败必记） | C1 |
 | `app/p0c_artifacts.py`（新增） | Artifact 上传端点与校验/幂等 | C2 |
@@ -77,7 +77,8 @@ cancel-ack 为 D4 裁定新增的合同增补端点（冻结 §5.15 无此行）
 4. **`claim_requests`**：`id`、`principal_id`（FK principals）、`claim_request_id`、`request_digest`、`response_json`（可空，胜者事务内回填后才提交，见 §5.7）、`created_at`；唯一约束 `(principal_id, claim_request_id)`；`created_at` 索引（保留期建议 24h，清理不在本期）。
 5. **`lease_receipts`**（F 修正）：`task_id`、`lease_id`、`principal_id`、`action`（`release`/`cancel_ack`）、`fencing_token`、`execution_id`、`result_status`、`response_json`、`created_at`；唯一约束 `(task_id, lease_id, action)`。保留期与任务同寿命，本期不清理。
 6. **`rate_limit_buckets`**（E 修正）：`principal_id`、`bucket_start`（分钟窗起点）、`count`；主键 `(principal_id, bucket_start)`；扫描器清理过期桶。
-7. 前向 `alembic upgrade head` 于一次性非生产 PG16 库；回滚 `alembic downgrade -1` 删新表/新列/新索引（仅测试数据）；验收含 **up→down→up** 三段实测证据。已知遗留：全链 sqlite migration 在既有 005 失败（非 006/007 引入）；007 的 sqlite 可逆性以 006 基线库为起点验证并如实标注。
+7. **`long_poll_slots`**（Revision 4 R3-1）：`scope`（`global`/`principal`）、`principal_id`（FK principals，global 行为 NULL）、`slot`（int）、`holder_id`（uuid，每请求唯一）、`acquired_at`、`expires_at`；部分唯一索引 `(slot) WHERE scope='global'` 与 `(principal_id, slot) WHERE scope='principal'`，CHECK 约束保证 global 行 principal_id 为 NULL、principal 行非 NULL 且 slot 范围合法（global 0..63、principal 0..3）；`expires_at` 索引支撑过期清理。长轮询槽位不使用 advisory lock、无 principal hash（§5.8）。
+8. 前向 `alembic upgrade head` 于一次性非生产 PG16 库；回滚 `alembic downgrade -1` 删新表/新列/新索引（仅测试数据）；验收含 **up→down→up** 三段实测证据。已知遗留：全链 sqlite migration 在既有 005 失败（非 006/007 引入）；007 的 sqlite 可逆性以 006 基线库为起点验证并如实标注。
 
 ## 5. 并发与一致性设计
 
@@ -168,8 +169,11 @@ cancel-ack 为 D4 裁定新增的合同增补端点（冻结 §5.15 无此行）
 - **claim 限流跨进程**：60 req/min/principal，PostgreSQL 表原子计数（Redis 不作权威）：独立短事务 `INSERT INTO rate_limit_buckets(principal_id, bucket_start, count) VALUES (:p, date_trunc('minute', now()), 1) ON CONFLICT (principal_id, bucket_start) DO UPDATE SET count = rate_limit_buckets.count + 1 RETURNING count`；`count > 60` → `429` + `Retry-After`（至下一分钟窗秒数），计数照常落盘（洪泛尝试亦计数），且不进入领取事务。限流事务与领取事务分离，领取回滚不抹除计数。SQLite 同表 + `BEGIN IMMEDIATE`。阈值可配置注入以便测试以小阈值验证跨进程。
 - **progress 限流**：同任务 ≥5s 间隔，以 `tasks.last_progress_at`（007 增加）条件 UPDATE（`WHERE last_progress_at IS NULL OR last_progress_at <= now()-5s`，影响行数定版）跨进程判定，超频 `429`。
 - **长轮询**（D5）：500ms DB 轮询，每轮独立短事务/会话，睡眠期间不持行锁、不持打开事务；客户端断开即停；`wait_seconds` 上限 25s，超时空结果 `200 {tasks:[]}`。
-- **并发长轮询双层上限（Revision 3 §3.1）**：每 principal ≤4 **且**跨 principal 全局硬上限 `LONG_POLL_GLOBAL_MAX`（可配置，有限默认值 **16**，配置校验须为正整数且 ≤64，非法配置启动失败）。跨进程以 PG session-level advisory lock 槽位实现：先取全局槽 `pg_try_advisory_lock(GLOBAL_NS, slot)`（slot 0..G-1），再取 principal 槽 `pg_try_advisory_lock(hash(principal_id), 0..3)`；任一取不到立即释放已取槽并快速返回 `429` + `Retry-After: 1`，**不排队、不等待、不重试占连接**。结束/断开/超时释放双槽（显式 unlock，连接归还池前校验无残留锁，异常连接直接销毁不回池）。
-- **连接占用与预算公式**：每个长轮询等待期间**恰占 1 条**池连接——advisory 双槽与每轮 poll 短事务共用同一 session/连接（poll 事务在该连接上 BEGIN/COMMIT，睡眠期无打开事务），不另借连接。最坏并发连接预算：`长轮询 ≤ G`（默认 16）+ 预留 `R = 普通API 4 + scanner 1 + audit/outbox 投递 1 + 管理/健康检查 1 = 7`，配置断言（启动 fail-fast）`pool_size + max_overflow >= G + R` 且 `pool_size >= R`（预留部分不依赖 overflow）；不满足拒绝启动并报配置错误，不降级运行。由此活跃 principal 再多，长轮询连接占用恒 ≤G，普通 API/scanner/审计始终保有 R 条。SQLite 降级为进程内双层计数（标注仅语义验证）。
+- **并发长轮询双层上限（Revision 3 §3.1 + Revision 4 R3-1）**：每 principal ≤4 **且**跨 principal 全局硬上限 `LONG_POLL_GLOBAL_MAX`（可配置，有限默认值 **16**，配置校验须为正整数且 ≤64，非法配置启动失败）。两层用**互不重叠的机制**，不存在 key 别名：
+  - **全局槽**：PG session-level advisory lock 双整数 key `(LONGPOLL_GLOBAL_NS, slot)`，slot 0..G-1。`LONGPOLL_GLOBAL_NS` 为代码内固定常量（建议 `0x414D4F31`），并维护**全仓 advisory lock 命名空间注册表**（scanner 单例、长轮询全局各占唯一常量，新增用途须登记且不得复用）；除注册表内用途外禁止其他 advisory lock。principal 层**不使用 advisory lock**，故无 principal hash 进入该 key space、无与 GLOBAL_NS 碰撞可能。
+  - **principal 槽**：数据库槽位表 `long_poll_slots`（迁移 007 §4.7），以 `(principal_id, slot)` 主键唯一键分配 slot 0..3——**不做任何哈希映射**，不同 principal 行集天然隔离，碰撞在结构上不可能。获取协议（独立短事务）：先删本 principal 已过期行，再逐 slot `INSERT ... ON CONFLICT (principal_id, slot) DO NOTHING RETURNING slot`，首个成功即占槽并写随机 `owner_token` 与 `expires_at = now() + wait_seconds + 10s`（≤35s）；四槽全冲突→429。释放：`DELETE WHERE principal_id=:p AND slot=:s AND owner_token=:t`（token 防误删他人/新占用行）；进程崩溃/断开未释放的行由过期回收（下次获取时删过期行，扫描器顺带清理），最迟 35s 自愈，不永久占槽。
+  - **获取顺序与失败**：先全局槽后 principal 槽；任一取不到立即释放已取的另一层并快速返回 `429` + `Retry-After: 1`，**不排队、不等待、不重试占连接**。结束/断开/超时释放双层（advisory 显式 unlock + 槽位行删除，连接归还池前校验无残留锁，异常连接直接销毁不回池；槽位行删除失败靠过期回收兜底并记审计）。
+- **连接占用与预算公式**：每个长轮询等待期间**恰占 1 条**池连接——槽位获取/续期/释放短事务与每轮 poll 短事务共用同一 session/连接（poll 事务在该连接上 BEGIN/COMMIT，睡眠期无打开事务），不另借连接。最坏并发连接预算：`长轮询 ≤ G`（默认 16）+ 预留 `R = 普通API 4 + scanner 1 + audit/outbox 投递 1 + 管理/健康检查 1 = 7`，配置断言（启动 fail-fast）`pool_size + max_overflow >= G + R` 且 `pool_size >= R`（预留部分不依赖 overflow）；不满足拒绝启动并报配置错误，不降级运行。由此活跃 principal 再多，长轮询连接占用恒 ≤G，普通 API/scanner/审计始终保有 R 条。SQLite 使用同一 `long_poll_slots` 表与部分唯一索引语义验证（标注仅语义验证，并发结论以 PG 为准）。
 
 ### 5.9 其他不变量
 
@@ -201,8 +205,9 @@ PostgreSQL 层（真实 PG16 临时库，`pg_guard.py` 隔离，场景编号续 
 16. 取消竞态：cancel-ack 与 result 并发恰一成功；强制取消与迟到 result 并发终态唯一。
 17. **扫描器真实进程**（D3）：启动 `app/scanner.py`（短间隔注入）→ deadline 逾期任务 ≤30s 内 `timed_out`、租约逾期回收、cancel 宽限届满强制 cancelled；杀进程重启不重复裁定；双实例 advisory lock 单例。
 18. **跨进程限流**（E）：两独立进程合计打满小阈值 → 超限者 429，计数不因进程分离而翻倍放行；长轮询槽位跨进程每 principal ≤4。
-20. **长轮询全局上限**（Revision 3 §3.1，真实 PG 多进程）：≥(G+8) 个不同 principal 同时长轮询（G 以小值注入，如 G=4、pool=G+R 贴边配置）→ 恰 G 个进入等待、其余快速 429 不排队；等待期间普通 API 请求与 scanner 裁定仍成功（预留 R 生效）；客户端断开后槽位与连接释放、新请求可入；`pg_stat_activity` 断言长轮询连接数 ≤G（每请求 1 连接，lock 与 poll 共用）。
-19. 迁移 007 up→down→up 实测（含 task_type 回填正/负例：有效字符串回填、缺失/非字符串/空留 NULL 且不可领）；006 基线 schema 核对记录。
+20. **长轮询全局上限**（Revision 3 §3.1，真实 PG 多进程）：≥(G+8) 个不同 principal 同时长轮询（G 以小值注入，如 G=4、pool=G+R 贴边配置）→ 恰 G 个进入等待、其余快速 429 不排队；等待期间普通 API 请求与 scanner 裁定仍成功（预留 R 生效）；客户端断开后槽位与连接释放、新请求可入；`pg_stat_activity` 断言长轮询连接数 ≤G（每请求 1 连接，槽位事务与 poll 共用）；断言 `long_poll_slots` 中 global 行数恰 ≤G、每 principal 行数恰 ≤4。 **碰撞/隔离（R3-1，真实 PG）**：(a) 全局槽占满 G 时新 principal 的 principal 槽仍可分配（表内插入成功）但因全局层 429，且不残留槽位行；反之某 principal 四槽占满时其他 principal 全局+principal 双层均可入——证明两层不别名、不互占；(b) 两 principal 各并发 4 个长轮询（G≥8 注入）全部进入等待、第 5 个各自 429，互不消耗对方槽位（无哈希碰撞路径）；(c) 释放/断开后槽位行删除且 advisory 释放，新请求立即入；杀进程模拟崩溃未释放→行过期（短 expires 注入）后自动回收可入、未过期前不误放；(d) 同 principal 多进程并发抢四槽恰 4 胜、owner_token 误删防护（旧 token 删除影响行数 0）。断言全局等待数恒 ≤G、每 principal 恒 ≤4。
+21. **长轮询槽位隔离（Revision 4 R3-1，真实 PG 多进程）**：(a) global 槽占满 G 时新 principal 请求 429，且其 principal 槽无残留行（半占回滚）；某 principal 占满 4 槽时其第 5 个请求 429、其他 principal 仍可入且 global 行数不增（无半占）；(b) 构造大量不同 principal 并发（≥100 个 principal 轮换请求）断言任一 principal 的 429 只由自身 4 槽或 global G 决定、无跨 principal 误占（槽位表以真实 principal_id 隔离、无 hash 路径，代码审查断言无 `hash(principal` 与长轮询 advisory lock 调用）；(c) 持有进程被 kill/连接断开后槽位在过期界（注入短 expires_at 构造）内被清理回收、新请求可入；显式释放后立即可入；续期影响行数为 0 时请求停止等待返回 429；(d) 全局上限仍恰为 G、每 principal 上限仍恰为 4（与 §6.20 同跑断言）。
+19. 迁移 007 up→down→up（含 `long_poll_slots` 建/删与部分唯一索引、CHECK 约束负例） 实测（含 task_type 回填正/负例：有效字符串回填、缺失/非字符串/空留 NULL 且不可领）；006 基线 schema 核对记录。
 
 C2 测试（单独批次）：上传七元组矩阵、50MB/零字节/魔数、幂等同键同 SHA 重放/异 SHA 409、字节-元数据一致性与孤儿清理、cancel_requested 后上传 409。
 
@@ -260,3 +265,5 @@ CI：仍 BLOCKED（token 无 workflow scope）；不新增 workflow、不以本�
 | G cancel 后 renew | §5.4 宽限时钟+renew 409、§6.7 |
 | Revision 3 §3.1 长轮询全局上限 | §5.8 双层上限 G 默认16+连接预算公式 pool>=G+R(R=7)、§6.20 PG 多进程贴边测试 |
 | Revision 3 §3.2 release 重放返回现状 | §5.5 receipt 验身份+返回当前 status+replay 标志、§6.8 重领后重放测试 |
+| Revision 4 R3-1 advisory-lock 命名空间/碰撞 | §4.7 `long_poll_slots` 槽位表（部分唯一索引、真实 principal_id 隔离、无 hash、无长轮询 advisory lock）、§5.8 双层获取/回滚/过期回收协议、§6.20/6.21 PG 隔离与回收测试 |
+| Revision 4 R3-1 advisory 命名空间/碰撞 | §5.8 全局固定 NS 注册表+principal 槽位表唯一键（无哈希）、§4.7 long_poll_slots、§6.20 碰撞/释放/崩溃回收测试 |
