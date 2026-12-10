@@ -1,0 +1,21 @@
+# DEPRECATED: this is a legacy split-stack application fragment, not the
+# current production deployment. Use the repository-root docker-compose.yml
+# so its pinned images, health gates, memory caps, Silo storage and loopback-
+# only Caddy ingress are applied together.
+name: amos-app
+services:
+  amos-api:
+    build: .
+    container_name: amos-api
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://amos:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/amos
+      # Admin token is injected from the host environment / secret store at
+      # deploy time. It is NEVER written into this file or the image.
+      # Compose refuses to start if it is unset (fail closed, same as the app).
+      ADMIN_BOOTSTRAP_TOKEN: ${ADMIN_BOOTSTRAP_TOKEN:?set ADMIN_BOOTSTRAP_TOKEN}
+    networks: [amos_internal]
+networks:
+  amos_internal:
+    external: true
+    name: amos-infra_amos_internal

@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AMOS Agent Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "agent_id",
+    "display_name",
+    "provider",
+    "adapter_type",
+    "status",
+    "capabilities",
+    "auth"
+  ],
+  "properties": {
+    "agent_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$"
+    },
+    "display_name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "provider": {
+      "type": "string"
+    },
+    "product_version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "adapter_type": {
+      "enum": [
+        "a2a",
+        "mcp",
+        "rest",
+        "webhook",
+        "browser",
+        "email",
+        "manual_handoff",
+        "local_worker",
+        "cli"
+      ]
+    },
+    "status": {
+      "enum": [
+        "unverified",
+        "configured",
+        "healthy",
+        "degraded",
+        "disabled",
+        "revoked"
+      ]
+    },
+    "capabilities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "direction",
+          "verified"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "inbound_to_agent",
+              "agent_to_tool",
+              "agent_to_agent",
+              "human_handoff"
+            ]
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "evidence_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "supports_status": {
+            "type": "boolean"
+          },
+          "supports_result": {
+            "type": "boolean"
+          },
+          "supports_cancel": {
+            "type": "boolean"
+          },
+          "supports_stream": {
+            "type": "boolean"
+          },
+          "supports_webhook": {
+            "type": "boolean"
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "auth": {
+      "type": "object",
+      "required": [
+        "method",
+        "secret_ref"
+      ],
+      "properties": {
+        "method": {
+          "enum": [
+            "oauth2",
+            "api_key",
+            "mcp_oauth",
+            "service_account",
+            "none",
+            "manual"
+          ]
+        },
+        "secret_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "properties": {
+        "rate_limit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max_concurrency": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "data_regions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "known_limits": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "verified_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    }
+  }
+}

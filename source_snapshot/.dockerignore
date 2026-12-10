@@ -1,0 +1,10 @@
+# M2-1D-G: keep secrets and local state out of the build context / image.
+.env
+.env.*
+!.env.example
+.git
+.venv
+amos.db
+__pycache__
+.pytest_cache
+data

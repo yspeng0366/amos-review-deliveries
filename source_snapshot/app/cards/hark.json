@@ -1,0 +1,26 @@
+{
+  "verified_at": null,
+  "product_name": "Hark Pro",
+  "product_version": null,
+  "protocol": "unknown",
+  "direction": "human_handoff",
+  "capabilities": {
+    "submit": "unknown",
+    "status": "unknown",
+    "result": "unknown",
+    "cancel": "unknown",
+    "continue": "unknown",
+    "stream": "unsupported",
+    "webhook": "unknown",
+    "manual_handoff": "supported"
+  },
+  "auth_method": "manual",
+  "scopes": [],
+  "rate_limits": "unknown",
+  "known_limits": [
+    "BLOCKED for automation: no public API/MCP/webhook or developer program.",
+    "Hark terms prohibit unauthorized bot/script automation; do not bypass. Manual handoff only."
+  ],
+  "evidence_url": null,
+  "test_status": "unverified"
+}

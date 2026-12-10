@@ -1,0 +1,25 @@
+{
+  "verified_at": null,
+  "product_name": "Gemini",
+  "product_version": null,
+  "protocol": "unknown",
+  "direction": "human_handoff",
+  "capabilities": {
+    "submit": "unknown",
+    "status": "unknown",
+    "result": "unknown",
+    "cancel": "unknown",
+    "continue": "unknown",
+    "stream": "unsupported",
+    "webhook": "unknown",
+    "manual_handoff": "supported"
+  },
+  "auth_method": "manual",
+  "scopes": [],
+  "rate_limits": "unknown",
+  "known_limits": [
+    "Official Gemini API exists in general, but no account/key is connected to AMOS and no capability has been verified in this project."
+  ],
+  "evidence_url": null,
+  "test_status": "unverified"
+}
