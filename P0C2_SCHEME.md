@@ -1,5 +1,6 @@
-# AMOS P0-C2 实施提案 Revision 3（Artifact 上传，仅方案，待复审+用户批准后实施）
+# AMOS P0-C2 实施提案 Revision 4（Artifact 上传，仅方案，待复审+用户批准后实施）
 
+- Revision 4（2026-12-11）：按 Revision 3 复审 `727c5c0e3889c0d626fc7ea8d7f89c8eafd42d0b`（`REVIEWS/P0C2_SCHEME_REVISION3_REVIEW_20261211.md`，REVISE）仅修订 C2-R9（MinIO incomplete multipart 持久化回收协议，复用回收账本新增 `multipart_abort` 操作类型，§4.3b/§5.3/§8.7b）与 C2-R10（回收 claim 单调 generation fencing+心跳续租+外部调用硬超时子进程，§5.3/§8.7b）；已关闭条款（Q1–Q3、R1–R8）不变。仍只改方案，未编码、未执行迁移 008。
 - Revision 3（2026-12-11）：按 Revision 2 复审 `7f8b3d84c326c96a1b858f13cfd1619e069e1664`（`REVIEWS/P0C2_SCHEME_REVISION2_REVIEW_20261211.md`，REVISE）修订：C2-R6 流式写接口 `put_stream`（§2.5/§3.2/§5.3）、C2-R7 孤儿回收持久化账本状态机定版（§4/§5.3）、C2-R8 选 A 并附上位合同补充条款全文（§3.5、`CONTRACT_ADDENDUM_ARTIFACT_TIMEOUT_V3.1.md`，复审通过+用户批准后生效）。Q1–Q3、C2-R1/R3/R5 维持关闭。仍只改方案，未编码、未执行迁移 008。
 - Revision 2（2026-12-11）：按 Revision 1 复审 `b4499ab` 修订，Q1–Q3 定版、C2-R1–R5 落实。
 
@@ -88,7 +89,7 @@ multipart 字段顺序不可靠（`file` 可能先于 `lease_id` 到达），故
 - **上传接收例外**：`POST /muse/v1/tasks/{task_id}/artifacts` 的 body 接收阶段（spool 流式读入+增量哈希）独立截止 **120s**，且 idle 超时 **15s**（§3.2）；**总请求上限 150s**（接收 120s+处理 10s+余量），超时中止删 spool、回 `408`/`503` 可重试、不落字节/元数据。
 - **下载**：先校验后发送（§6.2）的 spool 校验段计入 10s 处理预算；字节发送阶段截止 **120s**、总请求上限 **150s**，慢客户端超时断开并清理 spool，不影响元数据。经 MCP Gateway 的 `amos_download_artifact` 工具超时冻结 30s（§10.2）、内联上限 10MB 待 P0-E 定版——Gateway 路径实际可下载大小由 P0-E 裁定，本批只保证 Hub REST 语义，不承诺 Gateway 内联 50MB。
 - **反向代理**：Caddy 对上传/下载两条数据面路径的读/写超时须 ≥150s（其余路径维持现值）；部署配置核对列入实施验收（非生产环境以配置文本+真实慢速请求实测证明，生产 Caddy 变更仍须另行授权）。
-- **客户端**：Muse 上传直连 REST（不经 MCP Gateway），客户端请求超时须 ≥150s，交付报告与客户端说明明示；超时/断开后以**同一 idempotency_key** 重试（§5.1），禁止换键盲重试。
+- **客户端**：Muse 上传直连 REST（不经 MCP Gateway），客户端请求超时须 ≥150s，交付报告与客户端说明明示；超时/断开后以**同一 idempotency_key** 重试（§5.1），禁止换键盲重试。数值边界明示：50MB 在 120s 接收截止内完成隐含平均速率约 0.42MB/s，这是总截止的推论、列为测试边界，不是持续最低速率保证（idle 15s 另行约束停滞）。
 - **超时收敛**：接收超时/断开→删 spool、无记录、释放并发槽；处理超时→事务回滚、已写存储字节清理（清理失败留孤儿由 §5.3 账本回收）；commit 后响应超时→同键重试得 `200` 原 Artifact。任何超时路径都不产生半可见元数据。
 
 ### 3.6 限流
@@ -100,7 +101,7 @@ multipart 字段顺序不可靠（`file` 可能先于 `lease_id` 到达），故
 1. `artifacts` 加列（均可空起步）：`owner_principal_id`（FK principals，ON DELETE SET NULL）、`idempotency_key`（String(128)）、`execution_id`（String(64)）、`uploaded_by_principal_id`（FK principals，SET NULL）。
 2. 确定性回填：`owner_principal_id` 自所属任务复制（任务 owner 为 NULL 的历史行留 NULL、不臆造，与 006 纪律一致；此类行不经 ChatGPT 路径暴露）。`idempotency_key/execution_id/uploaded_by` 历史行留 NULL。
 3. 唯一约束：部分唯一索引 `(task_id, idempotency_key) WHERE idempotency_key IS NOT NULL`（历史/ADMIN 行不参与）；索引 `(task_id, created_at)` 支撑列表分页。
-3b. 新增孤儿回收账本表 `artifact_reclaim_ops`（C2-R7，§5.3 状态机）：`op_id`(UUID PK)、`storage_key`、`key_sha256`、`size_bytes`、`last_modified`、`candidate_confirmed_at`、`status`（`pending`/`retryable`/`completed`/`cancelled_ref_found`）、`attempts`、`next_retry_at`、`last_error`（脱敏）、`claimed_by`、`claim_expires_at`、`created_at`/`updated_at`/`completed_at`。部分唯一索引 `storage_key WHERE status IN ('pending','retryable')`（同一对象同时至多一个未决回收操作；completed/cancelled 历史行保留审计追溯，同 key 再现孤儿可新建操作）。
+3b. 新增孤儿回收账本表 `artifact_reclaim_ops`（C2-R7/C2-R9/C2-R10，§5.3 状态机，对象删除与 multipart abort 共用同一账本）：`op_id`(UUID PK)、`op_type`（`object_delete`/`multipart_abort`）、`storage_key`、`key_sha256`、`upload_id`（仅 `multipart_abort`，MinIO/S3 multipart upload ID 原文持久化；`object_delete` 为 NULL）、`initiated_at`（multipart 发起时间，对象删除为 NULL）、`size_bytes`、`last_modified`、`candidate_confirmed_at`、`status`（`pending`/`retryable`/`completed`/`cancelled_ref_found`）、`attempts`、`next_retry_at`、`last_error`（脱敏）、`claimed_by`、`claim_generation`（单调递增 fencing token，初值 0、每次领取 +1，C2-R10）、`claimed_at`、`claim_expires_at`、`created_at`/`updated_at`/`completed_at`。部分唯一索引两条：`(storage_key) WHERE op_type='object_delete' AND status IN ('pending','retryable')` 与 `(storage_key, upload_id) WHERE op_type='multipart_abort' AND status IN ('pending','retryable')`（同一对象/同一 multipart 上传同时至多一个未决回收操作；completed/cancelled 历史行保留审计追溯，同 key 再现孤儿可新建操作）。
 4. 前向 `alembic upgrade head` 于一次性非生产 PG16 库；回滚 `alembic downgrade -1` 删列/索引并删 `artifact_reclaim_ops` 表（仅测试数据）；验收含 **up→down→up** 实测 + 回填正/负例（有 owner 任务回填、无 owner 留 NULL、重复键插入被拒）。已知遗留同 C1：全链 sqlite migration 在既有 005 失败（非 008 引入），008 的 sqlite 可逆性以 007 基线库为起点验证并如实标注。
 5. 实施前以实测核对 007 基线 schema，差异写入交付报告；不触碰既有迁移 001–007。
 
@@ -121,6 +122,7 @@ multipart 字段顺序不可靠（`file` 可能先于 `lease_id` 到达），故
 |---|---|
 | 接收段/spool 中 | 无记录、无存储字节；spool 临时文件靠启动清理+TTL 回收 |
 | 存储 put 后、元数据 commit 前（含进程被 SIGKILL） | 孤儿字节（无元数据行）：同请求以同幂等键重试重走全程（新 artifact_id）；旧孤儿由回收机制按 §5.3 枚举发现并回收。真实恢复测试覆盖「put 成功后杀进程→重启→回收恰删孤儿、不误删有行字节」（§8.7） |
+| MinIO multipart 已创建、上传若干 part 后进程被 SIGKILL（未 complete/abort） | 对象不可见、incomplete multipart 遗留占用存储；由 §5.3 回收轮次分页枚举发现、超龄后经账本 `multipart_abort` 操作 abort，崩溃/失败可持久化重试（C2-R9，测试 §8.7b） |
 | commit 后、响应前 | 元数据+字节一致已落；客户端以同幂等键重试得 `200` 原 Artifact |
 | 元数据在、字节丢失/损坏（存储侧故障） | 下载时 SHA256/大小校验发现 → `503` + 安全审计告警，不返回损坏字节（冻结 §12.3）；不自动删元数据 |
 
@@ -130,18 +132,21 @@ multipart 字段顺序不可靠（`file` 可能先于 `lease_id` 到达），故
 
 `app/storage.py` 两后端同接口扩展（不改选型、不改 ADMIN 旧路径语义）：
 
-- `put_stream(key, spool_path, size_bytes, sha256) -> None`（C2-R6）：自 spool 文件分块写入，**任何时刻不把完整文件载入 Python 内存**。读块 ≤1MB；Local：写同目录临时文件→`fsync`→原子 `rename` 到最终 key（rename 前最终 key 不可见，失败/崩溃只留临时文件由启动清理+TTL 回收）；MinIO：S3 multipart upload，part 大小 8MB（末 part 除外 ≥5MB 约束满足），全部 part 成功后 `complete` 才使对象可见，任一 part 失败 `abort` 并抛错（崩溃遗留的 incomplete multipart 由回收轮次 `list_multipart_uploads` 枚举、超龄 ≥1h 后 abort，计入回收报告）。写入后校验：Local 核对落盘大小、MinIO HEAD 核对 `Content-Length` 与声明 `size_bytes` 一致，不一致删对象并抛错（`503` 路径）；内容 SHA256 已在接收段增量算得并随元数据落盘，下载侧全量复核（§6.2）兜底存储侧损坏。内存峰值界：单上传 ≤1MB 读块+8MB part 缓冲（Local 无 part 缓冲），全局并发槽默认 4（§3.2）⇒ 上传链路峰值 ≤~36MB，与文件大小无关。旧整字节 `put(bytes)` 在 Muse 上传路径禁用。
+- `put_stream(key, spool_path, size_bytes, sha256) -> None`（C2-R6）：自 spool 文件分块写入，**任何时刻不把完整文件载入 Python 内存**。读块 ≤1MB；Local：写同目录临时文件→`fsync`→原子 `rename` 到最终 key（rename 前最终 key 不可见，失败/崩溃只留临时文件由启动清理+TTL 回收）；MinIO：S3 multipart upload，part 大小 8MB（末 part 除外 ≥5MB 约束满足），全部 part 成功后 `complete` 才使对象可见，任一 part 失败尝试 `abort` 并抛错（进程内 abort 本身失败/超时只记录脱敏错误、上传仍回 `503`，不宣称已清理，遗留 incomplete multipart 交 §5.3 账本回收发现）；进程崩溃遗留的 incomplete multipart 同样由 §5.3 `multipart_abort` 账本协议分页枚举、超龄 ≥1h 后 abort 并审计（C2-R9）。写入后校验：Local 核对落盘大小、MinIO HEAD 核对 `Content-Length` 与声明 `size_bytes` 一致，不一致删对象并抛错（`503` 路径）；内容 SHA256 已在接收段增量算得并随元数据落盘，下载侧全量复核（§6.2）兜底存储侧损坏。内存峰值界：单上传 ≤1MB 读块+8MB part 缓冲（Local 无 part 缓冲），全局并发槽默认 4（§3.2）⇒ 上传链路峰值 ≤~36MB，与文件大小无关。旧整字节 `put(bytes)` 在 Muse 上传路径禁用。
 - `open_read(key) -> Iterator[bytes]`：分块读取（块 ≤1MB）。Local 顺序读文件；MinIO GET 流式响应体分块。供下载 spool 校验（§6.2），整字节 `get()` 不再用于下载路径。
-- `list_keys(prefix, cursor, limit) -> (items[{key,size_bytes,last_modified}], next_cursor)`：分页枚举。Local 在存储根下递归扫描、按 key 字典序稳定分页（cursor=末 key）；MinIO 用 ListObjectsV2 `continuation-token` 分页。枚举失败（IO/S3 错误）抛错，调用方失败关闭。
+- `list_keys(prefix, cursor, limit) -> (items[{key,size_bytes,last_modified}], next_cursor)`：分页枚举已完成对象。Local 在存储根下递归扫描、按 key 字典序稳定分页（cursor=末 key）；MinIO 用 ListObjectsV2 `continuation-token` 分页。枚举失败（IO/S3 错误）抛错，调用方失败关闭。
+- `list_incomplete_multipart(prefix, cursor, limit) -> (items[{key,upload_id,initiated_at}], next_cursor)`（C2-R9）：分页枚举未完成 multipart 上传。MinIO 用 S3 `ListMultipartUploads`，限定配置 bucket + Artifact key 命名空间 prefix，分页 cursor=`(key-marker, upload-id-marker)` 二元组、按 `IsTruncated` 续页直至穷尽；`upload_id` 与 `initiated_at`（S3 `Initiated`）为持久化标识/超龄判据来源（发现规则即此枚举，不依赖崩溃进程的内存状态）。Local 后端无 multipart 概念，恒返回空页（其临时文件由启动清理+TTL 处理，§5.2）。枚举任一页失败抛错，调用方整轮失败关闭（见协议第 1 步）。若实施时 MinIO SDK 无法稳定提供 upload ID/分页标记，替代策略定版为：改用 SigV4 直签 S3 REST `GET ?uploads` 解析 XML（现有 MinIO 后端本为 SigV4 实现），语义与本接口一致；不得以「无法枚举」为由跳过 incomplete multipart 回收，真实 MinIO 枚举不可用时该项标 BLOCKED 而非 PASS。
+- `abort_multipart(key, upload_id) -> outcome`（C2-R9）：结果分类定版——成功→`aborted`；S3 `NoSuchUpload`（已 abort/已 complete/不存在）→`already_gone`（幂等成功，见协议第 4 步的引用复核区分）；网络超时/连接中断/5xx→抛可重试错误（结果未知，重试 abort 幂等安全）；`AccessDenied`/bucket 不存在等配置类错误→抛不可自动恢复错误（仍落 `retryable` 退避并在报告中单独计数告警，绝不标 completed）。
 
-孤儿回收协议（C2-R7 定版，持久化账本+审计同事务；手动 CLI/函数，单次运行可重入）：
+孤儿回收协议（C2-R7/C2-R9/C2-R10 定版，持久化账本+审计同事务；手动 CLI/函数，单次运行可重入；`object_delete` 与 `multipart_abort` 共用同一状态机与 claim fencing）：
 
-1. **发现**：分页枚举全部对象（prefix 为 Artifact key 命名空间）；任一页枚举失败→整轮中止、不删任何对象、审计记录失败。逐批（≤500 key）查 DB `artifacts.storage_key` 引用集合；DB 不可用→整轮中止、不删（失败关闭，绝不凭枚举单方证据删除）。候选=无元数据引用 **且** `last_modified` 距 DB `now()` 超龄 **≥1h**（覆盖最长上传处理+重试窗，防误删在途写入）。
-2. **意图落账（删前，硬前置）**：每候选在一个 DB 事务内插入 `artifact_reclaim_ops` 行（status=`pending`，含 key 哈希/size/last_modified/确认时间）**并同事务写审计 outbox `artifact.orphan_reclaim.intent`**；部分唯一索引保证同 key 至多一个未决操作（冲突=已有操作在途，本轮跳过）。**事务提交成功才允许删除**；PG 不可用/intent 无法持久化/审计写失败→该对象本轮不删（无审计不删，无账本不删）。
-3. **执行**：回收器以 `SELECT ... FOR UPDATE SKIP LOCKED` 领取 pending/retryable（且 `next_retry_at` 已到）操作并写 claim 租约（`claimed_by`/`claim_expires_at=now+60s`），多回收器并发不重复执行同一操作。删除前**再次单查**元数据引用：引用已出现→事务内标记 `cancelled_ref_found`+审计结果、不删；仍无引用→`delete(key)`（对象已不存在视为删除成功，幂等）。
-4. **结果落账**：删除成功/对象已不存在→单事务标记 `completed`（`completed_at`、`attempts+1`）+同事务审计 `artifact.orphan_reclaim.completed`；删除失败→单事务标记 `retryable`（`attempts+1`、`last_error` 脱敏、`next_retry_at=now+min(2^attempts 分钟, 60 分钟)`）+审计 `artifact.orphan_reclaim.failed`。结果审计与状态迁移同事务，恰一胜者（行锁+状态前置条件），不重复记结果。
-5. **崩溃恢复（逐窗）**：intent 已提交、删除前崩溃→操作留 `pending`，重启后重新领取、复核引用与对象状态后继续；删除已执行、结果未落账时崩溃→操作仍 `pending`，重启复核发现对象已不存在→按第 4 步标记 completed+审计（恰一条结果审计）；删除失败后崩溃→`retryable` 按退避重试；claim 租约过期（60s）的操作可被其他回收器重新领取。审计/DB 不可用期间回收器只发现不删除，恢复后自账本续跑，不依赖内存状态。
-6. **报告**：输出枚举数/候选数/新建 intent/已删/失败待重试/取消（引用出现）/跳过未超龄/incomplete multipart abort 数，供交付证据核对；账本与审计可逐 op 对账。
+1. **发现**：分页枚举全部已完成对象（`list_keys`）**并**分页枚举全部 incomplete multipart（`list_incomplete_multipart`，prefix 均为 Artifact key 命名空间）；任一枚举任一页失败→**整轮中止、零删除零 abort、审计记录失败、报告标本轮不完整**（失败关闭，绝不凭部分枚举证据删除或误报完成；已完成对象不受影响）。逐批（≤500 key）查 DB `artifacts.storage_key` 引用集合；DB 不可用→整轮中止、不删不 abort。对象候选=无元数据引用 **且** `last_modified` 距 DB `now()` 超龄 **≥1h**（覆盖最长上传处理+重试窗，防误删在途写入）；multipart 候选=`initiated_at` 距 DB `now()` 超龄 **≥1h**（覆盖最长上传接收+处理+重试窗，防 abort 在途上传；超龄判据用 DB 时钟统一比对，S3 `Initiated` 与 DB 时钟偏差由 1h 阈值吸收）。未超龄者只计数跳过，不建账本行。
+2. **意图落账（删/abort 前，硬前置）**：每候选在一个 DB 事务内插入 `artifact_reclaim_ops` 行（status=`pending`，含 `op_type`、key 哈希/size 或 `upload_id`/`initiated_at`、确认时间）**并同事务写审计 outbox `artifact.orphan_reclaim.intent`**（detail 含 `op_type` 与 `upload_id` 哈希，不记凭据）；部分唯一索引保证同对象/同 multipart 至多一个未决操作（冲突=已有操作在途，本轮跳过）。**事务提交成功才允许删除/abort**；PG 不可用/intent 无法持久化/审计写失败→该候选本轮不执行（无审计不删，无账本不删）。multipart 的持久化进度即账本行：进程在 abort 前后任意点崩溃，重启后自账本+重新枚举双路恢复，不依赖内存。
+3. **领取与 fencing（C2-R10，三机制叠加定版）**：回收器在一个短事务内以 `SELECT ... FOR UPDATE SKIP LOCKED` 领取满足 `status='pending' OR (status='retryable' AND next_retry_at<=now())` 且 `(claim_expires_at IS NULL OR claim_expires_at<now())`（DB 时钟）的操作，条件更新写 `claimed_by=<worker UUID>`、`claim_generation=claim_generation+1`、`claimed_at=now()`、`claim_expires_at=now()+60s`、`attempts=attempts+1` 后提交；领取即计一次 attempt（崩溃也计数，防无退避热循环）。**心跳续租**：执行期间每 15s 以条件更新 `... WHERE op_id=? AND claim_generation=<本代> AND claimed_by=<本 worker> AND status IN ('pending','retryable')` 把 `claim_expires_at` 续至 `now()+60s`；续租 rowcount=0 或连续失败至租约剩余 <25s→本 worker 视为已失 claim，**不得新发起**外部删除/abort，已发起的按硬超时收尾后丢弃结果（第 4 步条件落账自然拒绝）。**外部调用硬超时**：`delete(key)`/`abort_multipart(key,upload_id)` 一律在独立子进程执行，父进程等待上限 **20s**、超时 SIGKILL 子进程（保证底层调用确实终止，不留僵尸调用），结果记为未知→`retryable`（删除/abort 均幂等，重试安全）；发起前复核本代 claim 剩余租约 >25s（20s 硬超时+5s 余量），不足则先续租、续租失败不发起。由此正常路径下租约不可能在外部调用进行中过期，他人无法并行领取同一操作。
+4. **执行与结果落账**：外部调用前再次单查元数据引用（对象删除：引用已出现→不删；multipart abort：该 key 已有元数据引用且对象已 complete→不 abort、不删对象），引用出现者以条件更新（`WHERE op_id=? AND claim_generation=<本代> AND status IN ('pending','retryable')`）标记 `cancelled_ref_found`+同事务审计结果。仍为候选→子进程执行删除/abort，结果分类：删除成功/对象已不存在、abort 成功/`already_gone`（`NoSuchUpload`，含重复 abort 与已 complete 后 abort；已 complete 且有引用者已在执行前复核走 cancelled，不在此误删）→`completed`；可重试错误/硬超时/配置类错误→`retryable`（`last_error` 脱敏、`next_retry_at=now+min(2^attempts 分钟, 60 分钟)`，配置类错误报告单独计数）。结果状态迁移与审计（`artifact.orphan_reclaim.completed`/`failed`，detail 含 `op_type`、`claim_generation`、结果分类）**同一事务、条件更新恰一胜者**：旧代 worker（租约过期被他人以更高 generation 重新领取后）迟到落账 rowcount=0，不写状态、不写审计，结果直接丢弃——结果审计恰一条由 generation 条件更新保证，不靠行锁时序。
+5. **重复外部调用的如实合同**：正常路径（心跳存活）恰一 worker 执行、恰一外部调用。极端路径（worker 进程被长时间暂停/心跳通道断裂致租约过期、他人重新领取）下，底层 `delete`/`abort` **可能被重复调用**，本方案不宣称外部调用恰一次；安全性由三点保证：①删除/abort 本身幂等（对象已不存在/`NoSuchUpload` 均按成功分类）；②storage key 由 `artifact_id` UUID 派生、**永不复用**，重复删除不可能误删新对象，`upload_id` 同理不复用；③结果状态与审计经 generation 条件更新恰一胜者，不产生重复审计。验收断言据此分两档（§8.7b）：正常并发恰一删除调用；强制租约过期场景断言结果审计恰一条、对象最终不存在、新对象完好，不对外部调用次数作假断言。
+6. **崩溃恢复（逐窗）**：intent 已提交、领取前崩溃→操作留 `pending`，重启重新领取续跑；领取后、外部调用前崩溃→租约 60s 过期后他人/重启以 generation+1 重新领取；外部调用已执行、结果未落账时崩溃→操作仍未决，重启复核对象已不存在/abort 得 `already_gone`→标记 completed+审计（恰一条结果审计）；失败落账后崩溃→`retryable` 按退避重试；multipart 枚举发现的候选若已有未决账本行则跳过新建、直接由领取路径续跑（发现与账本双路汇合）。审计/DB 不可用期间回收器只发现不执行，恢复后自账本续跑。
+7. **报告**：输出对象枚举数/multipart 枚举数/候选数（分 op_type）/新建 intent/已删/已 abort（含 already_gone 分计）/失败待重试（配置类单计）/取消（引用出现）/跳过未超龄/枚举失败整轮中止标记，供交付证据核对；账本与审计可逐 op 对账。
 
 ## 6. 关联补齐（最小范围）
 
@@ -161,8 +166,8 @@ multipart 字段顺序不可靠（`file` 可能先于 `lease_id` 到达），故
 | `migrations/versions/008_p0c2_artifacts.py`（新增） | §4，可逆 down |
 | `app/p0c_api.py` | result `artifacts[]` 绑定校验（§6.1） |
 | `app/p0b_api.py` | 下载字节端点、列表字段/分页、transfer 同步 owner 列（§6.2/6.3） |
-| `app/storage.py` | 扩展 `put_stream` 流式写 + `open_read` 分块读 + `list_keys` 分页枚举（Local/MinIO 同语义，§5.3）；不改后端选型、不改 ADMIN 旧路径语义 |
-| `app/models.py`（账本）+ 迁移 008 | `artifact_reclaim_ops` 表与部分唯一索引（§4.3b、§5.3） |
+| `app/storage.py` | 扩展 `put_stream` 流式写 + `open_read` 分块读 + `list_keys`/`list_incomplete_multipart` 分页枚举 + `abort_multipart` 结果分类（Local/MinIO 同语义，§5.3）；不改后端选型、不改 ADMIN 旧路径语义 |
+| `app/models.py`（账本）+ 迁移 008 | `artifact_reclaim_ops` 表（`op_type`/`upload_id`/`claim_generation`）与两条部分唯一索引（§4.3b、§5.3） |
 | ASGI middleware（`app/main.py` 或新模块） | 上传路径认证先于 body 读取（§3.2 认证段，C2-R3） |
 | `tests/test_p0c2_artifacts.py`（新增）+ `tests/pg_p0c_scenarios.py` 扩展 | §8 矩阵 |
 | 交付仓 | 交付报告 + 脱敏源码快照 + evidence + manifest（沿 C1 固定 SHA 模式） |
@@ -180,7 +185,7 @@ SQLite 层（`tests/test_p0c2_artifacts.py`）：
 5. Result 引用：引用他任务/他人/不存在 Artifact → 422 结果不落；引用本任务成功。
 6. 下载：owner 下载字节+响应头断言（含 filename/filename*）；非 owner/不存在 404；owner 列与任务 owner 不一致（构造损坏行）404+审计；**字节损坏（改存储字节使 SHA 不符）→ 503 且响应体不含损坏字节、spool 已清理**（C2-R1）；客户端中途断开 spool 清理；列表字段形状与分页（limit/cursor 往返、稳定排序）。
 7. 故障注入：存储 put 失败 → 503 无元数据行；元数据 commit 失败注入 → 字节被清理；审计写失败 503 且不落字节；**认证先于 body（C2-R3）：未认证与 scope 不足各发大 body（≥10MB）→ 401/403 且 spool 目录为空、存储 put 零调用、无元数据行、拒绝审计落盘；审计注入失败时仍不读 body 回 503**。
-7b. 孤儿回收（C2-R2/C2-R7）：Local 与 MinIO（或其等价替身）枚举分页往返；回收删无行超龄对象、不删有行对象、不删未超龄无行对象；枚举失败/DB 不可用整轮中止零删除；删除失败→`retryable` 退避后重试成功；引用在 intent 后出现→`cancelled_ref_found` 不删；双回收器并发同候选恰一操作恰一删除；**真实崩溃恢复三窗**：①子进程 `put_stream` 成功后元数据 commit 前 SIGKILL→重启→回收恰删该孤儿、账本 completed、intent/completed 审计各恰一条；②intent 提交后、delete 前 SIGKILL 回收器→重启续跑恰删一次；③delete 执行后、结果落账前 SIGKILL→重启复核对象不存在→completed 且结果审计恰一条、不重复删。
+7b. 孤儿回收（C2-R2/C2-R7/C2-R9/C2-R10）：Local 与 MinIO（或其等价替身）对象枚举分页往返；回收删无行超龄对象、不删有行对象、不删未超龄无行对象；对象或 multipart 任一枚举失败/DB 不可用整轮中止零删除零 abort 且报告标不完整、不误报完成；删除失败→`retryable` 退避后重试成功；引用在 intent 后出现→`cancelled_ref_found` 不删；双回收器正常并发同候选恰一操作、恰一外部删除调用、恰一结果审计；**真实崩溃恢复三窗**：①子进程 `put_stream` 成功后元数据 commit 前 SIGKILL→重启→回收恰删该孤儿、账本 completed、intent/completed 审计各恰一条；②intent 提交后、delete 前 SIGKILL 回收器→重启续跑恰删一次；③delete 执行后、结果落账前 SIGKILL→重启复核对象不存在→completed 且结果审计恰一条、不重复删。**multipart 崩溃回收（C2-R9）**：④子进程 MinIO `put_stream` 已创建 multipart 并上传 ≥1 part 后 SIGKILL（barrier 定点）→重启回收分页枚举发现（测试以小 page limit 证明 continuation 续页）→超龄（测试缩短阈值）建 `multipart_abort` 账本行→abort 成功、再枚举为空、对象不存在、intent/completed 审计各恰一条；⑤abort 注入暂时失败（5xx/超时）→账本 `retryable` 持久化、重启重试 abort 成功、completed 审计恰一条；⑥重复 abort/已 complete 后 abort→`already_gone`/`cancelled_ref_found` 分类正确、已 complete 有引用对象不被删；⑦multipart 枚举注入失败→整轮中止、零 abort 零删除、已完成对象完好。真实 MinIO 路径至少跑④一轮（替身须实现 ListMultipartUploads 分页语义；真实 MinIO 不可用时该项标 BLOCKED 不冒充 PASS）。**claim fencing（C2-R10）**：⑧Worker A 领取后删除子进程注入延迟（<硬超时）且心跳存活→Worker B 全程无法领取同一操作、A 正常落账；⑨A 领取后停心跳并强制租约过期（测试缩短租约/改 DB 时间）→B 以 generation+1 重新领取并完成→A 迟到落账 rowcount=0、无第二条结果审计、对象不存在、同期新建的另一 Artifact 字节完好（外部删除调用次数如实记录不断言恰一）；⑩外部调用超 20s 硬超时（测试缩短）→子进程被杀、无僵尸调用、操作 `retryable`、重试成功。
 7c. 流式写内存界（C2-R6）：50MB 上传全程替身断言旧 `put(bytes)`/`get()` 零调用；`tracemalloc` 峰值增量 <16MB（单上传）；Local 中途失败无最终 key 残留、MinIO part 失败 abort 且对象不可见；并发 4×50MB 峰值有界、超槽 `503`。
 8. transfer 后 Artifact owner 列同步、新 owner 可下载、原 owner 404。
 
@@ -208,7 +213,15 @@ CI 仍 BLOCKED、PG 覆盖如实标注范围；新增场景通过 ≠ 全覆盖 
 - 验收（实施获批后）：§8 全矩阵原始证据（SQLite 全套 + PG-26 起新场景）；API 与冻结 §5.10/§5.14/§5.15 逐行对账、偏差逐条列明；迁移 008 up→down→up 记录；交付仓固定 SHA + 脱敏快照 + manifest 后暂停等独立复审；CI BLOCKED、PG PARTIAL 如实标注；C1 已验收行为不回退（全套回归同跑）。
 - 本提案通过后请明确批准 P0-C2 实施范围（或指出仍须修订项）；批准前仓库与环境保持不变。
 
-## 11. Revision 3 修订对照表（对 Revision 2 复审 `7f8b3d8`）
+## 11. Revision 4 修订对照表（对 Revision 3 复审 `727c5c0`）
+
+| 项 | 要求 | 落实位置 |
+|---|---|---|
+| C2-R9 | MinIO incomplete multipart 崩溃回收协议定版：持久化标识/发现、分页、超龄、abort 分类/审计/重试、崩溃恢复、失败关闭；复用或独立账本须定版；SIGKILL/abort 失败/枚举失败测试 | 复用账本新增 `op_type=multipart_abort`+`upload_id` 持久化+部分唯一索引（§4.3b）；`list_incomplete_multipart` 分页（key/upload-id marker）+`abort_multipart` 结果分类（aborted/already_gone/可重试/配置类）+SDK 不可用替代策略（§5.3 接口）；发现/intent/执行/恢复/报告全协议（§5.3 第 1–7 步）、崩溃窗表（§5.2）、测试④–⑦（§8.7b） |
+| C2-R10 | claim fencing 定版：硬超时/续租/generation 三选一完整机制，claim 过期回收、attempts、条件落账、双 worker 测试；或如实改「恰一删除」合同 | 三机制叠加：generation 单调 fencing+15s 心跳续租+外部调用 20s 硬超时子进程 SIGKILL（§5.3 第 3 步）；领取条件/attempts 领取即计/结果条件更新恰一胜者（第 3–4 步）；重复外部调用如实合同与两档断言（第 5 步、§8.7b⑧–⑩） |
+| 维持关闭 | Q1–Q3、R1–R8 及复审 §四实施验收约束 | 不变；另按复审 §三建议明示 0.42MB/s 为测试边界非速率保证（§3.5） |
+
+### Revision 3 对照（对 Revision 2 复审 `7f8b3d8`，保留备查）
 
 | 项 | 要求 | 落实位置 |
 |---|---|---|
