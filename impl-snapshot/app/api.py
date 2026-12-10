@@ -56,6 +56,8 @@ AUTH_AGENTS_R = Depends(require_principal(["admin"], ["agents:read"]))
 AUTH_AUDIT = Depends(require_principal(["admin"], ["admin:audit:read"]))
 from .p0b_api import router as _p0b_router
 app.include_router(_p0b_router)
+from .p0c_api import router as _p0c_router
+app.include_router(_p0c_router)
 
 @app.post("/agents", status_code=201, dependencies=[AUTH_AGENTS])
 def create_agent(body: AgentCreate, db: Session = Depends(get_db)):

@@ -56,7 +56,7 @@ def create_task(db, ctx, body, effective_owner):
             raise HTTPException(409, detail={"code": "idempotency_conflict"})
     task = Task(objective=body.objective, title=body.title or "", status="queued",
                 required_agents=body.required_agents, payload={**body.payload, "task_type": body.task_type},
-                owner_principal_id=effective_owner, created_by_principal_id=ctx.principal_id,
+                owner_principal_id=effective_owner, created_by_principal_id=ctx.principal_id, task_type=body.task_type,
                 idempotency_key=body.idempotency_key, content_digest=_digest(body),
                 deadline_at=(datetime.now(timezone.utc) + timedelta(seconds=body.deadline_seconds))
                 if body.deadline_seconds else None)
@@ -84,6 +84,11 @@ def task_out(task, replay=False):
             "cancel_requested": bool(task.cancel_requested), "idempotent_replay": replay}
 
 def own_task(db, ctx, task_id, action):
+    try:
+        from .lease import adjudicate
+        adjudicate(db)
+    except Exception:
+        db.rollback()
     task = db.query(Task).filter_by(task_id=task_id, owner_principal_id=ctx.principal_id).first()
     if task is None or external_status(task) is None:
         enqueue(db, ctx, action, "task", task_id, "denied", "not_owner_or_missing"); db.commit()
@@ -147,11 +152,20 @@ def cg_cancel(task_id: str, ctx=Depends(require_principal(["chatgpt"], ["tasks:c
         enqueue(db, ctx, "task.cancel", "task", task_id, "denied", "terminal"); db.commit()
         raise HTTPException(409, detail={"code": "state_conflict"})
     if st == "running":
-        task.cancel_requested = True
+        from fastapi.responses import JSONResponse
+        from datetime import timedelta as _td
+        now = datetime.now(timezone.utc)
+        task.cancel_requested = True; task.cancel_requested_at = now
+        if task.lease_expires_at:
+            exp = task.lease_expires_at
+            if exp.tzinfo is None: exp = exp.replace(tzinfo=timezone.utc)
+            task.lease_expires_at = min(exp, now + _td(seconds=120))
         db.add(TaskEvent(task_id=task_id, event_type="task.cancel_requested", detail={"actor_type": "chatgpt"}))
         enqueue(db, ctx, "task.cancel_requested", "task", task_id); db.commit()
-        return {"task_id": task_id, "status": "running", "cancel_requested": True, "http_status": 202}
-    task.status = "cancelled"; task.lease_owner = None; task.fencing_token = (task.fencing_token or 0) + 1
+        return JSONResponse(status_code=202, content={"task_id": task_id, "status": "running", "cancel_requested": True})
+    task.status = "cancelled"; task.lease_owner = None; task.lease_id = None
+    task.lease_expires_at = None; task.execution_id = None
+    task.fencing_token = (task.fencing_token or 0) + 1
     enqueue(db, ctx, "task.cancel", "task", task_id); db.commit()
     return {"task_id": task_id, "status": "cancelled"}
 

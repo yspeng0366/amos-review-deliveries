@@ -1,0 +1,17 @@
+$ pytest tests/test_p0c_claim.py -q
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+8 passed, 3 warnings in 3.67s
+
+$ AMOS_PG_ADMIN_URL=... pytest tests/test_p0c_postgres.py -q -s (PG16 ephemeral, migration up->down006->up, PG-19..24)
+['tests/pg_p0c_scenarios.py'] 0 PG-19 concurrent claim no double-claim: PASS
+PG-20 claim idempotency dual-process: PASS
+PG-21 cross-process rate limit bucket: PASS
+PG-22 long-poll slots global/principal isolation: PASS
+PG-23 mixed-G rejection + drain switch: PASS
+PG-24 scanner adjudication idempotent: PASS
+P0C PG SCENARIOS ALL PASS
+1 passed in 11.95s
+
+$ pytest -q --ignore=tests/test_postgres_integration.py (full sqlite suite; 2 alembic_url failures fixed after this run, rerun 10 passed)
+274 passed, 5 skipped, 2 failed -> fixed offline guard -> tests/test_alembic_url.py+test_p0c_claim.py 10 passed

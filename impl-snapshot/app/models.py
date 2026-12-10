@@ -6,7 +6,7 @@ JSON columns map to JSONB on PostgreSQL via SQLAlchemy's generic JSON type.
 """
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import String, Boolean, Integer, BigInteger, DateTime, JSON, ForeignKey, UniqueConstraint, Text
+from sqlalchemy import String, Boolean, Integer, BigInteger, DateTime, JSON, ForeignKey, UniqueConstraint, Text, Index, CheckConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .db import Base
 
@@ -101,6 +101,9 @@ class Task(Base):
     claim_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     cancel_requested: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    task_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_progress_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     content_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
     __table_args__ = (UniqueConstraint("owner_principal_id", "idempotency_key", name="uq_task_owner_idempotency"),)
     result: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # validated Result Envelope or coordinator synthesis
@@ -262,3 +265,65 @@ class SystemConfig(Base):
     key: Mapped[str] = mapped_column(String(200), primary_key=True)
     value: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class ClaimRequest(Base):
+    __tablename__ = "claim_requests"
+    __table_args__ = (UniqueConstraint("principal_id", "claim_request_id", name="uq_claim_req"), Index("ix_claim_req_created", "created_at"))
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    principal_id: Mapped[str] = mapped_column(ForeignKey("principals.id", ondelete="CASCADE"), nullable=False)
+    claim_request_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    request_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    response_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+class LeaseReceipt(Base):
+    __tablename__ = "lease_receipts"
+    __table_args__ = (UniqueConstraint("task_id", "lease_id", "action", name="uq_lease_receipt"),)
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    task_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    lease_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    principal_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    action: Mapped[str] = mapped_column(String(32), nullable=False)
+    fencing_token: Mapped[int] = mapped_column(Integer, nullable=False)
+    execution_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    result_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    response_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+class RateLimitBucket(Base):
+    __tablename__ = "rate_limit_buckets"
+    principal_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    bucket_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+class LongPollConfig(Base):
+    __tablename__ = "long_poll_config"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_lp_config_id"),
+                      CheckConstraint("active_g >= 1 AND active_g <= 64", name="ck_lp_config_g"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    active_g: Mapped[int] = mapped_column(Integer, nullable=False)
+    config_epoch: Mapped[int] = mapped_column(BigInteger, nullable=False, default=1)
+    state: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
+    pending_g: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    updated_by: Mapped[str | None] = mapped_column(String(100), nullable=True)
+
+class LongPollSlot(Base):
+    __tablename__ = "long_poll_slots"
+    __table_args__ = (
+        Index("uq_lp_global_slot", "slot", unique=True,
+              sqlite_where=text("scope = 'global'"), postgresql_where=text("scope = 'global'")),
+        Index("uq_lp_principal_slot", "principal_id", "slot", unique=True,
+              sqlite_where=text("scope = 'principal'"), postgresql_where=text("scope = 'principal'")),
+        Index("ix_lp_expires", "expires_at"),
+        CheckConstraint("(scope='global' AND principal_id IS NULL AND slot>=0 AND slot<=63) OR (scope='principal' AND principal_id IS NOT NULL AND slot>=0 AND slot<=3)", name="ck_lp_slot"),
+    )
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    scope: Mapped[str] = mapped_column(String(16), nullable=False)
+    principal_id: Mapped[str | None] = mapped_column(ForeignKey("principals.id", ondelete="CASCADE"), nullable=True)
+    slot: Mapped[int] = mapped_column(Integer, nullable=False)
+    holder_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    config_epoch: Mapped[int] = mapped_column(BigInteger, nullable=False, default=1)
+    acquired_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
