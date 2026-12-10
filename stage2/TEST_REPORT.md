@@ -1,2 +1,3 @@
-pytest tests/test_review_bridge.py -q => 5 passed (SQLite隔离; PG未跑,标记UNVERIFIED)
-覆盖: PASS/FAIL返工/NEEDS_INFO/SHA拒绝/终态拒绝/幂等/未认证。
+pytest tests/test_review_bridge.py -q => 5 passed (SQLite)
+PostgreSQL: 本机无 docker/postgres, UNVERIFIED, 未冒充通过。
+身份边界: 现有 ADMIN token 只能证明 admin 主体, reviewer 固定记录 admin, 请求体 reviewer 被忽略。
