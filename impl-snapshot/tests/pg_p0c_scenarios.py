@@ -238,9 +238,26 @@ except HTTPException as e: print(e.status_code)
     finally:
         sc.kill(); sc.wait()
     tid3=mk_expired()
-    sc=spawn("from app.scanner import main; main()",scan_env)
-    _time.sleep(0.3); sc.kill(); sc.wait()  # SIGKILL same task mid-handling window
-    db.expire_all(); st_at_kill=db.get(Task,tid3).status; db.rollback()
+    barrier=f"/tmp/pgc_scanner_barrier_{uuid.uuid4().hex}"
+    sc=spawn("from app.scanner import main; main()",{**scan_env,"AMOS_TEST_SCANNER_BARRIER_FILE":barrier})
+    for _ in range(60):
+        if os.path.exists(barrier): break
+        _time.sleep(0.5)
+    assert os.path.exists(barrier), "scanner never reached pre-commit barrier"
+    # Observable crash boundary: task row locked + transition flushed in the
+    # scanner txn, not committed. Prove lock held: NOWAIT update must fail.
+    from sqlalchemy import text as _text
+    lock_held=False
+    try:
+        db.execute(_text("SELECT id FROM tasks WHERE id=:i FOR UPDATE NOWAIT"),{"i":tid3}); db.rollback()
+    except Exception:
+        lock_held=True; db.rollback()
+    assert lock_held, "target row not locked at barrier"
+    sc.kill(); sc.wait()  # SIGKILL in-flight, pre-commit
+    assert sc.returncode==-9, sc.returncode
+    db.expire_all(); st_at_kill=db.get(Task,tid3).status
+    ev0=db.query(TaskEvent).filter_by(task_id=tid3,event_type="task.timed_out").count(); db.rollback()
+    assert st_at_kill=="queued" and ev0==0, (st_at_kill,ev0)  # rolled back
     sc=spawn("from app.scanner import main; main()",scan_env)  # restart recovers
     try:
         for _ in range(40):
@@ -253,7 +270,7 @@ except HTTPException as e: print(e.status_code)
         db.expire_all()
         ev=db.query(TaskEvent).filter_by(task_id=tid3,event_type="task.timed_out").count(); db.rollback()
         assert ev==1, ev
-        print(f"PG-24b scanner SIGKILL same task (state at kill={st_at_kill}) + restart x2, exactly one event: PASS")
+        print(f"PG-24b scanner SIGKILL in-flight pre-commit (row locked, rc=-9, rollback state={st_at_kill} events=0) + restart x2, exactly one timed_out event: PASS")
     finally:
         sc.kill(); sc.wait()
     # PG-25 lease races dual-process via real HTTP endpoints (TestClient per process)

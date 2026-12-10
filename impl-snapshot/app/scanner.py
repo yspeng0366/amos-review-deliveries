@@ -13,6 +13,12 @@ def run_once(db=None):
     db = db or SessionLocal()
     try:
         changed = adjudicate(db)
+        _barrier = os.environ.get("AMOS_TEST_SCANNER_BARRIER_FILE")
+        if _barrier and changed:
+            # Test-only deterministic crash boundary: target rows locked and
+            # transition flushed, transaction NOT yet committed.
+            with open(_barrier, "w") as f: f.write(str(changed))
+            time.sleep(60)
         db.query(LongPollSlot).filter(LongPollSlot.expires_at <= now_utc()).delete(synchronize_session=False)
         db.query(RateLimitBucket).filter(
             RateLimitBucket.bucket_start < now_utc() - timedelta(hours=2)).delete(synchronize_session=False)

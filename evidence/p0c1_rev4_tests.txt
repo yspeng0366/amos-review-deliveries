@@ -1,0 +1,49 @@
+$ AMOS_PG_ADMIN_URL=... pytest tests/test_p0c_postgres.py -q -s (PG16 ephemeral, migration up->down006->up)
+unit-test dialect: sqlite (PG tests gated by AMOS_PG_TEST_URL, no fallback)
+ephemeral db: amos_test_1f2c794fef96 ('amos_test_1f2c794fef96', 'postgres', 16)
+['-m', 'alembic', 'upgrade', 'head'] 0 006 precheck: existing tasks=0, owner left NULL (not guessed, not externally exposed)
+ g upgrade 005 -> 006, 006 P0-B identity: principals/credentials/audit_outbox + task owner columns.
+Precheck: never guess historical task owners (owner stays NULL, not exposed
+externally). Downgrade precheck: refuse if cross-owner duplicate
+idempotency keys would violate restored global unique constraint.
+INFO  [alembic.runtime.migration] Running upgrade 006 -> 007, 007 P0-C1 claim/lease: task_type, cancel/progress cols, claim_requests,
+lease_receipts, rate_limit_buckets, long_poll_slots/config.
+
+['tests/pg_p0c_scenarios.py'] 0 PG-19 concurrent claim no double-claim: PASS
+PG-20 claim idempotency dual-process: PASS
+PG-21 dual-process rate limit total not doubled: PASS [200, 200, 200, 429, 429, 429]
+PG-22 8-process slot competition G=4 (4 OK/4x429, release frees): PASS
+PG-22b HTTP long-poll waited 3.1s empty, slots released: PASS
+PG-22c HTTP overload 429 no leak + disconnect slot freed in 0.3s: PASS
+PG-23a startup gate: mixed-G/draining/pool fail-fast, legal starts: PASS
+PG-23b drain-while-held switch 4->2 sampled<=G, reverse mixed-G rejected: PASS [4, 4, 4, 4, 4, 4, 4, 4, 4, 4]
+PG-23c drain timeout abort + kill-mid-drain resume: PASS
+PG-24a scanner process adjudicated in 5.4s (<=30 SLA), singleton lock: PASS
+PG-24b scanner SIGKILL in-flight pre-commit (row locked, rc=-9, rollback state=queued events=0) + restart x2, exactly one timed_out event: PASS
+PG-25a cancel-ack vs result race one winner: [200, 404] cancelled PASS
+PG-25b cg-cancel vs result race first-committer-wins: [202, 409] running cancel_requested= True PASS
+PG-25b2 cancel/result both orders exact codes+state: PASS
+PG-25c release vs renew race: [200, 200] queued PASS
+PG-25d release vs reclaim: stale 404 vs adjudicate=1, queued fencing 7->8 PASS
+PG-25e renew vs reclaim: stale 404 vs adjudicate=1, queued fencing 7->8 PASS
+P0C PG SCENARIOS ALL PASS
+ /home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+
+['-m', 'alembic', 'downgrade', '006'] 0  INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running downgrade 007 -> 006, 007 P0-C1 claim/lease: task_type, cancel/progress cols, claim_requests,
+lease_receipts, rate_limit_buckets, long_poll_slots/config.
+
+['-m', 'alembic', 'upgrade', 'head'] 0  INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade 006 -> 007, 007 P0-C1 claim/lease: task_type, cancel/progress cols, claim_requests,
+lease_receipts, rate_limit_buckets, long_poll_slots/config.
+
+.
+1 passed in 92.95s (0:01:32)
+
+$ pytest tests/ -q --ignore=tests/test_postgres_integration.py (SQLite)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+276 passed, 5 skipped, 3 warnings in 46.30s
