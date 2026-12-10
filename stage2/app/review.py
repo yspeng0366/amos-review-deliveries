@@ -38,7 +38,8 @@ def create(b:Create,db:Session=Depends(get_db)):
     try: db.commit()
     except IntegrityError as e:
         cn=getattr(getattr(e.orig,'diag',None),'constraint_name',None)
-        ok=(cn=='uq_review_version') or ('review_tasks.task_id' in str(e.orig) and 'review_tasks.version_id' in str(e.orig))
+        cols=set(re.findall(r'review_tasks\.(\w+)',str(e.orig))) if 'UNIQUE constraint failed' in str(e.orig) else set()
+        ok=(cn=='uq_review_version') or cols=={'task_id','version_id'}
         if not ok: db.rollback(); raise
         db.rollback(); e=db.query(ReviewTask).filter_by(task_id=b.task_id,version_id=b.version_id).first()
         if e and e.source_sha==b.source_sha: return out(e)
