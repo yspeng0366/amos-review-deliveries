@@ -34,7 +34,7 @@ def create(b:Create,db:Session=Depends(get_db)):
     if e:
         if e.source_sha!=b.source_sha: raise HTTPException(409,"version immutable")
         return out(e)
-    t=ReviewTask(**b.model_dump()); db.add(t); db.add(AuditLog(action="review.create",detail={"task_id":b.task_id}))
+    t=ReviewTask(**b.model_dump()); db.add(t); db.add(AuditLog(actor="admin",action="review.create",detail={"task_id":b.task_id}))
     try: db.commit()
     except IntegrityError as e:
         cn=getattr(getattr(e.orig,'diag',None),'constraint_name',None)
@@ -59,7 +59,7 @@ def get(rid:str,db:Session=Depends(get_db)):
 def start(rid:str,db:Session=Depends(get_db)):
     t=db.query(ReviewTask).filter_by(id=rid).with_for_update().first()
     if not t or t.state!="REVIEW_PENDING": raise HTTPException(409,"illegal transition")
-    t.state="IN_PROGRESS"; db.add(AuditLog(action="review.start",detail={"id":rid})); db.commit(); return out(t)
+    t.state="IN_PROGRESS"; db.add(AuditLog(actor="admin",action="review.start",detail={"id":rid})); db.commit(); return out(t)
 @r.post("/reviews/{rid}/verdict")
 def verdict(rid:str,b:Submit,db:Session=Depends(get_db)):
     t=db.query(ReviewTask).filter_by(id=rid).with_for_update().first()
@@ -73,7 +73,7 @@ def verdict(rid:str,b:Submit,db:Session=Depends(get_db)):
         if not orig: db.rollback(); raise HTTPException(409,"orig task missing")
         db.flush()
         rw=Task(parent_task_id=orig.parent_task_id,title=orig.title,objective=orig.objective,requester=orig.requester,required_agents=list(orig.required_agents or []),plan=dict(orig.plan or {}),status="draft",payload={**(orig.payload or {}),"isolated_copy":True,"review_task_id":rid,"orig_task_id":t.task_id,"version_id":t.version_id,"source_sha":t.source_sha,"failed_verdict_id":v.id,"findings":b.findings,"evidence_refs":b.evidence_refs}); db.add(rw); db.flush(); t.rework_task_id=rw.task_id
-    db.add(AuditLog(action="review.verdict",detail={"id":rid,"verdict":b.verdict}))
+    db.add(AuditLog(actor="admin",action="review.verdict",detail={"id":rid,"verdict":b.verdict}))
     db.commit(); return {"verdict":b.verdict,"state":t.state,"rework_task_id":t.rework_task_id}
 @r.get("/reviews/{rid}/history")
 def hist(rid:str,db:Session=Depends(get_db)):

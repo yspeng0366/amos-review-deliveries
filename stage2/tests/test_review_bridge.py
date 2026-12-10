@@ -13,7 +13,8 @@ def test_sha_mismatch():
 def test_fail_rework():
     orig=c.post("/tasks",json={"objective":"orig obj","title":"orig"},headers=H).json()
     r=c.post("/reviews",json={"task_id":orig["id"],"version_id":"v1","source_sha":"a"*64},headers=H); i=r.json()["id"]; r=c.post(f"/reviews/{i}/verdict",json={"version_id":"v1","source_sha":"a"*64,"reviewer":"g","verdict":"FAIL","findings":["x"]},headers=H)
-    assert r.json()["rework_task_id"]
+    rw=c.get(f"/tasks/{r.json()['rework_task_id']}",headers=H).json()
+    assert rw["parent_task_id"]==orig["parent_task_id"]
 def test_needs_info_and_auth():
     i=mk(); assert c.post(f"/reviews/{i}/verdict",json={"version_id":"v1","source_sha":"a"*64,"reviewer":"g","verdict":"NEEDS_INFO"},headers=H).json()["state"]=="NEEDS_INFO"
     assert c.get("/reviews").status_code in (401,403)
