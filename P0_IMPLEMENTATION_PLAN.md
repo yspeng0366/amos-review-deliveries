@@ -12,7 +12,7 @@ ADMIN ────────────────────────�
                                               ├─ PostgreSQL(权威, 事务+行锁)
                                               ├─ Redis(队列/通知, 非权威)
                                               ├─ Artifact 存储(Silo/本地测试桶)
-                                              └─ AuditLog(同事务)
+                                              └─ audit_outbox → 异步投递 → audit_logs（写入型同事务落 outbox，只读同步落 outbox，见 P0_AUDIT_RELIABILITY_DESIGN.md）
 复用：Task/Artifact/Coordinator/Worker/queue/storage/task_state；新增：principals/credentials、外部 API 路由、脱敏响应层。
 ```
 
@@ -35,3 +35,5 @@ ADMIN ────────────────────────�
 
 ## 阻塞项
 实现仓已建（amos-hub-impl 私有，基线 974f6c3）、uv.lock 已提交；CI workflow 因 token 无 workflow scope 被拒推送（BLOCKED），PG/Redis 一次性环境待 CI 落地。P0-B 代码继续暂停等设计复审。
+
+审计架构（R13 定版）：audit_outbox → 异步投递 → audit_logs；去重/退避/死信/积压告警，DB 不可用时写入与敏感只读 503。
