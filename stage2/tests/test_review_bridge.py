@@ -32,3 +32,7 @@ def test_input_bounds():
 def test_cancel_states():
     i=mk(); assert c.post(f"/reviews/{i}/cancel",headers=H).status_code==200
     assert c.post(f"/reviews/{i}/cancel",headers=H).status_code==409
+def test_cancel_in_progress():
+    r=c.post("/reviews",json={"task_id":"tc","version_id":"v1","source_sha":"d"*64},headers=H); i=r.json()["id"]
+    c.post(f"/reviews/{i}/start",headers=H)
+    assert c.post(f"/reviews/{i}/cancel",headers=H).status_code==200
