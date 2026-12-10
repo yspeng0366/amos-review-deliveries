@@ -1,0 +1,152 @@
+"""Agent Registry service. All state changes write an AuditLog row. No secrets are ever logged."""
+import json
+from pathlib import Path
+from datetime import datetime, timezone
+import jsonschema
+from sqlalchemy.orm import Session
+from .models import Agent, AgentCapability, AuditLog, AGENT_STATUSES, ADAPTER_TYPES
+
+SCHEMA_PATH = Path(__file__).resolve().parent.parent / "schemas" / "agent-manifest.schema.json"
+CAPABILITY_DIRECTIONS = ["inbound_to_agent", "agent_to_tool", "agent_to_agent", "human_handoff"]
+
+class RegistryError(ValueError):
+    pass
+
+def _audit(db, action, agent_id, detail=None, actor="system"):
+    db.add(AuditLog(actor=actor, action=action, agent_id=agent_id, detail=detail or {}))
+
+def validate_manifest(manifest: dict):
+    schema = json.loads(SCHEMA_PATH.read_text())
+    # FormatChecker enabled: fields declared with format: uri / date-time
+    # in the schema are actually checked, not just typed.
+    jsonschema.validate(manifest, schema, format_checker=jsonschema.FormatChecker())
+
+def is_valid_evidence_uri(value) -> bool:
+    """Explicit strict URI check (the FormatChecker alone depends on
+    optional validator packages, so business code verifies itself):
+    absolute http/https URI with a host."""
+    if not isinstance(value, str) or not value:
+        return False
+    from urllib.parse import urlparse
+    p = urlparse(value)
+    return p.scheme in ("http", "https") and bool(p.netloc) and " " not in value
+
+def _validate_agent_row(db, a: Agent):
+    """Re-validate the full stored manifest after any modification."""
+    from .schemas import agent_to_out
+    db.flush(); db.refresh(a)
+    out = agent_to_out(a)
+    validate_manifest({k: out[k] for k in ("agent_id","display_name","provider","product_version","adapter_type","status","capabilities","auth")})
+
+def validate_capabilities(caps: list[dict]):
+    for c in caps:
+        if c.get("direction", "inbound_to_agent") not in CAPABILITY_DIRECTIONS:
+            raise RegistryError(f"invalid capability direction: {c.get('direction')}")
+        if not c.get("name"):
+            raise RegistryError("capability name is required")
+        # Any supplied evidence_url must be a valid URI, verified or not.
+        ev = c.get("evidence_url")
+        if ev is not None and not is_valid_evidence_uri(ev):
+            raise RegistryError(f"invalid evidence_url URI: {ev!r}")
+        # An external agent's machine capability may only be marked verified
+        # with evidence. manual_handoff is our own human process, exempt.
+        if c.get("verified") and c["name"] != "manual_handoff" and not c.get("evidence_url"):
+            raise RegistryError(
+                f"capability '{c['name']}' cannot be marked verified without evidence_url")
+
+def register_agent(db: Session, data: dict, actor="system") -> Agent:
+    # secret_ref: references only (env:NAME / vault://...). Validated here
+    # at the service layer as well as in the API schemas, so direct service
+    # callers cannot bypass it. The error never echoes the submitted value.
+    try:
+        from .secret_ref import validate_secret_ref
+        validate_secret_ref(data.get("secret_ref"))
+    except ValueError as e:
+        raise RegistryError(str(e))
+    if data.get("adapter_type", "manual_handoff") not in ADAPTER_TYPES:
+        raise RegistryError(f"unknown adapter_type: {data.get('adapter_type')}")
+    if db.get(Agent, data["agent_id"]):
+        raise RegistryError(f"agent already exists: {data['agent_id']}")
+    caps = data.pop("capabilities", [])
+    validate_capabilities(caps)
+    a = Agent(status="unverified", **{k: v for k, v in data.items() if k in
+        ("agent_id","display_name","provider","product_version","adapter_type","auth_method","secret_ref","scopes","limits","known_limits")})
+    db.add(a); db.flush()
+    for c in caps:
+        db.add(AgentCapability(agent_id=a.agent_id, **c))
+    try:
+        _validate_agent_row(db, a)
+    except Exception:
+        db.rollback(); raise
+    _audit(db, "agent.register", a.agent_id, {"adapter_type": a.adapter_type})
+    db.commit(); db.refresh(a)
+    return a
+
+def update_agent(db: Session, agent_id: str, data: dict, actor="system") -> Agent:
+    a = db.get(Agent, agent_id)
+    if not a: raise RegistryError(f"agent not found: {agent_id}")
+    if a.status == "revoked": raise RegistryError("revoked agent cannot be updated; re-register instead")
+    if "adapter_type" in data and data["adapter_type"] is not None and data["adapter_type"] not in ADAPTER_TYPES:
+        raise RegistryError(f"unknown adapter_type: {data['adapter_type']}")
+    if data.get("secret_ref") is not None:
+        try:
+            from .secret_ref import validate_secret_ref
+            validate_secret_ref(data["secret_ref"])
+        except ValueError as e:
+            raise RegistryError(str(e))
+    for k, v in data.items():
+        if v is not None: setattr(a, k, v)
+    a.revision += 1
+    try:
+        _validate_agent_row(db, a)
+    except Exception:
+        db.rollback(); raise
+    _audit(db, "agent.update", agent_id, {"fields": sorted(data.keys())})
+    db.commit(); db.refresh(a)
+    return a
+
+def set_status(db: Session, agent_id: str, status: str, actor="system") -> Agent:
+    if status not in AGENT_STATUSES: raise RegistryError(f"invalid status: {status}")
+    a = db.get(Agent, agent_id)
+    if not a: raise RegistryError(f"agent not found: {agent_id}")
+    # A revoked agent cannot be revived through the ordinary status path.
+    if a.status == "revoked" and status != "revoked":
+        raise RegistryError("revoked agent cannot return to a live status via the status endpoint; re-register instead")
+    a.status = status; a.revision += 1
+    if status in ("healthy", "configured"):
+        a.verified_at = datetime.now(timezone.utc)
+    try:
+        _validate_agent_row(db, a)
+    except Exception:
+        db.rollback(); raise
+    _audit(db, f"agent.status.{status}", agent_id, {})
+    db.commit(); db.refresh(a)
+    return a
+
+def disable_agent(db, agent_id, actor="system"): return set_status(db, agent_id, "disabled", actor)
+def revoke_agent(db, agent_id, actor="system"): return set_status(db, agent_id, "revoked", actor)
+
+def replace_capabilities(db: Session, agent_id: str, caps: list[dict], actor="system") -> Agent:
+    a = db.get(Agent, agent_id)
+    if not a: raise RegistryError(f"agent not found: {agent_id}")
+    if a.status == "revoked": raise RegistryError("revoked agent cannot be modified; re-register instead")
+    validate_capabilities(caps)
+    for old in list(a.capabilities): db.delete(old)
+    db.flush()
+    for c in caps: db.add(AgentCapability(agent_id=agent_id, **c))
+    a.revision += 1
+    try:
+        _validate_agent_row(db, a)
+    except Exception:
+        db.rollback(); raise
+    _audit(db, "agent.capabilities.replace", agent_id, {"count": len(caps)})
+    db.commit(); db.refresh(a)
+    return a
+
+def list_agents(db: Session, status: str | None = None):
+    q = db.query(Agent)
+    if status: q = q.filter(Agent.status == status)
+    return q.order_by(Agent.agent_id).all()
+
+def get_agent(db: Session, agent_id: str):
+    return db.get(Agent, agent_id)

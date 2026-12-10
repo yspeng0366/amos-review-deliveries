@@ -1,0 +1,1725 @@
+===== FILE: api.py =====
+import uuid
+from fastapi import FastAPI, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
+from .db import get_db, init_db, SessionLocal
+from . import registry as reg
+from .schemas import AgentCreate, AgentUpdate, StatusChange, CapabilityIn, agent_to_out
+from .adapters import ManualHandoffAdapter, MockAPIAdapter
+from .auth import require_admin
+from .handoff_store import DBHandoffStore
+
+app = FastAPI(title="AMOS / Relay Hub", version="0.1.0")
+
+# Validation errors must never echo submitted input back: a rejected
+# secret_ref (i.e. a plaintext credential someone tried to store) would
+# otherwise leak into the API response. Strip `input` and `ctx`.
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+@app.exception_handler(RequestValidationError)
+async def _validation_error_handler(request, exc):
+    errors = [{"loc": list(e["loc"]), "msg": e["msg"], "type": e["type"]} for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": errors})
+
+@app.on_event("startup")
+def _startup(): init_db()
+
+def trace():
+    return uuid.uuid4().hex
+
+# Public health endpoints only. Every business endpoint below requires
+# Depends(require_admin) — see app/auth.py. The token is never logged
+# and never appears in any response body.
+@app.get("/health")
+def health(): return {"status": "ok", "trace_id": trace()}
+
+@app.get("/ready")
+def ready(db: Session = Depends(get_db)):
+    db.execute(__import__("sqlalchemy").text("SELECT 1"))
+    return {"status": "ready", "trace_id": trace()}
+
+def _err(e):
+    if isinstance(e, HTTPException): raise e
+    raise HTTPException(status_code=400, detail=str(e))
+
+AUTH = Depends(require_admin)
+
+@app.post("/agents", status_code=201, dependencies=[AUTH])
+def create_agent(body: AgentCreate, db: Session = Depends(get_db)):
+    try:
+        a = reg.register_agent(db, body.model_dump())
+        return agent_to_out(a)
+    except Exception as e: _err(e)
+
+@app.get("/agents", dependencies=[AUTH])
+def list_agents(status: str | None = Query(default=None), db: Session = Depends(get_db)):
+    return [agent_to_out(a) for a in reg.list_agents(db, status)]
+
+@app.get("/agents/{agent_id}", dependencies=[AUTH])
+def get_agent(agent_id: str, db: Session = Depends(get_db)):
+    a = reg.get_agent(db, agent_id)
+    if not a: raise HTTPException(404, "agent not found")
+    return agent_to_out(a)
+
+@app.patch("/agents/{agent_id}", dependencies=[AUTH])
+def patch_agent(agent_id: str, body: AgentUpdate, db: Session = Depends(get_db)):
+    try: return agent_to_out(reg.update_agent(db, agent_id, body.model_dump(exclude_unset=True)))
+    except Exception as e: _err(e)
+
+@app.post("/agents/{agent_id}/disable", dependencies=[AUTH])
+def disable(agent_id: str, db: Session = Depends(get_db)):
+    try: return agent_to_out(reg.disable_agent(db, agent_id))
+    except Exception as e: _err(e)
+
+@app.post("/agents/{agent_id}/revoke", dependencies=[AUTH])
+def revoke(agent_id: str, db: Session = Depends(get_db)):
+    try: return agent_to_out(reg.revoke_agent(db, agent_id))
+    except Exception as e: _err(e)
+
+@app.post("/agents/{agent_id}/status", dependencies=[AUTH])
+def change_status(agent_id: str, body: StatusChange, db: Session = Depends(get_db)):
+    try: return agent_to_out(reg.set_status(db, agent_id, body.status))
+    except Exception as e: _err(e)
+
+@app.put("/agents/{agent_id}/capabilities", dependencies=[AUTH])
+def put_caps(agent_id: str, caps: list[CapabilityIn], db: Session = Depends(get_db)):
+    try: return agent_to_out(reg.replace_capabilities(db, agent_id, [c.model_dump() for c in caps]))
+    except Exception as e: _err(e)
+
+# --- Adapter endpoints (Milestone 1 scope: manual + mock only, no real accounts) ---
+# Manual handoffs are persisted in the manual_handoffs DB table via
+# DBHandoffStore — a new adapter instance / app restart still sees them.
+_manual = ManualHandoffAdapter("manual", store=DBHandoffStore(SessionLocal))
+_mock = MockAPIAdapter("mock-agent")
+
+@app.get("/adapters/manual/capabilities", dependencies=[AUTH])
+def manual_caps(): return _manual.discover_capabilities()
+
+@app.post("/adapters/manual/submit", dependencies=[AUTH])
+def manual_submit(task: dict):
+    r = _manual.submit(task); return {"provider_ref": r.provider_ref, "status": r.status, **r.detail}
+
+@app.get("/adapters/manual/status/{ref}", dependencies=[AUTH])
+def manual_status(ref: str): return _manual.get_status(ref)
+
+@app.post("/adapters/manual/result/{ref}", dependencies=[AUTH])
+def manual_result(ref: str, result: dict):
+    try: return _manual.provide_result(ref, result)
+    except KeyError: raise HTTPException(404, "handoff not found")
+    except Exception as e: raise HTTPException(status_code=422, detail=f"invalid result envelope: {e}")
+
+@app.get("/adapters/manual/result/{ref}", dependencies=[AUTH])
+def manual_collect(ref: str): return _manual.collect_result(ref)
+
+@app.post("/adapters/manual/cancel/{ref}", dependencies=[AUTH])
+def manual_cancel(ref: str): return _manual.cancel(ref)
+
+@app.post("/adapters/mock/submit", dependencies=[AUTH])
+def mock_submit(task: dict):
+    r = _mock.submit(task); return {"provider_ref": r.provider_ref, "status": r.status}
+
+@app.get("/adapters/mock/status/{ref}", dependencies=[AUTH])
+def mock_status(ref: str): return _mock.get_status(ref)
+
+@app.get("/adapters/mock/result/{ref}", dependencies=[AUTH])
+def mock_result(ref: str): return _mock.collect_result(ref)
+
+@app.post("/adapters/mock/cancel/{ref}", dependencies=[AUTH])
+def mock_cancel(ref: str): return _mock.cancel(ref)
+
+# --- Task / artifact / coordinator endpoints (full project) ---
+# Everything below goes through the TaskService state machine; the API
+# layer never writes task status directly.
+from fastapi import UploadFile, File
+from fastapi.responses import HTMLResponse, Response
+from .models import Task as TaskModel, TaskEvent, Artifact as ArtifactModel, AuditLog
+from .tasks import TaskService, TaskNotFound
+from .coordinator import Coordinator, BLOCKED_AGENTS
+from .artifacts import ArtifactService
+from .task_state import is_terminal
+
+def _svc(db): return TaskService(db)
+def _art(db): return ArtifactService(db)
+
+def _task_out(t: TaskModel):
+    return {"id": t.task_id, "parent_task_id": t.parent_task_id, "title": t.title,
+            "objective": t.objective, "requester": t.requester, "status": t.status,
+            "agent_id": t.agent_id, "required_agents": t.required_agents or [],
+            "plan": t.plan, "provider_ref": t.provider_ref, "result": t.result,
+            "error": t.error, "terminal": is_terminal(t.status),
+            "created_at": t.created_at.isoformat() if t.created_at else None,
+            "updated_at": t.updated_at.isoformat() if t.updated_at else None,
+            "completed_at": t.completed_at.isoformat() if t.completed_at else None}
+
+@app.post("/tasks", status_code=201, dependencies=[AUTH])
+def create_task(body: dict, db: Session = Depends(get_db)):
+    try:
+        t = _svc(db).create(body.get("objective", ""), title=body.get("title") or "",
+                            requester=body.get("requester", "user"),
+                            agent_id=body.get("agent_id"), parent_task_id=body.get("parent_task_id"),
+                            required_agents=body.get("required_agents"),
+                            idempotency_key=body.get("idempotency_key"), payload=body.get("payload"))
+        if t.agent_id:
+            # Wake the worker (issue 7). The DB row is committed already;
+            # if the queue is unavailable the task is NOT lost — the
+            # worker requeues dispatchable tasks on startup.
+            from .queue import get_queue
+            try:
+                get_queue().enqueue(t.task_id)
+                _svc(db).note_event(t.task_id, "enqueued", {"via": "api.create_task"})
+            except Exception as e:
+                _svc(db).note_event(t.task_id, "enqueue_failed", {"error": type(e).__name__})
+        return _task_out(t)
+    except Exception as e: _err(e)
+
+@app.get("/tasks", dependencies=[AUTH])
+def list_tasks(status: str | None = Query(default=None), db: Session = Depends(get_db)):
+    q = db.query(TaskModel)
+    if status: q = q.filter_by(status=status)
+    return [_task_out(t) for t in q.order_by(TaskModel.created_at.desc()).limit(200).all()]
+
+@app.get("/tasks/{task_id}", dependencies=[AUTH])
+def get_task(task_id: str, db: Session = Depends(get_db)):
+    t = db.get(TaskModel, task_id)
+    if not t: raise HTTPException(404, "task not found")
+    return _task_out(t)
+
+@app.get("/tasks/{task_id}/events", dependencies=[AUTH])
+def task_events(task_id: str, db: Session = Depends(get_db)):
+    rows = db.query(TaskEvent).filter_by(task_id=task_id).order_by(TaskEvent.created_at).all()
+    return [{"event_type": r.event_type, "detail": r.detail,
+             "at": r.created_at.isoformat() if r.created_at else None} for r in rows]
+
+@app.get("/tasks/{task_id}/result", dependencies=[AUTH])
+def task_result(task_id: str, db: Session = Depends(get_db)):
+    t = db.get(TaskModel, task_id)
+    if not t: raise HTTPException(404, "task not found")
+    return {"task_id": t.task_id, "status": t.status, "result": t.result, "error": t.error}
+
+def _drive(task_id: str, db: Session, action: str):
+    svc = _svc(db)
+    owner = "api"
+    try:
+        token = svc.acquire_lease(task_id, owner)
+        try:
+            t = getattr(svc, action)(task_id, owner, token)
+        finally:
+            svc.release_lease(task_id, owner, token)
+        return _task_out(t)
+    except TaskNotFound:
+        raise HTTPException(404, "task not found")
+    except Exception as e: _err(e)
+
+@app.post("/tasks/{task_id}/dispatch", dependencies=[AUTH])
+def task_dispatch(task_id: str, db: Session = Depends(get_db)): return _drive(task_id, db, "dispatch")
+
+@app.post("/tasks/{task_id}/poll", dependencies=[AUTH])
+def task_poll(task_id: str, db: Session = Depends(get_db)): return _drive(task_id, db, "poll")
+
+@app.post("/tasks/{task_id}/collect", dependencies=[AUTH])
+def task_collect(task_id: str, db: Session = Depends(get_db)): return _drive(task_id, db, "collect")
+
+@app.post("/tasks/{task_id}/cancel", dependencies=[AUTH])
+def task_cancel(task_id: str, db: Session = Depends(get_db)): return _drive(task_id, db, "cancel")
+
+@app.post("/tasks/{task_id}/continue", dependencies=[AUTH])
+def task_continue(task_id: str, body: dict, db: Session = Depends(get_db)):
+    svc = _svc(db)
+    owner = "api"
+    try:
+        token = svc.acquire_lease(task_id, owner)
+        try:
+            t = svc.continue_task(task_id, body.get("input"), owner, token)
+        finally:
+            svc.release_lease(task_id, owner, token)
+        return _task_out(t)
+    except TaskNotFound:
+        raise HTTPException(404, "task not found")
+    except Exception as e: _err(e)
+
+@app.post("/artifacts", status_code=201, dependencies=[AUTH])
+async def upload_artifact(file: UploadFile = File(...), task_id: str | None = None,
+                          agent_id: str | None = None, db: Session = Depends(get_db)):
+    data = await file.read()
+    a = _art(db).register_bytes(data, file.filename or "upload", file.content_type,
+                                task_id=task_id, agent_id=agent_id)
+    return {"id": a.artifact_id, "filename": a.filename, "sha256": a.sha256, "size_bytes": a.size_bytes,
+            "verification_status": a.verification_status}
+
+@app.post("/artifacts/discovered", status_code=201, dependencies=[AUTH])
+def register_discovered(body: dict, db: Session = Depends(get_db)):
+    a = _art(db).register_discovered(body.get("filename", ""), body.get("media_type"),
+                                     task_id=body.get("task_id"), agent_id=body.get("agent_id"),
+                                     source=body.get("source", "api"))
+    return {"id": a.artifact_id, "filename": a.filename, "sha256": None,
+            "verification_status": a.verification_status}
+
+@app.get("/artifacts", dependencies=[AUTH])
+def list_artifacts(task_id: str | None = Query(default=None), db: Session = Depends(get_db)):
+    q = db.query(ArtifactModel)
+    if task_id: q = q.filter_by(task_id=task_id)
+    return [{"id": a.artifact_id, "task_id": a.task_id, "agent_id": a.agent_id, "filename": a.filename,
+             "media_type": a.media_type, "sha256": a.sha256, "size_bytes": a.size_bytes,
+             "verification_status": a.verification_status, "source": a.source}
+            for a in q.order_by(ArtifactModel.created_at.desc()).limit(200).all()]
+
+@app.get("/artifacts/{artifact_id}/download", dependencies=[AUTH])
+def download_artifact(artifact_id: str, db: Session = Depends(get_db)):
+    a = db.get(ArtifactModel, artifact_id)
+    if not a: raise HTTPException(404, "artifact not found")
+    try:
+        data = _art(db).read_bytes(a.artifact_id)
+    except Exception:
+        raise HTTPException(409, "artifact content is not stored (discovered only)")
+    return Response(content=data, media_type=a.media_type or "application/octet-stream",
+                    headers={"Content-Disposition": f'attachment; filename="{a.filename}"'})
+
+@app.post("/artifacts/{artifact_id}/verify", dependencies=[AUTH])
+def verify_artifact(artifact_id: str, db: Session = Depends(get_db)):
+    a = db.get(ArtifactModel, artifact_id)
+    if not a: raise HTTPException(404, "artifact not found")
+    try:
+        a = _art(db).verify(a.artifact_id)
+        return {"id": a.artifact_id, "verification_status": a.verification_status}
+    except Exception as e: _err(e)
+
+@app.post("/coordinator/plan", status_code=201, dependencies=[AUTH])
+def coordinator_plan(body: dict, db: Session = Depends(get_db)):
+    return Coordinator(db).plan(body.get("objective", ""), body.get("required_agents"),
+                                requester=body.get("requester", "user"))
+
+@app.post("/coordinator/run/{parent_task_id}", dependencies=[AUTH])
+def coordinator_run(parent_task_id: str, db: Session = Depends(get_db)):
+    try:
+        return Coordinator(db).run(parent_task_id)
+    except TaskNotFound:
+        raise HTTPException(404, "task not found")
+    except Exception as e: _err(e)
+
+@app.get("/coordinator/blocked", dependencies=[AUTH])
+def coordinator_blocked():
+    return {"blocked_agents": BLOCKED_AGENTS}
+
+@app.get("/audit", dependencies=[AUTH])
+def list_audit(agent_id: str | None = Query(default=None), db: Session = Depends(get_db)):
+    q = db.query(AuditLog)
+    if agent_id: q = q.filter_by(agent_id=agent_id)
+    return [{"id": r.id, "agent_id": r.agent_id, "action": r.action, "actor": r.actor,
+             "detail": r.detail, "at": r.created_at.isoformat() if r.created_at else None}
+            for r in q.order_by(AuditLog.created_at.desc()).limit(200).all()]
+
+@app.get("/admin", response_class=HTMLResponse)
+def admin_ui():
+    from pathlib import Path
+    html = Path(__file__).parent / "static" / "admin.html"
+    return HTMLResponse(html.read_text() if html.exists() else "<h1>AMOS admin</h1><p>UI file missing.</p>")
+
+===== FILE: coordinator.py =====
+"""Muse coordinator — the planning and synthesis layer.
+
+The coordinator is Muse's programmatic seat inside AMOS. It is a
+rule-based coordinator (no LLM is wired into AMOS itself; Muse drives
+it from outside through the API): it turns a user goal into a parent
+task plus one child task per selected agent, dispatches children through
+the TaskService, and synthesizes a result that keeps every child's
+provenance, status and verification state visible.
+
+Verification semantics (R1.1 fix 3): a child result is "verified" ONLY
+when its Result Envelope carries explicit verification evidence — an
+evidence item {"kind": "verification", "reference": "passed:<method>"}
+("failed:<method>" -> failed_verification). A plain agent reply, an
+artifact's presence, or a matching SHA256 of an artifact's bytes are
+NOT verification of the result's content. States: verified |
+failed_verification | unverified (result present, no evidence) |
+not_available (no result).
+
+Rules enforced here (from the project brief):
+- Agents the user explicitly requires MUST be included; if a required
+  agent is blocked or has no usable adapter, the plan is marked blocked
+  with the reason — the coordinator never silently substitutes it.
+- Blocked agents (official product limits / terms) are never selected
+  automatically and are never dispatched through workarounds.
+- Selection matches the `submit` capability and agent health, and only
+  considers agents whose adapter_type can actually run (manual_handoff
+  is a legitimate T0 path and is selectable when explicitly required or
+  when nothing else fits, and is labelled as manual in the plan).
+"""
+from sqlalchemy.orm import Session
+from .models import Agent, AgentCapability, Task
+from .tasks import TaskService
+
+import re as _re
+
+# Strict verification-evidence grammar (R1.1 final fix 2):
+#   reference := ("passed" | "failed") ":" method
+#   method    := [a-z0-9] [a-z0-9._-]{0,63}      (non-empty, lowercase)
+# Anything else — "passed-malformed", "passedAnything", "passed:",
+# "passed:UPPER", a non-string reference — is NOT verification
+# evidence and leaves the result "unverified".
+_VERIFICATION_RE = _re.compile(r"^(passed|failed):([a-z0-9][a-z0-9._-]{0,63})$")
+
+def verification_state(result) -> str:
+    """Derive a result's verification state from explicit evidence only."""
+    if not result or not isinstance(result, dict):
+        return "not_available"
+    for item in result.get("evidence") or []:
+        if isinstance(item, dict) and item.get("kind") == "verification":
+            ref = item.get("reference")
+            if isinstance(ref, str):
+                m = _VERIFICATION_RE.fullmatch(ref)
+                if m:
+                    return "verified" if m.group(1) == "passed" else "failed_verification"
+    return "unverified"
+
+# Agents recorded as blocked by official product limits / terms. The
+# reason strings are evidence summaries; see docs/agent-capability-matrix.md.
+BLOCKED_AGENTS: dict[str, str] = {
+    "today": "No official third-party API/MCP server/webhook exists for Today (domestic edition); only manual handoff is possible.",
+    "hark": "No public API/MCP/webhook; Hark Pro terms prohibit unauthorized bot/script automation of the service.",
+    "xiaodou": "No official API for the Xiaodou app; it is an MCP client only. Manual handoff only.",
+}
+
+class Coordinator:
+    def __init__(self, db: Session, task_service: TaskService | None = None):
+        self.db = db
+        self.svc = task_service or TaskService(db)
+
+    # ----- planning -----
+    MACHINE_OK_STATUSES = {"configured", "healthy"}
+
+    def _agent_facts(self, agent: Agent) -> dict:
+        caps = self.db.query(AgentCapability).filter_by(agent_id=agent.agent_id).all()
+        submit = next((c for c in caps if c.name == "submit"), None)
+        blocked_reason = BLOCKED_AGENTS.get(agent.agent_id)
+        facts = {
+            "agent_id": agent.agent_id, "display_name": agent.display_name,
+            "adapter_type": agent.adapter_type, "status": agent.status,
+            "submit_verified": bool(submit and submit.verified),
+            "blocked": blocked_reason is not None,
+            "blocked_reason": blocked_reason,
+        }
+        # Capability/health gate (issue 5): automatic dispatch requires a
+        # VERIFIED submit capability and a dispatchable agent status.
+        # Manual handoff is a legitimate T0 path but is NOT automatic
+        # execution: it is selectable only when explicitly required.
+        if facts["blocked"]:
+            facts["dispatchable"] = False
+            facts["exclusion_reason"] = f"blocked: {blocked_reason}"
+        elif agent.status in ("disabled", "revoked"):
+            facts["dispatchable"] = False
+            facts["exclusion_reason"] = f"agent status is {agent.status}"
+        elif agent.adapter_type == "manual_handoff":
+            facts["dispatchable"] = False
+            facts["exclusion_reason"] = ("manual handoff is human execution, not automatic "
+                                         "dispatch; selectable only when explicitly required")
+        elif not facts["submit_verified"]:
+            facts["dispatchable"] = False
+            facts["exclusion_reason"] = "submit capability is not verified"
+        elif agent.status not in self.MACHINE_OK_STATUSES:
+            facts["dispatchable"] = False
+            facts["exclusion_reason"] = (f"agent status {agent.status!r} is not dispatchable "
+                                         "(requires configured/healthy)")
+        else:
+            facts["dispatchable"] = True
+            facts["exclusion_reason"] = None
+        return facts
+
+    def plan(self, objective: str, required_agents: list[str] | None = None,
+             requester: str = "user") -> dict:
+        required = list(required_agents or [])
+        facts = {a.agent_id: self._agent_facts(a)
+                 for a in self.db.query(Agent).order_by(Agent.agent_id).all()}
+        problems: list[str] = []
+        selected: list[str] = []
+        for rid in required:
+            f = facts.get(rid)
+            if f is None:
+                problems.append(f"required agent {rid!r} is not registered")
+            elif f["blocked"]:
+                problems.append(f"required agent {rid!r} is blocked: {f['blocked_reason']}")
+            elif f["adapter_type"] == "manual_handoff" and f["status"] not in ("disabled", "revoked"):
+                selected.append(rid)  # explicitly required human handoff is legitimate
+            elif not f["dispatchable"]:
+                problems.append(f"required agent {rid!r} cannot be dispatched: {f['exclusion_reason']}")
+            else:
+                selected.append(rid)
+        if not required:
+            # automatic selection: ONLY verified, healthy machine agents.
+            auto = [f for f in facts.values() if f["dispatchable"]]
+            auto.sort(key=lambda f: f["agent_id"])
+            selected = [auto[0]["agent_id"]] if auto else []
+            if not selected:
+                problems.append("no automatically dispatchable agent: automatic dispatch requires a "
+                                "verified submit capability and configured/healthy status; manual "
+                                "handoff is never auto-selected")
+        excluded = {aid: f["exclusion_reason"] for aid, f in facts.items()
+                    if aid not in selected and f["exclusion_reason"]}
+        parent = self.svc.create(objective, title=objective[:80], requester=requester,
+                                 required_agents=required,
+                                 plan={"selected": selected, "problems": problems,
+                                       "excluded": excluded,
+                                       "agents": {k: facts[k] for k in selected if k in facts}})
+        self.svc.transition(parent, "validating")
+        self.svc.transition(parent, "planned")
+        if problems:
+            # planned -> approval_required: a blocked plan needs a human
+            # decision; it is never silently re-routed to other agents.
+            self.svc.transition(parent, "approval_required", event_type="plan_blocked",
+                                detail={"problems": problems})
+            return {"parent_task_id": parent.task_id, "status": "blocked",
+                    "selected": selected, "problems": problems, "excluded": excluded,
+                    "note": "Plan is blocked; required agents were NOT substituted."}
+        children = []
+        for aid in selected:
+            child = self.svc.create(objective, title=f"{objective[:60]} → {aid}",
+                                    requester=requester, agent_id=aid, parent_task_id=parent.task_id)
+            children.append(child.task_id)
+        # Children enter the normal scheduling path (issue 7).
+        from .queue import get_queue
+        for cid in children:
+            try:
+                get_queue().enqueue(cid)
+                self.svc.note_event(cid, "enqueued", {"via": "coordinator.plan"})
+            except Exception as e:  # queue down: DB state is the truth; worker requeues on startup
+                self.svc.note_event(cid, "enqueue_failed", {"error": type(e).__name__})
+        return {"parent_task_id": parent.task_id, "status": "planned",
+                "selected": selected, "children": children, "problems": [], "excluded": excluded}
+
+    # ----- execution -----
+    def run(self, parent_task_id: str, owner: str = "coordinator") -> dict:
+        parent = self.svc.get(parent_task_id)
+        for step in ("queued", "dispatched", "running"):
+            if parent.status in ("planned", "approval_required", "queued", "dispatched"):
+                try:
+                    parent = self.svc.transition(parent, step, event_type="parent_advance")
+                except Exception:
+                    break
+        children = self.svc.children(parent_task_id)
+        # Re-entry safe (issue 9): children are never re-created, and the
+        # dispatch record makes re-dispatch a no-op. Each child is driven
+        # according to its CURRENT state; running children are polled in
+        # rounds, never assumed failed.
+        ACTIVE = ("draft", "planned", "queued", "dispatched", "running", "verifying")
+        for _round in range(3):
+            pending = False
+            for child in children:
+                child = self.svc.get(child.task_id)
+                if child.status not in ACTIVE and child.status != "unknown":
+                    continue  # terminal or waiting: nothing to drive this round
+                token = self.svc.acquire_lease(child.task_id, owner)
+                try:
+                    if child.status in ("draft", "planned", "queued"):
+                        t = self.svc.dispatch(child.task_id, owner, token)
+                    else:
+                        t = child  # already dispatched (or unknown): verify, never resend
+                    if t.status == "verifying":
+                        t = self.svc.collect(child.task_id, owner, token)
+                    elif t.status in ("running", "dispatched", "unknown"):
+                        t = self.svc.poll(child.task_id, owner, token)
+                        if t.status == "verifying":
+                            t = self.svc.collect(child.task_id, owner, token)
+                    if t.status in ACTIVE:
+                        pending = True
+                finally:
+                    self.svc.release_lease(child.task_id, owner, token)
+            if not pending:
+                break
+        results = [{"task_id": c.task_id, "agent_id": c.agent_id, "status": c.status,
+                    "result": c.result, "error": c.error}
+                   for c in (self.svc.get(ch.task_id) for ch in children)]
+        return self.synthesize(parent_task_id, results)
+
+    # ----- synthesis -----
+    def synthesize(self, parent_task_id: str, child_results: list[dict] | None = None) -> dict:
+        parent = self.svc.get(parent_task_id)
+        if child_results is None:
+            children = self.svc.children(parent_task_id)
+            child_results = [{"task_id": c.task_id, "agent_id": c.agent_id, "status": c.status,
+                              "result": c.result, "error": c.error} for c in children]
+        statuses = [c["status"] for c in child_results]
+        ACTIVE = ("draft", "planned", "queued", "dispatched", "running", "verifying", "approval_required")
+        if child_results and all(s == "succeeded" for s in statuses):
+            agg = "succeeded"
+        elif any(s in ACTIVE for s in statuses):
+            agg = "running"  # still in flight: NEVER aggregated as failed
+        elif any(s == "succeeded" for s in statuses):
+            agg = "partial"
+        elif any(s in ("waiting_user", "waiting_external") for s in statuses):
+            agg = "waiting_user"
+        elif any(s == "unknown" for s in statuses):
+            agg = "unknown"
+        elif child_results:
+            agg = "failed"
+        else:
+            agg = parent.status
+        provenance = []
+        for c in child_results:
+            vstate = verification_state(c.get("result"))
+            provenance.append({
+                "task_id": c["task_id"], "agent_id": c["agent_id"],
+                "verification_state": vstate,
+                # Compatibility field, derivation CORRECTED in R1.1 (it
+                # previously meant "a result exists"): now true ONLY
+                # when explicit verification evidence exists. The exact
+                # state is in verification_state.
+                "verified_result": vstate == "verified",
+            })
+        v_counts: dict[str, int] = {}
+        for pr in provenance:
+            v_counts[pr["verification_state"]] = v_counts.get(pr["verification_state"], 0) + 1
+        synthesis = {
+            "objective": parent.objective,
+            "aggregate_status": agg,
+            "children": child_results,
+            "provenance": provenance,
+            "verification": {
+                "states": {pr["task_id"]: pr["verification_state"] for pr in provenance},
+                "summary": v_counts,
+                # The parent is "verified" ONLY if every child is.
+                "all_verified": bool(provenance) and all(
+                    pr["verification_state"] == "verified" for pr in provenance),
+            },
+            "note": "Synthesis preserves each child's own status, result and "
+                    "verification state; unverified or unknown child outcomes "
+                    "are never upgraded.",
+        }
+        if agg in ("succeeded", "partial", "failed", "unknown", "waiting_user", "running") and parent.status != agg:
+            try:
+                self.svc.transition(parent, agg, event_type="synthesis", detail={"synthesis": synthesis})
+            except Exception:
+                # walk the legal path planned->queued->dispatched->running->agg
+                try:
+                    for step in ("queued", "dispatched", "running"):
+                        parent = self.svc.get(parent_task_id)
+                        if parent.status == agg:
+                            break
+                        try:
+                            parent = self.svc.transition(parent, step, event_type="parent_advance")
+                        except Exception:
+                            break
+                    parent = self.svc.get(parent_task_id)
+                    if parent.status != agg:
+                        self.svc.transition(parent, agg, event_type="synthesis", detail={"synthesis": synthesis})
+                except Exception:
+                    parent = self.svc.get(parent_task_id)
+                    synthesis["parent_status"] = parent.status
+        parent = self.svc.get(parent_task_id)
+        if parent.result != synthesis:
+            parent.result = synthesis
+            self.db.commit()
+        return {"parent_task_id": parent_task_id, "status": agg, "synthesis": synthesis}
+
+===== FILE: worker.py =====
+"""Worker — drains the queue and drives tasks through the TaskService.
+
+For each dequeued task id the worker:
+  1. acquires the DB lease (fencing token increments),
+  2. dispatches if queued/planned, then polls and collects,
+  3. releases the lease and acks the queue entry.
+A stale worker (lease lost) gets StaleFencing from the service and stops
+writing — that is the fencing guarantee. Run as: python -m app.worker
+"""
+import time
+from .db import SessionLocal
+from .queue import queue_from_env
+from .tasks import TaskService, StaleFencing, TaskNotFound
+from .task_state import is_terminal
+
+POLL_ROUNDS = 3
+POLL_INTERVAL = 2.0
+
+def process_task(db, task_id: str, owner: str, adapter_factory=None) -> str:
+    svc = TaskService(db, adapter_factory=adapter_factory)
+    try:
+        task = svc.get(task_id)
+    except TaskNotFound:
+        return "missing"
+    if is_terminal(task.status):
+        return task.status
+    token = svc.acquire_lease(task_id, owner)
+    try:
+        if task.status in ("draft", "planned", "queued", "approval_required"):
+            task = svc.dispatch(task_id, owner, token)
+        for _ in range(POLL_ROUNDS):
+            if is_terminal(task.status) or task.status in ("waiting_user", "waiting_external", "unknown"):
+                break
+            task = svc.poll(task_id, owner, token)
+            if task.status == "verifying":
+                task = svc.collect(task_id, owner, token)
+                break
+            time.sleep(POLL_INTERVAL)
+        return task.status
+    finally:
+        try:
+            svc.release_lease(task_id, owner, token)
+        except StaleFencing:
+            pass  # lease was taken over; nothing to release
+
+def is_safe_ack(status: str) -> bool:
+    """Ack policy (issue 7): a queue message may be acked only when the
+    task has reached a persisted safe point — a terminal state, a
+    waiting state, unknown (dispatch record prevents resubmission), or
+    the task no longer exists. Anything else stays pending for
+    redelivery/claim; a crashed worker never loses a task."""
+    from .models import TASK_TERMINAL
+    return status in set(TASK_TERMINAL) | {"waiting_user", "waiting_external", "unknown", "missing"}
+
+RESCHEDULABLE = ("queued", "dispatched", "running", "verifying")
+"""Statuses a worker cycle may legitimately end in while work remains:
+the task is re-delivered (InMemoryQueue.reschedule with backoff, or
+Redis pending/claim) and driven further — poll/collect only, since the
+dispatch record makes any resubmission impossible."""
+
+def requeue_dispatchable(db) -> int:
+    """Startup recovery: tasks persisted in the DB but not being driven
+    are enqueued. The DB is the source of truth; the queue only wakes
+    the worker. R2: besides never-dispatched tasks (draft/planned/
+    queued), tasks that were already submitted and are still active
+    (dispatched/running/verifying) or outcome-unknown are recovered
+    too — but ONLY when a DispatchRecord proves the submission state,
+    so recovery can continue poll/collect and can never resubmit."""
+    from .models import DispatchRecord, Task
+    from .queue import get_queue
+    fresh = (db.query(Task).filter(Task.agent_id.isnot(None),
+                                   Task.status.in_(["draft", "planned", "queued"]))
+             .all())
+    recoverable_ids = {r.task_id for r in db.query(DispatchRecord).all()}
+    active = (db.query(Task).filter(Task.agent_id.isnot(None),
+                                     Task.status.in_(["dispatched", "running", "verifying", "unknown"]))
+              .all())
+    rows = fresh + [t for t in active if t.task_id in recoverable_ids]
+    q = get_queue()
+    for t in rows:
+        q.enqueue(t.task_id)
+    return len(rows)
+
+def drive_queue(db_factory, queue, owner: str, adapter_factory=None,
+                max_cycles: int = 200, idle_sleep: float = 0.02) -> dict:
+    """Bounded worker loop over a queue (used by tests and embedders;
+    main() runs the same handling unbounded). Each cycle: recover
+    claimed-pending work first (Redis), then dequeue one task, process
+    it, ack ONLY at a persisted safe point, and reschedule unfinished
+    tasks through the queue's own mechanism. Stops after a few idle
+    cycles once the queue is drained."""
+    stats = {"processed": 0, "acked": 0, "rescheduled": 0, "statuses": {}}
+    idle = 0
+    for _ in range(max_cycles):
+        task_id = None
+        if hasattr(queue, "claim_pending"):
+            claimed = queue.claim_pending()
+            if claimed:
+                task_id = claimed[0]
+        if task_id is None:
+            task_id = queue.dequeue(timeout=0.1)
+        if task_id is None:
+            idle += 1
+            pending = len(queue) if hasattr(queue, "__len__") else 0
+            if idle >= 3 and pending == 0:
+                break
+            time.sleep(idle_sleep)
+            continue
+        idle = 0
+        db = db_factory()
+        try:
+            status = process_task(db, task_id, owner, adapter_factory=adapter_factory)
+        except Exception:
+            status = "error"  # not acked, not rescheduled by hand: queue recovery owns it
+        finally:
+            db.close()
+        stats["processed"] += 1
+        stats["statuses"][task_id] = status
+        if is_safe_ack(status):
+            queue.ack(task_id)
+            stats["acked"] += 1
+        elif status in RESCHEDULABLE and hasattr(queue, "reschedule"):
+            queue.reschedule(task_id)
+            stats["rescheduled"] += 1
+    return stats
+
+def main():  # pragma: no cover - runtime entry point
+    import os
+    owner = os.environ.get("WORKER_ID", "worker-1")
+    q = queue_from_env()
+    db = SessionLocal()
+    try:
+        n = requeue_dispatchable(db)
+    finally:
+        db.close()
+    print(f"amos worker {owner} listening on {q.name} queue (requeued {n})")
+    while True:
+        # recover work from dead consumers before taking new messages
+        if hasattr(q, "claim_pending"):
+            for task_id in q.claim_pending():
+                db = SessionLocal()
+                try:
+                    status = process_task(db, task_id, owner)
+                    if is_safe_ack(status):
+                        q.ack(task_id)
+                    elif status in RESCHEDULABLE and hasattr(q, "reschedule"):
+                        q.reschedule(task_id)
+                except Exception:
+                    pass  # not acked: stays pending for the next claim cycle
+                finally:
+                    db.close()
+        task_id = q.dequeue(timeout=5.0)
+        if task_id is None:
+            continue
+        db = SessionLocal()
+        try:
+            status = process_task(db, task_id, owner)
+            if is_safe_ack(status):
+                q.ack(task_id)  # ack ONLY at a persisted safe point (issue 7)
+            elif status in RESCHEDULABLE and hasattr(q, "reschedule"):
+                q.reschedule(task_id)  # unfinished: the queue redelivers it (R2)
+        except Exception:
+            pass  # not acked: pending recovery will redeliver it
+        finally:
+            db.close()
+
+if __name__ == "__main__":  # pragma: no cover
+    main()
+
+===== FILE: queue.py =====
+"""Task queue — wake-up/delivery only, never the source of truth.
+
+PostgreSQL holds task state; the queue only tells workers "this task id
+needs attention". Two backends behind one interface:
+- InMemoryQueue: tests and single-process dev.
+- RedisStreamsQueue: production. Written against the minimal redis-py
+  client surface (xadd / xreadgroup / xack) so it can be unit-tested
+  with a fake client; consumer groups give at-least-once delivery, and
+  the worker's lease+fencing in the database is what makes redelivery
+  safe.
+"""
+import time
+import uuid
+
+STREAM = "amos:tasks"
+GROUP = "amos-workers"
+
+class InMemoryQueue:
+    name = "memory"
+    def __init__(self, reschedule_delay: float = 0.5):
+        self._items: list[tuple[float, int, str]] = []  # (available_at, seq, task_id)
+        self._seq = 0
+        # Delay before a rescheduled (still-running) task becomes
+        # available again — the anti-hot-loop / anti-polling-storm
+        # backoff for the in-memory backend (R2).
+        self.reschedule_delay = reschedule_delay
+
+    def enqueue(self, task_id: str, delay_seconds: float = 0.0) -> None:
+        self._seq += 1
+        self._items.append((time.monotonic() + delay_seconds, self._seq, task_id))
+
+    def reschedule(self, task_id: str) -> None:
+        """Re-deliver an unfinished task after the backoff delay. This
+        is the InMemory counterpart of Redis pending/claim recovery."""
+        self.enqueue(task_id, delay_seconds=self.reschedule_delay)
+
+    def dequeue(self, timeout: float = 0.0) -> str | None:
+        now = time.monotonic()
+        ready = [it for it in self._items if it[0] <= now]
+        if ready:
+            item = min(ready)
+            self._items.remove(item)
+            return item[2]
+        if timeout:
+            time.sleep(min(timeout, 0.05))
+        return None
+
+    def ack(self, task_id: str) -> None:
+        pass  # nothing to acknowledge in-process
+
+    def __len__(self) -> int:
+        return len(self._items)
+
+class RedisStreamsQueue:
+    name = "redis"
+    def __init__(self, client, consumer: str | None = None, stream: str = STREAM, group: str = GROUP):
+        self.client = client
+        self.stream = stream
+        self.group = group
+        self.consumer = consumer or f"worker-{uuid.uuid4().hex[:8]}"
+        self._pending: dict[str, str] = {}  # stream entry id -> task_id
+        try:
+            self.client.xgroup_create(self.stream, self.group, id="0", mkstream=True)
+        except Exception:
+            pass  # group already exists
+
+    def enqueue(self, task_id: str) -> None:
+        self.client.xadd(self.stream, {"task_id": task_id})
+
+    def dequeue(self, timeout: float = 5.0) -> str | None:
+        resp = self.client.xreadgroup(self.group, self.consumer,
+                                      {self.stream: ">"}, count=1, block=int(timeout * 1000))
+        if not resp:
+            return None
+        for _stream, entries in resp:
+            for entry_id, fields in entries:
+                task_id = fields.get("task_id") or fields.get(b"task_id")
+                if isinstance(task_id, bytes):
+                    task_id = task_id.decode()
+                self._pending[entry_id] = task_id
+                return task_id
+        return None
+
+    def reschedule(self, task_id: str) -> None:
+        """No-op BY DESIGN: an un-acked Redis Streams entry stays in
+        the consumer group's pending list and is redelivered through
+        claim_pending — that IS the rescheduling mechanism. Adding a
+        fresh stream entry here would duplicate delivery."""
+
+    def ack(self, task_id: str) -> None:
+        for entry_id, tid in list(self._pending.items()):
+            if tid == task_id:
+                self.client.xack(self.stream, self.group, entry_id)
+                del self._pending[entry_id]
+                return
+
+    def claim_pending(self, min_idle_ms: int = 60000, count: int = 10) -> list[str]:
+        """Recover messages whose consumer died before ack (issue 7).
+        Returns the task ids re-claimed by THIS consumer."""
+        out: list[str] = []
+        try:
+            pending = self.client.xpending_range(self.stream, self.group,
+                                                 min="-", max="+", count=count)
+        except Exception:
+            return out
+        for entry in pending or []:
+            if entry.get("time_since_delivered", 0) < min_idle_ms:
+                continue
+            try:
+                claimed = self.client.xclaim(self.stream, self.group, self.consumer,
+                                             min_idle_time=min_idle_ms,
+                                             message_ids=[entry["message_id"]])
+            except Exception:
+                continue
+            for entry_id, fields in claimed or []:
+                task_id = fields.get("task_id") or fields.get(b"task_id")
+                if isinstance(task_id, bytes):
+                    task_id = task_id.decode()
+                self._pending[entry_id] = task_id
+                out.append(task_id)
+        return out
+
+_queue_singleton = None
+
+def get_queue():
+    """Process-wide queue accessor used by API/coordinator wiring."""
+    global _queue_singleton
+    if _queue_singleton is None:
+        _queue_singleton = queue_from_env()
+    return _queue_singleton
+
+def queue_from_env():
+    import os
+    url = os.environ.get("REDIS_URL")
+    if not url:
+        return InMemoryQueue()
+    import redis  # redis-py, in requirements; imported lazily so tests need no server
+    return RedisStreamsQueue(redis.Redis.from_url(url, decode_responses=True))
+
+===== FILE: models.py =====
+"""DB models for Milestone 1.
+
+Source of truth for schema intent: schemas/agent-manifest.schema.json
+PostgreSQL is the production target; SQLite is used for local dev/tests.
+JSON columns map to JSONB on PostgreSQL via SQLAlchemy's generic JSON type.
+"""
+import uuid
+from datetime import datetime, timezone
+from sqlalchemy import String, Boolean, Integer, BigInteger, DateTime, JSON, ForeignKey, UniqueConstraint, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from .db import Base
+
+def utcnow():
+    return datetime.now(timezone.utc)
+
+def new_id():
+    return uuid.uuid4().hex
+
+AGENT_STATUSES = ["unverified", "configured", "healthy", "degraded", "disabled", "revoked"]
+ADAPTER_TYPES = ["a2a", "mcp", "rest", "webhook", "browser", "email", "manual_handoff", "local_worker", "cli"]
+
+class Agent(Base):
+    __tablename__ = "agents"
+    agent_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    display_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    provider: Mapped[str] = mapped_column(String(200), nullable=False)
+    product_version: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    adapter_type: Mapped[str] = mapped_column(String(32), nullable=False, default="manual_handoff")
+    # Connection status: one of AGENT_STATUSES. New agents MUST start unverified.
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="unverified")
+    auth_method: Mapped[str] = mapped_column(String(32), nullable=False, default="manual")
+    # Only a reference (e.g. vault://..., env:NAME). Never a secret value.
+    secret_ref: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    scopes: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    limits: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)  # rate_limit, max_concurrency, data_regions
+    known_limits: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)  # optimistic-lock / record version
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    capabilities: Mapped[list["AgentCapability"]] = relationship(back_populates="agent", cascade="all, delete-orphan")
+
+class AgentCapability(Base):
+    __tablename__ = "agent_capabilities"
+    __table_args__ = (UniqueConstraint("agent_id", "name", "direction", name="uq_agent_cap"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    agent_id: Mapped[str] = mapped_column(ForeignKey("agents.agent_id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    direction: Mapped[str] = mapped_column(String(32), nullable=False)  # inbound_to_agent|agent_to_tool|agent_to_agent|human_handoff
+    verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    evidence_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    supports_status: Mapped[bool] = mapped_column(Boolean, default=False)
+    supports_result: Mapped[bool] = mapped_column(Boolean, default=False)
+    supports_cancel: Mapped[bool] = mapped_column(Boolean, default=False)
+    supports_stream: Mapped[bool] = mapped_column(Boolean, default=False)
+    supports_webhook: Mapped[bool] = mapped_column(Boolean, default=False)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    agent: Mapped["Agent"] = relationship(back_populates="capabilities")
+
+class AuditLog(Base):
+    """Append-only audit. Never store secret values here."""
+    __tablename__ = "audit_log"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    actor: Mapped[str] = mapped_column(String(100), default="system")
+    action: Mapped[str] = mapped_column(String(100), nullable=False)
+    agent_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+# --- Task infrastructure (full-project build) -------------------------------
+# Task lifecycle vocabulary mirrors schemas/task-envelope.schema.json.
+TASK_STATUSES = ["draft", "validating", "planned", "approval_required", "queued",
+                 "dispatched", "running", "waiting_external", "waiting_user",
+                 "verifying", "succeeded", "partial", "failed", "cancelled",
+                 "timed_out", "unknown"]
+TASK_TERMINAL = ["succeeded", "partial", "failed", "cancelled", "timed_out"]
+
+class Task(Base):
+    """A unit of work coordinated by Muse and executed by one agent
+    (or, for a parent task, by a set of child tasks). PostgreSQL is the
+    source of truth; queues only wake workers up."""
+    __tablename__ = "tasks"
+    task_id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    parent_task_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.task_id", ondelete="SET NULL"), nullable=True)
+    title: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    objective: Mapped[str] = mapped_column(Text, nullable=False)
+    requester: Mapped[str] = mapped_column(String(100), nullable=False, default="user")
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
+    agent_id: Mapped[str | None] = mapped_column(String(64), nullable=True)  # executing agent (null for parent tasks)
+    required_agents: Mapped[list] = mapped_column(JSON, nullable=False, default=list)  # user-mandated agents (parent tasks)
+    plan: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    payload: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)  # constraints, inputs, output requirements
+    provider_ref: Mapped[str | None] = mapped_column(String(200), nullable=True)  # adapter-side reference after dispatch
+    idempotency_key: Mapped[str | None] = mapped_column(String(200), nullable=True, unique=True)
+    result: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # validated Result Envelope or coordinator synthesis
+    error: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    lease_owner: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    fencing_token: Mapped[int] = mapped_column(Integer, nullable=False, default=0)  # increments on every lease acquisition
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    events: Mapped[list["TaskEvent"]] = relationship(back_populates="task", cascade="all, delete-orphan")
+
+class TaskEvent(Base):
+    """Append-only per-task event trail (state changes, dispatch attempts,
+    adapter outcomes). Never contains secret values."""
+    __tablename__ = "task_events"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.task_id", ondelete="CASCADE"), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    task: Mapped["Task"] = relationship(back_populates="events")
+
+class Artifact(Base):
+    """A file produced by (or for) a task. An artifact is 'verified' only
+    when its bytes were hashed by AMOS itself; metadata-only discoveries
+    stay 'discovered_unverified' forever until bytes are ingested."""
+    __tablename__ = "artifacts"
+    artifact_id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    task_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.task_id", ondelete="SET NULL"), nullable=True)
+    agent_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    filename: Mapped[str] = mapped_column(String(300), nullable=False)
+    media_type: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    storage_backend: Mapped[str | None] = mapped_column(String(32), nullable=True)  # local|minio
+    storage_key: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    verification_status: Mapped[str] = mapped_column(String(32), nullable=False, default="discovered_unverified")  # verified|discovered_unverified
+    source: Mapped[str] = mapped_column(String(32), nullable=False, default="adapter")  # adapter|upload|coordinator
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+class AgentConversationLock(Base):
+    """DB-persisted per-agent conversation mutex (M2-1D-C R2).
+
+    A Cue Agent's remote side is ONE shared conversation; concurrent
+    AMOS turns on it cannot be reliably attributed, so submissions are
+    serialized: at most one active turn per agent. The lock is held by
+    a turn (turn_id) and expires (expires_at) so a crashed holder never
+    wedges the agent forever."""
+    __tablename__ = "agent_conversation_locks"
+    agent_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    turn_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    amos_task_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    acquired_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class AdapterTurn(Base):
+    """Persistent adapter turn context (M2-FINAL-R1, issues 1 & 8).
+
+    One row per submission INTENT, written BEFORE the external request
+    is sent. It survives adapter instance rebuilds and process restarts,
+    so completion attribution never depends on in-memory state.
+    delivery_status: intent | delivered | waiting_user | outcome_unknown
+    """
+    __tablename__ = "adapter_turns"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    agent_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    provider_ref: Mapped[str] = mapped_column(String(200), nullable=False)
+    amos_task_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    submitted_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)  # intent time (ms epoch), recorded pre-request; BigInteger: ms epoch overflows PG INTEGER (found by R2 PG test)
+    delivery_status: Mapped[str] = mapped_column(String(32), nullable=False, default="intent")
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+class DispatchRecord(Base):
+    """Persistent external-dispatch record (M2-FINAL-R1, issue 2).
+
+    One row per AMOS task that has been (or is being) submitted to an
+    external adapter. Its existence is the dispatch-idempotency guard:
+    a task with a record is never submitted twice; recovery goes through
+    poll/collect, and outcome_unknown is never auto-retried.
+    """
+    __tablename__ = "dispatches"
+    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.task_id", ondelete="CASCADE"), primary_key=True)
+    agent_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    provider_ref: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    submit_status: Mapped[str] = mapped_column(String(32), nullable=False, default="intent")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+class ManualHandoff(Base):
+    """A task handed to a human to carry to an external agent, and its returned result."""
+    __tablename__ = "manual_handoffs"
+    provider_ref: Mapped[str] = mapped_column(String(64), primary_key=True)
+    agent_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    task_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    objective: Mapped[str] = mapped_column(Text, nullable=False)
+    task_card: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="waiting_user")  # waiting_user|returned|cancelled
+    returned_result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+===== FILE: artifacts.py =====
+"""Artifact service — registration, hashing, storage, verification.
+
+Rules (enforced here, not by callers):
+- An artifact becomes `verified` only when AMOS itself hashed the actual
+  bytes (at ingestion, or later by re-reading storage and comparing).
+- Metadata-only discoveries (e.g. from an adapter's artifact listing) are
+  registered as `discovered_unverified` with sha256=None and can never be
+  promoted without bytes.
+- Signed URLs and query strings are never accepted as artifact input.
+"""
+import hashlib
+from sqlalchemy.orm import Session
+from .models import Artifact, new_id
+from .storage import LocalStorage, MinioStorage
+
+class ArtifactError(Exception):
+    pass
+
+def _safe_key(artifact_id: str, filename: str) -> str:
+    name = "".join(ch if (ch.isalnum() or ch in "._-") else "_" for ch in filename)[-120:] or "file"
+    return f"{artifact_id}/{name}"
+
+class ArtifactService:
+    def __init__(self, db: Session, storage=None):
+        self.db = db
+        # Backend selection (issue 6): MinIO when MINIO_ENDPOINT is
+        # configured (the Compose stack sets it), local disk otherwise.
+        # Every operation — register, read, verify, delete — goes through
+        # the SAME selected backend.
+        self.storage = storage if storage is not None else _default_storage()
+
+    def register_bytes(self, data: bytes, filename: str, media_type: str | None = None,
+                       task_id: str | None = None, agent_id: str | None = None,
+                       source: str = "upload") -> Artifact:
+        artifact_id = new_id()
+        key = _safe_key(artifact_id, filename)
+        self.storage.put(key, data)
+        art = Artifact(artifact_id=artifact_id, task_id=task_id, agent_id=agent_id,
+                       filename=filename, media_type=media_type,
+                       sha256=hashlib.sha256(data).hexdigest(), size_bytes=len(data),
+                       storage_backend=self.storage.name, storage_key=key,
+                       verification_status="verified", source=source)
+        self.db.add(art)
+        self.db.commit()
+        return art
+
+    def register_discovered(self, filename: str, media_type: str | None = None,
+                            task_id: str | None = None, agent_id: str | None = None,
+                            source: str = "adapter") -> Artifact:
+        """Metadata only: no bytes seen, no hash claimed, never verified."""
+        art = Artifact(artifact_id=new_id(), task_id=task_id, agent_id=agent_id,
+                       filename=filename, media_type=media_type, sha256=None, size_bytes=None,
+                       storage_backend=None, storage_key=None,
+                       verification_status="discovered_unverified", source=source)
+        self.db.add(art)
+        self.db.commit()
+        return art
+
+    def get(self, artifact_id: str) -> Artifact:
+        art = self.db.get(Artifact, artifact_id)
+        if art is None:
+            raise ArtifactError(f"artifact not found: {artifact_id}")
+        return art
+
+    def read_bytes(self, artifact_id: str) -> bytes:
+        art = self.get(artifact_id)
+        if not art.storage_key:
+            raise ArtifactError("artifact has no stored bytes (discovered metadata only)")
+        return self.storage.get(art.storage_key)
+
+    def verify(self, artifact_id: str) -> Artifact:
+        """Re-read stored bytes and compare against the recorded hash."""
+        art = self.get(artifact_id)
+        if not art.storage_key or not art.sha256:
+            raise ArtifactError("artifact has no stored bytes/hash to verify")
+        data = self.storage.get(art.storage_key)
+        actual = hashlib.sha256(data).hexdigest()
+        if actual != art.sha256 or len(data) != art.size_bytes:
+            art.verification_status = "discovered_unverified"  # bytes do not match the record
+            self.db.commit()
+            raise ArtifactError("artifact integrity check failed: stored bytes do not match recorded sha256/size")
+        art.verification_status = "verified"
+        self.db.commit()
+        return art
+
+    def delete(self, artifact_id: str) -> None:
+        art = self.get(artifact_id)
+        if art.storage_key:
+            self.storage.delete(art.storage_key)
+        self.db.delete(art)
+        self.db.commit()
+
+    def list_for_task(self, task_id: str) -> list[Artifact]:
+        return self.db.query(Artifact).filter_by(task_id=task_id).order_by(Artifact.created_at).all()
+
+def _default_storage():
+    import os
+    if os.environ.get("MINIO_ENDPOINT"):
+        return MinioStorage.from_env()
+    return LocalStorage(_default_root())
+
+def _default_root() -> str:
+    import os
+    return os.environ.get("AMOS_ARTIFACT_DIR", "./data/artifacts")
+
+===== FILE: storage.py =====
+"""Object storage backends for artifacts.
+
+Two implementations behind one interface:
+- LocalStorage: filesystem directory (dev/tests, single-node deploys).
+- MinioStorage: S3-compatible PUT/GET against MinIO (or any S3 endpoint)
+  using AWS Signature V4, implemented on httpx so no extra SDK is needed.
+  Credentials come from environment variables at construction time and are
+  never logged or stored in the database (only backend name + key are).
+"""
+import hashlib, hmac, os
+from datetime import datetime, timezone
+from pathlib import Path
+import httpx
+
+class StorageError(Exception):
+    pass
+
+class LocalStorage:
+    name = "local"
+    def __init__(self, root: str):
+        self.root = Path(root)
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    def _path(self, key: str) -> Path:
+        p = (self.root / key).resolve()
+        if not str(p).startswith(str(self.root.resolve())):
+            raise StorageError("storage key escapes the storage root")
+        return p
+
+    def put(self, key: str, data: bytes) -> None:
+        p = self._path(key)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+
+    def get(self, key: str) -> bytes:
+        p = self._path(key)
+        if not p.exists():
+            raise StorageError(f"object not found: {key}")
+        return p.read_bytes()
+
+    def exists(self, key: str) -> bool:
+        return self._path(key).exists()
+
+    def delete(self, key: str) -> None:
+        p = self._path(key)
+        if p.exists():
+            p.unlink()
+
+def _sigv4_headers(method: str, host: str, canonical_uri: str, body: bytes,
+                   access_key: str, secret_key: str, region: str = "us-east-1") -> dict:
+    now = datetime.now(timezone.utc)
+    amz_date = now.strftime("%Y%m%dT%H%M%SZ")
+    date_stamp = now.strftime("%Y%m%d")
+    payload_hash = hashlib.sha256(body).hexdigest()
+    headers = {"host": host, "x-amz-content-sha256": payload_hash, "x-amz-date": amz_date}
+    signed = ";".join(sorted(headers))
+    canonical = "\n".join([method, canonical_uri, "", "".join(f"{k}:{headers[k]}\n" for k in sorted(headers)), signed, payload_hash])
+    scope = f"{date_stamp}/{region}/s3/aws4_request"
+    string_to_sign = "\n".join(["AWS4-HMAC-SHA256", amz_date, scope, hashlib.sha256(canonical.encode()).hexdigest()])
+    def _h(key, msg):
+        return hmac.new(key, msg.encode(), hashlib.sha256).digest()
+    k = _h(("AWS4" + secret_key).encode(), date_stamp)
+    k = _h(k, region); k = _h(k, "s3"); k = _h(k, "aws4_request")
+    signature = hmac.new(k, string_to_sign.encode(), hashlib.sha256).hexdigest()
+    headers["Authorization"] = (f"AWS4-HMAC-SHA256 Credential={access_key}/{scope}, "
+                                f"SignedHeaders={signed}, Signature={signature}")
+    return headers
+
+class MinioStorage:
+    name = "minio"
+    def __init__(self, endpoint: str, bucket: str, access_key: str, secret_key: str,
+                 transport: httpx.BaseTransport | None = None, timeout: float = 30.0):
+        self.endpoint = endpoint.rstrip("/")
+        self.bucket = bucket
+        self._ak, self._sk = access_key, secret_key
+        self._transport = transport
+        self._timeout = timeout
+
+    @classmethod
+    def from_env(cls, transport=None) -> "MinioStorage":
+        return cls(endpoint=os.environ["MINIO_ENDPOINT"], bucket=os.environ.get("MINIO_BUCKET", "amos-artifacts"),
+                   access_key=os.environ["MINIO_ACCESS_KEY"], secret_key=os.environ["MINIO_SECRET_KEY"],
+                   transport=transport)
+
+    def _request(self, method: str, key: str, body: bytes = b"") -> httpx.Response:
+        from urllib.parse import urlparse, quote
+        host = urlparse(self.endpoint).netloc
+        uri = f"/{self.bucket}/{quote(key, safe='/')}"
+        headers = _sigv4_headers(method, host, uri, body, self._ak, self._sk)
+        with httpx.Client(transport=self._transport, timeout=self._timeout, follow_redirects=False) as c:
+            return c.request(method, f"{self.endpoint}{uri}", content=body, headers=headers)
+
+    def put(self, key: str, data: bytes) -> None:
+        r = self._request("PUT", key, data)
+        if r.status_code not in (200, 204):
+            raise StorageError(f"minio PUT failed: HTTP {r.status_code}")
+
+    def get(self, key: str) -> bytes:
+        r = self._request("GET", key)
+        if r.status_code == 404:
+            raise StorageError(f"object not found: {key}")
+        if r.status_code != 200:
+            raise StorageError(f"minio GET failed: HTTP {r.status_code}")
+        return r.content
+
+    def exists(self, key: str) -> bool:
+        r = self._request("HEAD", key)
+        return r.status_code == 200
+
+    def delete(self, key: str) -> None:
+        r = self._request("DELETE", key)
+        if r.status_code not in (200, 204, 404):
+            raise StorageError(f"minio DELETE failed: HTTP {r.status_code}")
+
+===== FILE: registry.py =====
+"""Agent Registry service. All state changes write an AuditLog row. No secrets are ever logged."""
+import json
+from pathlib import Path
+from datetime import datetime, timezone
+import jsonschema
+from sqlalchemy.orm import Session
+from .models import Agent, AgentCapability, AuditLog, AGENT_STATUSES, ADAPTER_TYPES
+
+SCHEMA_PATH = Path(__file__).resolve().parent.parent / "schemas" / "agent-manifest.schema.json"
+CAPABILITY_DIRECTIONS = ["inbound_to_agent", "agent_to_tool", "agent_to_agent", "human_handoff"]
+
+class RegistryError(ValueError):
+    pass
+
+def _audit(db, action, agent_id, detail=None, actor="system"):
+    db.add(AuditLog(actor=actor, action=action, agent_id=agent_id, detail=detail or {}))
+
+def validate_manifest(manifest: dict):
+    schema = json.loads(SCHEMA_PATH.read_text())
+    # FormatChecker enabled: fields declared with format: uri / date-time
+    # in the schema are actually checked, not just typed.
+    jsonschema.validate(manifest, schema, format_checker=jsonschema.FormatChecker())
+
+def is_valid_evidence_uri(value) -> bool:
+    """Explicit strict URI check (the FormatChecker alone depends on
+    optional validator packages, so business code verifies itself):
+    absolute http/https URI with a host."""
+    if not isinstance(value, str) or not value:
+        return False
+    from urllib.parse import urlparse
+    p = urlparse(value)
+    return p.scheme in ("http", "https") and bool(p.netloc) and " " not in value
+
+def _validate_agent_row(db, a: Agent):
+    """Re-validate the full stored manifest after any modification."""
+    from .schemas import agent_to_out
+    db.flush(); db.refresh(a)
+    out = agent_to_out(a)
+    validate_manifest({k: out[k] for k in ("agent_id","display_name","provider","product_version","adapter_type","status","capabilities","auth")})
+
+def validate_capabilities(caps: list[dict]):
+    for c in caps:
+        if c.get("direction", "inbound_to_agent") not in CAPABILITY_DIRECTIONS:
+            raise RegistryError(f"invalid capability direction: {c.get('direction')}")
+        if not c.get("name"):
+            raise RegistryError("capability name is required")
+        # Any supplied evidence_url must be a valid URI, verified or not.
+        ev = c.get("evidence_url")
+        if ev is not None and not is_valid_evidence_uri(ev):
+            raise RegistryError(f"invalid evidence_url URI: {ev!r}")
+        # An external agent's machine capability may only be marked verified
+        # with evidence. manual_handoff is our own human process, exempt.
+        if c.get("verified") and c["name"] != "manual_handoff" and not c.get("evidence_url"):
+            raise RegistryError(
+                f"capability '{c['name']}' cannot be marked verified without evidence_url")
+
+def register_agent(db: Session, data: dict, actor="system") -> Agent:
+    # secret_ref: references only (env:NAME / vault://...). Validated here
+    # at the service layer as well as in the API schemas, so direct service
+    # callers cannot bypass it. The error never echoes the submitted value.
+    try:
+        from .secret_ref import validate_secret_ref
+        validate_secret_ref(data.get("secret_ref"))
+    except ValueError as e:
+        raise RegistryError(str(e))
+    if data.get("adapter_type", "manual_handoff") not in ADAPTER_TYPES:
+        raise RegistryError(f"unknown adapter_type: {data.get('adapter_type')}")
+    if db.get(Agent, data["agent_id"]):
+        raise RegistryError(f"agent already exists: {data['agent_id']}")
+    caps = data.pop("capabilities", [])
+    validate_capabilities(caps)
+    a = Agent(status="unverified", **{k: v for k, v in data.items() if k in
+        ("agent_id","display_name","provider","product_version","adapter_type","auth_method","secret_ref","scopes","limits","known_limits")})
+    db.add(a); db.flush()
+    for c in caps:
+        db.add(AgentCapability(agent_id=a.agent_id, **c))
+    try:
+        _validate_agent_row(db, a)
+    except Exception:
+        db.rollback(); raise
+    _audit(db, "agent.register", a.agent_id, {"adapter_type": a.adapter_type})
+    db.commit(); db.refresh(a)
+    return a
+
+def update_agent(db: Session, agent_id: str, data: dict, actor="system") -> Agent:
+    a = db.get(Agent, agent_id)
+    if not a: raise RegistryError(f"agent not found: {agent_id}")
+    if a.status == "revoked": raise RegistryError("revoked agent cannot be updated; re-register instead")
+    if "adapter_type" in data and data["adapter_type"] is not None and data["adapter_type"] not in ADAPTER_TYPES:
+        raise RegistryError(f"unknown adapter_type: {data['adapter_type']}")
+    if data.get("secret_ref") is not None:
+        try:
+            from .secret_ref import validate_secret_ref
+            validate_secret_ref(data["secret_ref"])
+        except ValueError as e:
+            raise RegistryError(str(e))
+    for k, v in data.items():
+        if v is not None: setattr(a, k, v)
+    a.revision += 1
+    try:
+        _validate_agent_row(db, a)
+    except Exception:
+        db.rollback(); raise
+    _audit(db, "agent.update", agent_id, {"fields": sorted(data.keys())})
+    db.commit(); db.refresh(a)
+    return a
+
+def set_status(db: Session, agent_id: str, status: str, actor="system") -> Agent:
+    if status not in AGENT_STATUSES: raise RegistryError(f"invalid status: {status}")
+    a = db.get(Agent, agent_id)
+    if not a: raise RegistryError(f"agent not found: {agent_id}")
+    # A revoked agent cannot be revived through the ordinary status path.
+    if a.status == "revoked" and status != "revoked":
+        raise RegistryError("revoked agent cannot return to a live status via the status endpoint; re-register instead")
+    a.status = status; a.revision += 1
+    if status in ("healthy", "configured"):
+        a.verified_at = datetime.now(timezone.utc)
+    try:
+        _validate_agent_row(db, a)
+    except Exception:
+        db.rollback(); raise
+    _audit(db, f"agent.status.{status}", agent_id, {})
+    db.commit(); db.refresh(a)
+    return a
+
+def disable_agent(db, agent_id, actor="system"): return set_status(db, agent_id, "disabled", actor)
+def revoke_agent(db, agent_id, actor="system"): return set_status(db, agent_id, "revoked", actor)
+
+def replace_capabilities(db: Session, agent_id: str, caps: list[dict], actor="system") -> Agent:
+    a = db.get(Agent, agent_id)
+    if not a: raise RegistryError(f"agent not found: {agent_id}")
+    if a.status == "revoked": raise RegistryError("revoked agent cannot be modified; re-register instead")
+    validate_capabilities(caps)
+    for old in list(a.capabilities): db.delete(old)
+    db.flush()
+    for c in caps: db.add(AgentCapability(agent_id=agent_id, **c))
+    a.revision += 1
+    try:
+        _validate_agent_row(db, a)
+    except Exception:
+        db.rollback(); raise
+    _audit(db, "agent.capabilities.replace", agent_id, {"count": len(caps)})
+    db.commit(); db.refresh(a)
+    return a
+
+def list_agents(db: Session, status: str | None = None):
+    q = db.query(Agent)
+    if status: q = q.filter(Agent.status == status)
+    return q.order_by(Agent.agent_id).all()
+
+def get_agent(db: Session, agent_id: str):
+    return db.get(Agent, agent_id)
+
+===== FILE: 001_initial.py =====
+"""001 initial: agents, agent_capabilities, audit_log, manual_handoffs
+
+Revision ID: 001
+Note: nullability of 14 columns was aligned to app/models.py during M2-0
+verification (alembic check). This migration had never been deployed to
+any production database before that alignment, so it was amended in place
+rather than adding a corrective revision.
+For local dev/tests the app also supports SQLAlchemy create_all (app/db.py:init_db),
+which produces exactly these tables. Production PostgreSQL uses this migration.
+"""
+from alembic import op
+import sqlalchemy as sa
+
+revision = "001"
+down_revision = None
+
+def upgrade():
+    op.create_table("agents",
+        sa.Column("agent_id", sa.String(64), primary_key=True),
+        sa.Column("display_name", sa.String(200), nullable=False),
+        sa.Column("provider", sa.String(200), nullable=False),
+        sa.Column("product_version", sa.String(100)),
+        sa.Column("adapter_type", sa.String(32), nullable=False),
+        sa.Column("status", sa.String(32), nullable=False, server_default="unverified"),
+        sa.Column("auth_method", sa.String(32), nullable=False, server_default="manual"),
+        sa.Column("secret_ref", sa.String(300)),
+        sa.Column("scopes", sa.JSON, nullable=False),
+        sa.Column("limits", sa.JSON, nullable=False),
+        sa.Column("known_limits", sa.JSON, nullable=False),
+        sa.Column("verified_at", sa.DateTime(timezone=True)),
+        sa.Column("revision", sa.Integer, nullable=False, server_default="1"),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+    )
+    op.create_table("agent_capabilities",
+        sa.Column("id", sa.String(32), primary_key=True),
+        sa.Column("agent_id", sa.String(64), sa.ForeignKey("agents.agent_id", ondelete="CASCADE"), nullable=False),
+        sa.Column("name", sa.String(100), nullable=False),
+        sa.Column("direction", sa.String(32), nullable=False),
+        sa.Column("verified", sa.Boolean, nullable=False, server_default=sa.false()),
+        sa.Column("evidence_url", sa.String(500)),
+        sa.Column("supports_status", sa.Boolean, nullable=False), sa.Column("supports_result", sa.Boolean, nullable=False),
+        sa.Column("supports_cancel", sa.Boolean, nullable=False), sa.Column("supports_stream", sa.Boolean, nullable=False),
+        sa.Column("supports_webhook", sa.Boolean, nullable=False),
+        sa.Column("notes", sa.Text, nullable=False),
+        sa.UniqueConstraint("agent_id", "name", "direction", name="uq_agent_cap"),
+    )
+    op.create_table("audit_log",
+        sa.Column("id", sa.String(32), primary_key=True),
+        sa.Column("actor", sa.String(100), nullable=False), sa.Column("action", sa.String(100), nullable=False),
+        sa.Column("agent_id", sa.String(64)), sa.Column("detail", sa.JSON, nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+    )
+    op.create_table("manual_handoffs",
+        sa.Column("provider_ref", sa.String(64), primary_key=True),
+        sa.Column("agent_id", sa.String(64), nullable=False),
+        sa.Column("task_id", sa.String(64), nullable=False),
+        sa.Column("objective", sa.Text, nullable=False), sa.Column("task_card", sa.Text, nullable=False),
+        sa.Column("status", sa.String(32), nullable=False), sa.Column("returned_result", sa.JSON),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False), sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+    )
+
+def downgrade():
+    for t in ("manual_handoffs", "audit_log", "agent_capabilities", "agents"):
+        op.drop_table(t)
+
+===== FILE: 002_tasks.py =====
+"""Task infrastructure: tasks, task_events, artifacts.
+
+Revision ID: 002
+Revises: 001
+"""
+from alembic import op
+import sqlalchemy as sa
+
+revision = "002"
+down_revision = "001"
+branch_labels = None
+depends_on = None
+
+def upgrade():
+    op.create_table(
+        "tasks",
+        sa.Column("task_id", sa.String(64), primary_key=True),
+        sa.Column("parent_task_id", sa.String(64), sa.ForeignKey("tasks.task_id", ondelete="SET NULL"), nullable=True),
+        sa.Column("title", sa.String(300), nullable=False, server_default=""),
+        sa.Column("objective", sa.Text(), nullable=False),
+        sa.Column("requester", sa.String(100), nullable=False, server_default="user"),
+        sa.Column("status", sa.String(32), nullable=False, server_default="draft"),
+        sa.Column("agent_id", sa.String(64), nullable=True),
+        sa.Column("required_agents", sa.JSON(), nullable=False),
+        sa.Column("plan", sa.JSON(), nullable=False),
+        sa.Column("payload", sa.JSON(), nullable=False),
+        sa.Column("provider_ref", sa.String(200), nullable=True),
+        sa.Column("idempotency_key", sa.String(200), nullable=True),
+        sa.Column("result", sa.JSON(), nullable=True),
+        sa.Column("error", sa.JSON(), nullable=True),
+        sa.Column("lease_owner", sa.String(100), nullable=True),
+        sa.Column("lease_expires_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("fencing_token", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
+    )
+    op.create_index("ix_tasks_idempotency_key", "tasks", ["idempotency_key"], unique=True)
+    op.create_table(
+        "task_events",
+        sa.Column("id", sa.String(32), primary_key=True),
+        sa.Column("task_id", sa.String(64), sa.ForeignKey("tasks.task_id", ondelete="CASCADE"), nullable=False),
+        sa.Column("event_type", sa.String(64), nullable=False),
+        sa.Column("detail", sa.JSON(), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=True),
+    )
+    op.create_table(
+        "artifacts",
+        sa.Column("artifact_id", sa.String(64), primary_key=True),
+        sa.Column("task_id", sa.String(64), sa.ForeignKey("tasks.task_id", ondelete="SET NULL"), nullable=True),
+        sa.Column("agent_id", sa.String(64), nullable=True),
+        sa.Column("filename", sa.String(300), nullable=False),
+        sa.Column("media_type", sa.String(200), nullable=True),
+        sa.Column("sha256", sa.String(64), nullable=True),
+        sa.Column("size_bytes", sa.Integer(), nullable=True),
+        sa.Column("storage_backend", sa.String(32), nullable=True),
+        sa.Column("storage_key", sa.String(500), nullable=True),
+        sa.Column("verification_status", sa.String(32), nullable=False, server_default="discovered_unverified"),
+        sa.Column("source", sa.String(32), nullable=False, server_default="adapter"),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=True),
+    )
+
+def downgrade():
+    op.drop_table("artifacts")
+    op.drop_table("task_events")
+    op.drop_index("ix_tasks_idempotency_key", table_name="tasks")
+    op.drop_table("tasks")
+
+===== FILE: 003_turns_dispatches.py =====
+"""Adapter turn persistence + dispatch idempotency records.
+
+Revision ID: 003
+Revises: 002
+"""
+from alembic import op
+import sqlalchemy as sa
+
+revision = "003"
+down_revision = "002"
+branch_labels = None
+depends_on = None
+
+def upgrade():
+    op.create_table(
+        "adapter_turns",
+        sa.Column("id", sa.String(32), primary_key=True),
+        sa.Column("agent_id", sa.String(64), nullable=False),
+        sa.Column("provider_ref", sa.String(200), nullable=False),
+        sa.Column("amos_task_id", sa.String(64), nullable=True),
+        sa.Column("submitted_ms", sa.Integer(), nullable=False),
+        sa.Column("delivery_status", sa.String(32), nullable=False, server_default="intent"),
+        sa.Column("detail", sa.JSON(), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=True),
+    )
+    op.create_index("ix_adapter_turns_ref", "adapter_turns", ["provider_ref"])
+    op.create_table(
+        "dispatches",
+        sa.Column("task_id", sa.String(64), sa.ForeignKey("tasks.task_id", ondelete="CASCADE"), primary_key=True),
+        sa.Column("agent_id", sa.String(64), nullable=False),
+        sa.Column("provider_ref", sa.String(200), nullable=True),
+        sa.Column("submit_status", sa.String(32), nullable=False, server_default="intent"),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=True),
+    )
+
+def downgrade():
+    op.drop_table("dispatches")
+    op.drop_index("ix_adapter_turns_ref", table_name="adapter_turns")
+    op.drop_table("adapter_turns")
+
+===== FILE: 004_conversation_locks.py =====
+"""agent conversation locks (M2-1D-C R2)
+
+Revision ID: 004
+Revises: 003
+"""
+from alembic import op
+import sqlalchemy as sa
+
+revision = "004"
+down_revision = "003"
+branch_labels = None
+depends_on = None
+
+def upgrade():
+    op.create_table(
+        "agent_conversation_locks",
+        sa.Column("agent_id", sa.String(64), primary_key=True),
+        sa.Column("turn_id", sa.String(32), nullable=False),
+        sa.Column("amos_task_id", sa.String(64), nullable=True),
+        sa.Column("acquired_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+    )
+
+def downgrade():
+    op.drop_table("agent_conversation_locks")
+
+===== FILE: 005_submitted_ms_bigint.py =====
+"""adapter_turns.submitted_ms -> BigInteger (M2-1D-C R2)
+
+Millisecond epoch values (~1.8e12) overflow PostgreSQL INTEGER
+(max ~2.1e9). SQLite's flexible typing hid this; the R2 PostgreSQL
+turn-isolation test exposed it on the first real PG insert.
+
+Revision ID: 005
+Revises: 004
+"""
+from alembic import op
+import sqlalchemy as sa
+
+revision = "005"
+down_revision = "004"
+branch_labels = None
+depends_on = None
+
+def upgrade():
+    op.alter_column("adapter_turns", "submitted_ms", type_=sa.BigInteger(), existing_nullable=False)
+
+def downgrade():
+    op.alter_column("adapter_turns", "submitted_ms", type_=sa.Integer(), existing_nullable=False)
+
