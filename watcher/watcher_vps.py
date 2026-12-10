@@ -15,9 +15,9 @@ def raw(sha, path):
     with urllib.request.urlopen(req, timeout=20) as r: return r.read().decode(errors="replace")
 def collect(db, sha):
     detail=api(f"/commits/{sha}"); files=[f["filename"] for f in detail.get("files",[])]
-    tree=[t["path"] for t in api(f"/git/trees/{sha}?recursive=1").get("tree",[])]
-    reports=[f for f in tree if any(fnmatch.fnmatch(Path(f).name,g) for g in
-             ["*DELIVERY_REPORT.md","*TEST_REPORT*.md","*EVIDENCE_INDEX*.md","*SHA256SUMS*.txt"])]
+    reports=[f for f in files if any(fnmatch.fnmatch(Path(f).name,g) for g in
+             ["*DELIVERY_REPORT.md","*TEST_REPORT*.md","*EVIDENCE_INDEX*.md","*SHA256SUMS*.txt","*MANIFEST*.md"])]
+    blob={f["filename"]:f.get("sha") for f in detail.get("files",[])}
     out=[f"# Delivery event",f"- delivery_sha: {sha}",
          f"- parents: {[p['sha'] for p in detail.get('parents',[])]}",
          f"- message: {detail['commit']['message'].splitlines()[0]}",
@@ -25,8 +25,10 @@ def collect(db, sha):
          "- ref: refs/heads/master","- status: DETECTED_NOT_REVIEWED",
          f"- changed_files: {len(files)}","","## Changed files",*[f"- {f}" for f in files],
          "","## Key reports (fixed SHA contents)"]
-    for f in reports[:10]:
-        out += [f"### {f}", raw(sha,f)[:4000]]
+    import hashlib
+    for f in reports:
+        body=raw(sha,f)
+        out += [f"### {f}", f"- blob_sha: {blob.get(f)} bytes: {len(body.encode())} sha256: {hashlib.sha256(body.encode()).hexdigest()}", body]
     if not reports: out.append("- missing: no report files at this SHA")
     tmp=BUNDLES/f".{sha}.tmp"; tmp.write_text("\n".join(out)+"\n"); tmp.rename(BUNDLES/f"{sha}.md")
     db.execute("UPDATE events SET status='bundle_ready' WHERE repo=? AND sha=?",(REPO,sha))
