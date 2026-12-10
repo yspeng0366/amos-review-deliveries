@@ -35,11 +35,10 @@ Muse 回传进度、结果与 Artifact → Hub 落库并完成任务 → ChatGPT
 
 ### 1.3 状态机（验收基准）
 
-状态集合：`draft / queued / claimed / running / succeeded / partial / failed / cancelled / timed_out`。
+对外状态集合：`queued / claimed / running / succeeded / partial / failed / cancelled / timed_out`（draft 仅内部状态，不对外开放，创建直接 queued）。
 
 | 当前状态 | 合法后继 | 触发主体 | 说明 |
 |---|---|---|---|
-| draft | queued, cancelled | 系统 / ChatGPT | 提交入队或放弃 |
 | queued | claimed, cancelled, timed_out | Muse / ChatGPT / 系统 | 被领取、取消、排队超时 |
 | claimed | running, queued, cancelled, timed_out | Muse / 系统 / ChatGPT | ack 后运行；释放或租约过期回队列 |
 | running | succeeded, partial, failed, cancelled, timed_out | Muse / ChatGPT / 系统 | 终态或取消/超时 |
@@ -58,7 +57,7 @@ Muse 回传进度、结果与 Artifact → Hub 落库并完成任务 → ChatGPT
   `fencing_token`；续租、进度、结果、Artifact、释放均须校验当前租约与 fencing_token，
   旧 token 写入：租约过期未被接管 `410 lease_expired`，已被新租约取代 `409 stale_fencing_token`。
 - **越权不可见**：访问他人任务/Artifact 统一返回 `404`，响应体与不存在资源不可区分。
-- **错误信封**：`400/401/403/404/409/410/422/429/500/503` 均返回统一 error envelope，
+- **错误信封**：`400/401/403/404/409/410/413/415/422/429/500/503/504` 均返回统一 error envelope，
   含 `code`、`message`、`correlation_id`；不得泄露 Token、堆栈、SQL 或内部路径。
 - **审计**：每次状态转换与拒绝均写审计事件，含 `principal_id`、`principal_type`、`action`、
   `resource_type`、`resource_id`、`correlation_id`、`execution_id`、`outcome`、`timestamp`、
@@ -138,7 +137,7 @@ Muse 回传进度、结果与 Artifact → Hub 落库并完成任务 → ChatGPT
 | 4 | （领取即占用）`POST /muse/v1/tasks/claim`（muse-2） | `200` 且 `tasks:[]` | 无变化，任务不被重复领取 | task.claim / empty |
 | 5 | `POST /muse/v1/tasks/{id}/ack`（muse-1，带 fencing_token） | `200`，status=`running` | status claimed→running，ack 时间落库 | task.acked / success |
 | 6 | Muse 本地执行（模拟，记录 execution_id） | — | 无 Hub DB 变化 | — |
-| 7 | `POST /muse/v1/tasks/{id}/progress`（muse-1，带 fencing_token） | `200` | 新增 task_event（progress），最终结果字段不变 | task.progress / success |
+| 7 | `POST /muse/v1/tasks/{id}/progress`（muse-1，带 fencing_token） | `202` | 新增 task_event（progress），最终结果字段不变 | task.progress / success |
 | 8 | `POST /muse/v1/tasks/{id}/artifacts`（muse-1，artifacts:write，带 lease_id/fencing_token/idempotency_key） | `201`，返回 artifact_id、sha256、size | artifact 绑定 task_id，owner 自任务 owner 继承，真实字节落存储，SHA256 落库 | artifact.uploaded / success |
 | 9 | `POST /muse/v1/tasks/{id}/result`（muse-1，Result Envelope schema_version=1.0，artifacts=[步 8 的 artifact_id]） | `200`，status=`succeeded` | Hub 校验 fencing/Artifact 归属/合同后原子提交终态：status running→succeeded，result 落库，completed_at 写入，租约失效 | task.result_submitted / success |
 | 10 | Hub 完成校验（无外部请求） | — | 任务终态、结果、Artifact 三者一致；无悬挂租约 | task.completed / success |
@@ -159,11 +158,12 @@ Muse 回传进度、结果与 Artifact → Hub 落库并完成任务 → ChatGPT
 |---|---|---|---|
 | AT-01 | 无可领取任务：队列为空或任务类型与 muse-1 能力不匹配时 claim | `200` 且 `tasks:[]` | 无任务状态变化；无租约生成 |
 | AT-02 | 多 Muse 并发领取：1 个 queued 任务，muse-1/muse-2 同刻 claim（≥10 并发，L2/L3） | 恰 1 个 `200` 含任务，其余空/冲突 | 仅 1 条租约、1 个 execution_id；status=claimed 一次 |
-| AT-03 | 重复领取：同一 muse-1 以相同 claim 幂等标识重试 claim | `200` 返回同一 task/lease（不重复占用） | 租约与 fencing_token 不重复递增（或按规格固定语义） |
+| AT-03 | 重复领取：同一 muse-1 以相同 claim 幂等标识重试 claim | `200` 返回同一 task/lease（不重复占用） | 返回原领取结果，fencing_token 不递增 |
 | AT-04 | 领取后崩溃：muse-1 claim+ack 后进程被杀，不续租、不回传 | 崩溃期间无请求；租约过期后 muse-2 claim 成功 | 过期回收：status 回 queued 后被 muse-2 claimed；fencing_token 递增；事件含 lease_expired/reclaimed |
 | AT-05 | 续租：running 中 muse-1 在过期前 renew（正确 fencing_token） | `200`，lease_expires_at 顺延 | 租约到期时间更新；status 不变；事件 task.renewed |
 | AT-06 | 租约过期回收：不续租等待 reclaim_after 后由 muse-2 claim | muse-2 `200` 领取成功 | lease_owner 变更、fencing_token 递增、旧 execution_id 失效 |
-| AT-07 | 过期执行者回传被拒：AT-06 后 muse-1 以旧 fencing_token 提交 result/progress/artifact | `409`（或固定为 `410`） | 结果/进度/Artifact 均不落库；status 以新执行者为准；拒绝审计 |
+| AT-07a | 已被新租约接管的旧执行者回传：AT-06 后 muse-1 以旧 fencing_token 提交 result/progress/artifact | `409` stale_fencing_token | 结果/进度/Artifact 均不落库；status 以新执行者为准；拒绝审计 |
+| AT-07b | 租约过期未被接管时原执行者回传 | `410` lease_expired | 同上不落库；任务可被重新 claim |
 | AT-08 | 结果重复回传幂等：同一 execution_id+fencing_token 重复 POST result（内容相同） | `200` 返回原结果（幂等） | 仅一条最终结果；completed_at 不变；不重复写完成事件 |
 | AT-09 | 结果冲突回传：终态后以不同内容再次 POST result | `409` | 原结果不变；拒绝审计 |
 | AT-10 | Artifact 重复上传：同 task、同内容哈希、同幂等标识重复上传 | `200` 返回同一 artifact_id（首次 `201`） | 仅一份字节与一条记录；SHA256 一致 |
@@ -171,28 +171,29 @@ Muse 回传进度、结果与 Artifact → Hub 落库并完成任务 → ChatGPT
 | AT-12 | 取消 queued/claimed 任务：chatgpt-a cancel 未领取或已领取未运行任务 | `200`，status=`cancelled` | queued 直接 cancelled；claimed 作废租约（fencing 递增）后 cancelled；后续 claim 不再返回该任务 |
 | AT-13 | 协作取消 running 任务：chatgpt-a cancel 运行中任务 | cancel `202`，status 仍 `running` 且 cancel_requested=true、写 cancel_requested 事件；muse-1 确认停止（release/ack 取消）后转 `cancelled`；超宽限期且租约失效由 Hub 强制终止并递增 fencing | 取消确认前不进终态；确认/强制后旧执行者 progress/result/Artifact 全部 `409`；取消与结果回传竞态以先成功提交事务为准，后者 `409` |
 | AT-14 | 取消终态任务：对 succeeded/failed/cancelled 任务 cancel | `409` | 状态不变；拒绝审计 |
-| AT-15 | 执行超时：任务 deadline 到期仍 running，系统扫描/惰性判定超时 | 后续 renew/result 返回 `409/410`；GET 显示 `timed_out` | status→timed_out；租约失效；事件 task.timed_out |
+| AT-15a | 执行超时状态冲突：deadline 到期转 timed_out 后原执行者提交 result | `409` state_conflict；GET 显示 `timed_out` | status→timed_out；事件 task.timed_out |
+| AT-15b | 超时后租约过期未接管时 renew | `410` lease_expired | 租约失效，不复活任务 |
 | AT-16 | 排队超时：queued 超过排队时限未被领取 | GET 显示 `timed_out`；claim 不再返回 | status queued→timed_out；事件齐全 |
 | AT-17 | Muse 失败回传：muse-1 提交 status=`failed` 的 Result Envelope（含 error） | `200`，status=`failed` | error 落库；终态；ChatGPT 可读失败原因（脱敏） |
 | AT-18 | Muse 部分成功：提交 status=`partial`（部分 output + error） | `200`，status=`partial` | output 与 error 均落库；终态不可重开 |
 | AT-19 | 主动释放：muse-1 claim 后 release，muse-2 再 claim | release `200`；muse-2 claim `200` | status claimed→queued→claimed；fencing_token 递增 |
 | AT-20 | 非租约持有者释放/续租：muse-2 对 muse-1 租约 release/renew | `404`（非持有者不可见） | 租约不变；拒绝审计 |
-| AT-21 | Gateway 超时：Gateway 调 Hub 超时后向 ChatGPT 返回，任务实际已创建 | Gateway 返回 `503/504` 类错误信封；ChatGPT 以同幂等键重试得原 task_id | 仅一条任务；无重复创建；correlation_id 可追踪 |
+| AT-21 | Gateway 超时：Gateway 调 Hub 超时后向 ChatGPT 返回，任务实际已创建 | Gateway 返回 `504` gateway_timeout 统一错误信封（含 correlation_id，与 Hub 503 区分）；ChatGPT 以同幂等键重试得原 task_id | 仅一条任务；无重复创建；correlation_id 可追踪 |
 | AT-22 | Hub 短暂不可用：L3 停 Hub 后请求，再恢复重试（同幂等键） | 不可用期 `503`；恢复后重试成功且不重复 | 无半成品任务；恢复后状态一致；审计含失败与重试关联 |
-| AT-23 | Redis 不可用：L3 停 Redis，创建/领取请求行为符合规格（降级或 503） | 按规格固定：`503` 或明确降级响应，不得假成功 | PG 中无“已入队但丢失”的不一致；恢复后队列与 DB 对账一致 |
+| AT-23 | Redis 不可用、PG 正常：L3 停 Redis 后创建/领取/回传 | 外部 Hub API 以 PG 为权威继续执行（不返回 503）；内部 Worker 派发暂停并告警 | PG 无不一致；Redis 恢复后队列与 DB 对账一致，积压派发补齐 |
 | AT-24 | PostgreSQL 不可用：L3 停 PG 后请求 | `503` 错误信封，无堆栈泄露 | 无部分写入；恢复后无脏数据、无重复任务（同幂等键重试） |
 | AT-25 | Worker/内部队列恢复：Redis Stream 消费中断后恢复（内部机制，非 Muse 合同） | 恢复后积压被消费或明确告警 | 任务不丢失、不重复执行内部副作用；事件可查 |
 | AT-26 | 创建幂等：chatgpt-a 同 idempotency_key 重复 POST tasks（内容相同） | 返回原 task_id，`200` 且 idempotent_replay=true（首次 `201`） | 仅一条任务；owner 不变 |
-| AT-27 | 创建幂等冲突：同 key 不同 payload 重复提交 | `409`（或返回原任务，须固定并写入合同） | 不产生第二条任务；原 payload 不被覆盖 |
-| AT-28 | 最大领取次数：任务反复被领取后崩溃，达到上限 | 达上限后不再被 claim，status=`failed` 或 `timed_out`（固定） | 领取计数落库；终态事件含原因 |
-| AT-29 | 进度限长：progress 超过单次长度上限 | `422` 或 `400`（固定） | 进度事件不落库；任务状态不变 |
+| AT-27 | 创建幂等冲突：同 key 不同 payload 重复提交 | `409` state_conflict | 不产生第二条任务；原 payload 不被覆盖 |
+| AT-28 | 最大领取次数：任务反复被领取后崩溃，达到上限 | 达到 max_claims=5 后 status=`failed`，错误原因 `max_claims_exceeded`，不再被 claim | 领取计数落库；终态事件含原因 |
+| AT-29 | 进度限长：progress message 超过 2000 字符 | `422` validation_failed | 进度事件不落库；任务状态不变 |
 | AT-30 | 结果 Schema 校验：Result Envelope 缺字段/类型错误/status 非法 | `422` | 结果不落库；status 不变；拒绝审计 |
 
 补充说明：
 
 - AT-02、AT-04、AT-06、AT-07 必须在 L2（PostgreSQL）复跑，SQLite 结果不计入通过。
 - AT-21–AT-25 为故障注入，仅 L3 隔离环境；注入与恢复步骤、时间点须记入证据。
-- 所有 `409/410/403` 取舍须在实现前固定并同步 API 合同，用例按固定值断言，不允许“任一即可”。
+- 租约错误码已冻结（过期未接管 410、已被接管 409、非执行者 404、终态 409），用例按固定值断言。
 
 ## 6. PostgreSQL 专项（L2）
 
@@ -270,7 +271,7 @@ SKIP LOCKED、行锁、唯一约束并发、事务隔离等任何 PG 专项结�
   影响网络入口选型与最终连通结论，需平台侧证据解除。
 - PostgreSQL CI workflow scope 阻塞未解除前，L2 无法在 CI 复跑，
   并发与隔离结论只能来自隔离环境手工/脚本执行，须标注执行方式。
-- `409/410/403`、空 claim 响应、幂等冲突语义等合同细节须在实现前冻结，
+- 合同细节已冻结（见一致性报告），
   冻结后回填本计划断言值，避免用例与实现互相迁就。
 - 外部副作用 exactly-once 不可由 DB 幂等保证；execution_id 幂等键的
   外部执行侧落实情况须单独验证，不在本计划 PASS 范围内默认成立。

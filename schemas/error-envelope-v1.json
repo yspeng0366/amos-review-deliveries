@@ -45,7 +45,8 @@
             "validation_failed",
             "rate_limited",
             "internal_error",
-            "service_unavailable"
+            "service_unavailable",
+            "gateway_timeout"
           ]
         },
         "message": {
@@ -66,7 +67,8 @@
             422,
             429,
             500,
-            503
+            503,
+            504
           ]
         },
         "retryable": {
@@ -93,6 +95,7 @@
     "validation_failed": 422,
     "rate_limited": 429,
     "internal_error": 500,
-    "service_unavailable": 503
+    "service_unavailable": 503,
+    "gateway_timeout": 504
   }
 }

@@ -29,7 +29,7 @@
 ### 3.2 映射表
 | 现有内部状态 | 对外统一状态 | 处理方式 | 说明 |
 |---|---|---|---|
-| `draft` | `draft` | 直接对应 | 未提交，不可领取 |
+| `draft` | （不对外） | 内部状态 | 仅内部状态机，ChatGPT/Muse 接口不暴露、不可领取 |
 | `validating` | `draft` | 内部子状态 | 校验中未入队；失败回 `draft` 记事件或按合同转 `failed` |
 | `planned` | `draft` | 内部子状态 | 已规划未入队，对外不可领取 |
 | `approval_required` | `draft` | 内部子状态 | 待审批；通过转 `queued`，拒绝转 `cancelled` 或回 `draft`，合同写死 |
@@ -59,9 +59,8 @@
 触发主体：`chatgpt`/`muse`/`admin`/`system`（Hub 定时器、回收器、超时判定器）。所有转换写任务事件，关键转换同时写审计。
 | # | From | To | 触发主体 | API / 机制 | 前置条件 | 事件名 |
 |---|---|---|---|---|---|---|
-| 1 | （无） | `draft` | chatgpt/admin | `POST /chatgpt/v1/tasks`（草稿模式） | 认证与 `tasks:create` 通过；owner 服务端绑定 | `task.created` |
+| 1 | （无） | `queued` | chatgpt/admin | `POST /chatgpt/v1/tasks` | 认证与 `tasks:create` 通过；owner 服务端绑定；创建直接 queued（draft 不对外） | `task.created` |
 | 2 | （无） | `queued` | chatgpt/admin | `POST /chatgpt/v1/tasks`（直接提交） | 同上；参数校验通过 | `task.created`、`task.queued` |
-| 3 | `draft` | `queued` | chatgpt/admin | `POST /chatgpt/v1/tasks/{task_id}/submit` | owner 成立；校验与审批（如有）通过 | `task.queued` |
 | 4 | `draft` | `cancelled` | chatgpt/admin | `POST /chatgpt/v1/tasks/{task_id}/cancel` | owner 成立 | `task.cancelled` |
 | 5 | `queued` | `claimed` | muse | `POST /muse/v1/tasks/claim` | `tasks:claim`；在授权池；行锁内无有效租约 | `task.claimed` |
 | 6 | `claimed` | `running` | muse | `POST /muse/v1/tasks/{task_id}/ack` | 当前 lease_owner；fencing 有效；租约未过期 | `task.running` |
@@ -82,7 +81,7 @@
 | 21 | `claimed`/`running` | `timed_out` | system | 超时判定器 | 超 deadline 或最大执行时长；租约作废 | `task.timed_out` |
 | 22 | `claimed`/`running` | `failed` | system | 租约回收器 | 租约过期且超最大领取次数 | `task.failed` |
 
-补充：`draft` 是否对外开放由 API 合同决定，不开放则创建即 `queued`、转换 1/3 不启用；转换 5 同事务写 lease_owner、lease_expires_at 与递增后 fencing_token；转换 13–16 的 result 写入与状态转换同事务；转换 18/19 取消后旧 fencing 立即失效，后续回传按终态冲突处理；ADMIN 强制转换须记原因并审计且不违反终态不可重开。
+补充：`draft` 仅内部状态、不对外开放，ChatGPT 创建直接 `queued`，无 submit 公开路径；validating/planned/approval_required 为内部子状态，对外映射为 queued 前的内部处理、不暴露为 ChatGPT 入口；转换 5 同事务写 lease_owner、lease_expires_at 与递增后 fencing_token；转换 13–16 的 result 写入与状态转换同事务；转换 18/19 取消后旧 fencing 立即失效，后续回传按终态冲突处理；ADMIN 强制转换须记原因并审计且不违反终态不可重开。
 
 ## 5. 非法转换清单与 409 处理
 以下转换一律非法，服务端必须拒绝：
@@ -99,7 +98,7 @@
 | `failed → queued`（自动） | 重试须新建任务或显式重试创建 |
 
 拒绝方式：状态冲突返回 `409 Conflict`，响应含当前状态与允许操作集合（不泄露他人信息）；拒绝不改变状态、租约、结果；拒绝写审计，事件表可记 `task.transition_rejected` 但不得污染正常事件语义；越权主体触发先按权限返回统一 `404`，不得用 `409` 泄露存在与状态。
-错误区分：不存在/不可见 `404`；缺 scope `403`；状态不允许 `409`；租约/fencing 失效 `410` 或 `409`（合同统一）；Schema 错误 `422`；幂等键冲突 `409`。
+错误区分：不存在/不可见 `404`；缺 scope `403`；状态不允许 `409`；租约过期未接管 `410 lease_expired`、已被接管 `409 stale_fencing_token`；Schema 错误 `422`；幂等键冲突 `409`。
 
 ## 6. 终态不可重开
 终态：`succeeded`、`partial`、`failed`、`cancelled`、`timed_out`。规则：状态不可再变更、结果不可覆盖、租约视为失效且续租拒绝、不可重新领取、不可取消/提交/回传新结果；重复回传按第 10 节幂等处理（同执行同结果返回原结果，不同结果 `409`）；重试创建新任务并以 `retry_of_task_id` 关联原任务，新任务独立 owner 校验与幂等范围；ADMIN 也不得直接重开，纠错只能新建并在审计关联说明；终态 Artifact 保留与下载规则不变，不因终态放宽授权。理由：保证 ChatGPT 读到结果稳定、审计与验收可追溯、过期执行者不能覆盖新结论。
@@ -155,13 +154,13 @@ Running 协作取消：owner/ADMIN 发起写 `task.cancel_requested`；确认前
 | 创建任务 | 不同 principal 同幂等键 | 各自新建，互不可见 |
 | 领取任务 | 同 claim_request_id 重试 | 返回同一领取结果或明确无任务 |
 | ack | 已 `running` 且同租约同 fencing 重复 | no-op 成功，返回当前状态 |
-| ack | 租约回收后旧 fencing | `410` 或 `409` |
+| ack | 租约过期未接管 / 已被接管旧 fencing | `410 lease_expired` / `409 stale_fencing_token` |
 | 续租 | 同租约重复续租 | 正常延长，以服务端时间为准 |
 | 进度 | 同 progress 幂等键重复 | 只记一条事件，返回成功 |
 | 回传结果 | 同 execution_id 同 fencing 同结果重复 | no-op 成功，返回原结果 |
 | 回传结果 | 终态后不同结果 | `409`，不覆盖 |
 | 上传 Artifact | 同幂等键同内容 / 不同内容 | 返回原 artifact_id / `409` |
-| 取消 | 已 `cancelled` 重复取消 | 返回当前终态或 `409`，合同写死一种 |
+| 取消 | 已 `cancelled` 重复取消 | `409` state_conflict |
 | 释放 | 已回 `queued` 后重复释放 | 旧 fencing 拒绝，`409` |
 
 No-op 边界：请求与已生效操作完全一致、当前状态正是目标状态、操作者/租约/fencing 与首次一致时可 no-op；目标状态相同但内容不同、操作者或 fencing 不同、已进其他终态、幂等键同但请求体实质不同时必须 `409`。
@@ -173,7 +172,7 @@ No-op 边界：请求与已生效操作完全一致、当前状态正是目标�
 隔离与重试：并发领取、并发回传、取消与回传竞态以行锁串行化；死锁或序列化失败可有限重试且须重新校验条件；重试不得绕过 fencing 与 owner；PostgreSQL 为验收基准，SQLite 通过不等于 PostgreSQL 通过。
 
 ## 12. 事件记录规则
-每条事件至少含：`event_id`、`task_id`、`event_type`（如 `task.claimed`）、`from_status`、`to_status`、`actor_principal_id`、`actor_type`（`chatgpt`/`muse`/`admin`/`system`）、`execution_id`（适用时）、`correlation_id`、`created_at`（服务端时间）、`detail`（脱敏，不含 Token 与敏感内容）。
+每条事件至少含：`event_id`、`task_id`、`event_type`（如 `task.claimed`）、`from_status`、`to_status`、`actor_type`（`chatgpt`/`muse`/`admin`/`system`；内部审计另记 actor principal，ChatGPT 事件视图只输出 actor_type、不暴露其他主体 principal ID）、`execution_id`（适用时）、`correlation_id`、`created_at`（服务端时间）、`detail`（脱敏，不含 Token 与敏感内容）。
 记录规则：每次状态转换必记；领取、续租、释放、回收、取消请求必记；进度记 `task.progress` 并限单条长度与频率；结果回传记对应终态事件并关联 result 摘要；Artifact 上传记 `task.artifact_uploaded` 含 artifact_id 与 SHA256；非法转换拒绝记审计，是否记任务事件合同统一且不得像成功转换；事件只追加不改不删（保留归档除外）；顺序以服务端序号/时间为准；ChatGPT 只读自己任务事件，Muse 只在租约内写事件。
 一致性：事件 `to_status` 必须与事务提交后任务状态一致；内部子状态变化可记事件但对外 `to_status` 填映射后统一状态；终态事件后不得再出现改变状态的事件。
 

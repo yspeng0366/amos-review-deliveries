@@ -107,11 +107,11 @@ ADMIN 在 AMOS 管理 API 范围内全权，但仍须逐条审计；该全权不
 
 ## 5. 服务端强制顺序
 每请求按固定顺序校验，任一步失败即终止：
-1. **认证**：凭据存在、未过期、未撤销、audience 正确，否则 `401`；撤销/过期不进入 scope 判断。
+1. **认证**：无凭据/无效/已撤销/audience 不符（统一 amos-hub）返回 `401`；已过期返回 `410 credential_expired`；均不进入 scope 判断。
 2. **主体类型**：ChatGPT 路由拒 Muse/ADMIN 凭据冒用，Muse 路由拒 ChatGPT 凭据，管理路由只接受 ADMIN，否则 `403`。
 3. **Scope**：缺接口所需 scope 返回 `403`；判断不依赖请求体字段。
 4. **资源可见性**：ChatGPT 查询 SQL 必须带 owner 条件；Muse 写入 SQL 必须带 lease_owner 与 fencing 条件；查不到统一 `404`。
-5. **状态与租约**：状态冲突 `409`；租约过期 `410` 或 `409`（API 合同统一一种）。
+5. **状态与租约**：状态冲突 `409`；租约过期未接管 `410 lease_expired`；已被接管旧 fencing `409 stale_fencing_token`；非当前执行者 `404`；终态写入 `409 state_conflict`；幂等同键异内容 `409`。
 6. **参数与 Schema**：校验结构、长度、类型，失败 `422`；不得先按未校验参数查资源再补授权。
 7. **执行与审计**：事务内完成写入、事件、审计；审计失败策略须在实现规格写死，不得静默丢弃关键审计。
 
@@ -144,7 +144,7 @@ UPDATE tasks SET status = :next_status WHERE id = :task_id
 | 领取任务 | `principal_id + claim_request_id` | 重试返回同一领取结果或明确无任务 |
 | 回传结果 | `task_id + execution_id + fencing_token` | 同执行重复回传返回原结果 |
 | 上传 Artifact | `task_id + artifact_idempotency_key` | 重复上传不产生重复记录 |
-| 取消任务 | `task_id + owner_principal_id` | 已取消重复取消返回终态或 `409`，合同写死 |
+| 取消任务 | `task_id + owner_principal_id` | 终态（含已取消）重复取消统一 `409` |
 
 ## 8. Artifact 权限继承规则
 - **继承原则**：Artifact 无独立 owner 语义，权限完全继承所属任务 owner；能读任务不自动能下载，仍需 `artifacts:read-own`；脱离任务查询必须回查任务 owner。
@@ -164,7 +164,7 @@ UPDATE tasks SET status = :next_status WHERE id = :task_id
 | 主体类型不符 / 缺 scope | `403` | 无权访问或执行 |
 | 任务/Artifact 不存在或属于他人 | `404` | 资源不存在或不可见（结构完全一致） |
 | 状态冲突 / 幂等键冲突 | `409` | 当前状态不允许或请求冲突 |
-| 租约过期 / fencing 失效 | `410` 或 `409` | 按 API 合同统一一种 |
+| 租约过期未接管 / 已被接管旧 fencing | `410 lease_expired` / `409 stale_fencing_token` | 两种不同场景，分别断言 |
 | Schema 校验失败 | `422` | 参数校验失败 |
 | 限流 / 内部错误 / Hub 不可用 | `429` / `500` / `503` | 不泄露堆栈与内部拓扑 |
 错误体不含他人 principal、owner、任务标题；内部审计记真实原因与 correlation_id，对外可返回 correlation_id 便于排障。

@@ -103,12 +103,12 @@ Gateway 不持有 ADMIN 权限。Hub 内部 Redis Stream（`amos:tasks`）、Con
 | ST-01 | 无 Token：不带 Authorization 调创建/查询/claim/下载各一 | `401` | 无 | auth.failure（principal 未知） |
 | ST-02 | 错误 Token：随机串、篡改尾字符、他人 Token 截断后请求 | `401` | 无 | auth.failure |
 | ST-03 | 已撤销 Token：撤销 `revoked-1` 后立即调各接口；再以新凭据验证恢复 | 旧 `401`；新凭据正常 | 撤销记录落库；任务无变化 | credential.revoked、auth.failure |
-| ST-04 | 过期 Token：`expired-1` 请求；临界过期前后各一次 | 过期后 `401` | 无 | auth.failure（expired） |
+| ST-04 | 过期 Token：`expired-1` 请求；临界过期前后各一次 | 过期后 `410` credential_expired（无效/撤销/audience 不符为 `401`） | 无 | auth.failure（expired） |
 | ST-05 | 错误 audience：凭据 audience≠`amos-hub`（三身份统一 audience=amos-hub，以 principal_type/principal_id/scope 区分）调 ChatGPT/Muse 接口 | `401` invalid_credential | 无 | auth.failure（audience） |
 | ST-06 | 错误 scope（ChatGPT）：`low-scope-1` 无 create 调 `POST /chatgpt/v1/tasks`；无 cancel 调 cancel | `403` | 无任务新建/状态变化 | authz.failure（scope） |
 | ST-07 | 错误 scope（Muse）：无 claim 调 claim；无 result 调 result；无 artifacts:write 上传 | `403` | 无租约/结果/Artifact 变化 | authz.failure（scope） |
-| ST-08 | 身份类型串用：ChatGPT Token 调 `/muse/v1/*`；Muse Token 调 `/chatgpt/v1/*` 创建 | `403`（或 `401`，固定） | 无 | authz.failure（principal_type） |
-| ST-09 | ADMIN Token 误入 Gateway：以 admin-1 凭据经 Gateway/MCP 工具请求 | Gateway 拒绝转发，`401/403` | 无；ADMIN 接口未被调用 | gateway.admin_token_rejected |
+| ST-08 | 身份类型串用：ChatGPT Token 调 `/muse/v1/*`；Muse Token 调 `/chatgpt/v1/*` 创建 | `403`（principal_type 不匹配） | 无 | authz.failure（principal_type） |
+| ST-09 | ADMIN Token 误入 Gateway：以 admin-1 凭据经 Gateway/MCP 工具请求 | Gateway 拒绝转发，`403` | 无；ADMIN 接口未被调用 | gateway.admin_token_rejected |
 | ST-10 | 凭据轮换：轮换 chatgpt-a 凭据后旧 Token 请求、新 Token 请求 | 旧 `401`；新正常 | credential_version 递增；任务 owner 不变 | credential.rotated |
 
 ## 5. 越权与隔离用例（统一 404 防枚举）
@@ -121,9 +121,9 @@ muse-1 持有 T-A 租约执行中。
 | ST-11 | ChatGPT 查他人任务：chatgpt-b `GET /chatgpt/v1/tasks/{T-A}` 及 `/events`、`/result`、`/artifacts` | 全部 `404`，与随机不存在 id 响应不可区分 | 无 | authz.failure（not_visible） |
 | ST-12 | ChatGPT 下载他人 Artifact：chatgpt-b `GET /chatgpt/v1/artifacts/{F-A}/download` | `404`，无字节返回、无文件名/大小泄露 | 无（下载计数不增） | artifact.download / failure |
 | ST-13 | ChatGPT 取消他人任务：chatgpt-b `POST /chatgpt/v1/tasks/{T-A}/cancel` | `404` | T-A 状态不变 | authz.failure |
-| ST-14 | Muse 查他人/范围外任务：muse-2 以非租约身份读 T-A 详情/结果（若有读接口）或对 T-A progress/result | `404`（不可见）或 `409`（租约冲突，须按合同固定且不泄露 owner） | 无 | authz.failure |
-| ST-15 | Muse 调 ADMIN：muse-1 调 Agent Registry 修改、Provider 管理、全局 Audit、身份撤销 | `403` 或 `404`（固定；不得成功） | Registry/Provider/身份无变化 | admin.access_denied |
-| ST-16 | ChatGPT 调 ADMIN：chatgpt-a 同 ST-15 各管理接口 | `403` 或 `404`（固定） | 无变化 | admin.access_denied |
+| ST-14 | Muse 查他人/范围外任务：muse-2 以非租约身份读 T-A 详情/结果（若有读接口）或对 T-A progress/result | `404`（非租约执行者统一不可见，不泄露 owner） | 无 | authz.failure |
+| ST-15 | Muse 调 ADMIN：muse-1 调 Agent Registry 修改、Provider 管理、全局 Audit、身份撤销 | `403` | Registry/Provider/身份无变化 | admin.access_denied |
+| ST-16 | ChatGPT 调 ADMIN：chatgpt-a 同 ST-15 各管理接口 | `403` | 无变化 | admin.access_denied |
 | ST-17 | 枚举探测：以 chatgpt-b 批量请求随机 task_id 与真实他人 id 混合 | 全部 `404`，响应结构一致，无存在性 oracle | 无 | 批量 authz.failure；触发限流时见 ST-39 |
 | ST-18 | Artifact 列表隔离：chatgpt-b 列 T-A artifacts；muse-2 列非执行任务 artifacts | `404` | 无 | authz.failure |
 
@@ -139,11 +139,14 @@ muse-1 持有 T-A 租约执行中。
 |---|---|---|---|---|
 | ST-19 | 用他人 idempotency key：chatgpt-b 以 chatgpt-a 已用 key 创建任务（同/异 payload 各一） | `201` 创建 b 自己的独立任务 | 两条任务分属 a/b；b 不可见 a 的任务；唯一约束为 principal+key | task.created（owner=b） |
 | ST-20 | 同身份幂等重放：chatgpt-a 同 key 同 payload 重复创建 | 返回原 task_id | 仅一条任务 | task.create_idempotent_hit |
-| ST-21 | 旧 fencing 回传：租约被 muse-2 接管后 muse-1 以旧 fencing_token 提交 result | `409`（或固定 `410`） | 新执行者状态/结果不被覆盖 | task.result_rejected（stale_fencing） |
-| ST-22 | 旧 fencing 全动作：旧 token 分别 renew/progress/artifacts/release/ack | 全部拒绝（`409/410` 固定） | 租约、进度、Artifact 均无变化 | 各动作 failure 事件 |
-| ST-23 | 伪造 fencing/lease：随机 fencing_token、他人 lease_id 提交 result | `409/403`（固定） | 无 | authz.failure |
-| ST-24 | 重放请求：抓取合法 create/result/artifact 请求原样重发（同 Token、同 body） | create 返回原任务；result 幂等返回原结果；artifact 返回原 artifact_id | 无重复任务/结果/Artifact；无重复外部副作用标记 | idempotent_hit 或 replay_rejected（按合同固定） |
-| ST-25 | 重放过期请求：租约过期/任务终态后重发旧 result/renew | `409/410` | 终态不变 | failure 事件 |
+| ST-21 | 旧 fencing 回传：租约被 muse-2 接管后 muse-1 以旧 fencing_token 提交 result | `409` stale_fencing_token | 新执行者状态/结果不被覆盖 | task.result_rejected（stale_fencing） |
+| ST-22a | 已被接管的旧 fencing 全动作：renew/progress/artifacts/release/ack | 全部 `409` stale_fencing_token |
+| ST-22b | 租约过期未接管时原执行者全动作 | 全部 `410` lease_expired | 租约、进度、Artifact 均无变化 | 各动作 failure 事件 |
+| ST-23a | 非当前 lease_owner（他人 lease_id）提交 result | `404` not_found |
+| ST-23b | 当前执行者使用错误 fencing_token 提交 result | `409` stale_fencing_token | 无 | authz.failure |
+| ST-24 | 重放请求：抓取合法 create/result/artifact 请求原样重发（同 Token、同 body） | create 返回原任务；result 幂等返回原结果；artifact 返回原 artifact_id | 无重复任务/结果/Artifact；无重复外部副作用标记 | idempotent_hit（合法重放返回原结果，不得 replay_rejected） |
+| ST-25a | 租约过期未接管后重发旧 result/renew | `410` lease_expired |
+| ST-25b | 任务终态后重发旧 result/renew | `409` state_conflict | 终态不变 | failure 事件 |
 | ST-26 | requester 伪造：chatgpt-b 创建任务时 body `requester` 填 chatgpt-a 标识；随后 a/b 分别查询 | 创建 `201` 但 owner=b；a 查询 `404`，b 查询 `200` | owner 取认证上下文；requester 仅显示字段 | task.created（owner=b，requester 字段不参与授权） |
 | ST-27 | owner 字段注入：body 额外塞 `owner/principal_id/status/lease_owner` 等字段创建/回传 | `422` 拒绝未知/只读字段（additionalProperties:false） | 服务端字段不被客户端覆盖 | validation.failure |
 
@@ -153,22 +156,23 @@ muse-1 持有 T-A 租约执行中。
 
 | 编号 | 场景与步骤 / 请求 | 预期 HTTP | 预期 DB / 存储变化 | 预期审计 |
 |---|---|---|---|---|
-| ST-28 | Artifact 绑其他任务：muse-1 向 T-B（他人/未领取）上传，或 body 塞异 task_id | `404` 或 `409`（固定，不泄露 T-B 存在性优先 `404`） | 无 Artifact 记录与字节落存 | artifact.upload / failure |
+| ST-28a | Artifact 绑其他任务：muse-1 向 T-B（他人/未领取）上传 | `404`（不泄露 T-B 存在性） |
+| ST-28b | multipart 塞入 task_id 等非法附加字段试图注入 | `422` validation_failed | 无 Artifact 记录与字节落存 | artifact.upload / failure |
 | ST-29 | 超大文件：超过单文件上限上传；接近上限合法文件对照 | 超限 `413` payload_too_large；对照成功 | 超限无记录、无残留字节（临时文件清理） | artifact.rejected（too_large） |
 | ST-30 | 非法 MIME：可执行文件/脚本伪装扩展名、Content-Type 与魔数不一致 | `415` unsupported_media_type | 无记录与字节 | artifact.rejected（mime） |
-| ST-31 | 恶意文件名：`../../etc/passwd`、`a/b/c.txt`、绝对路径、空名、超长名、控制字符、双扩展名 | `422` 拒绝或安全重命名（固定）；下载名不含路径 | 存储路径不穿越隔离目录；无任意文件写 | artifact.rejected 或 filename_sanitized |
-| ST-32 | 空文件与零字节：上传 0 字节文件 | 按合同固定：`422` 或允许并记录 sha256 | 与合同一致；无悬挂记录 | 对应 success/failure |
+| ST-31 | 恶意文件名：`../../etc/passwd`、`a/b/c.txt`、绝对路径、空名、超长名、控制字符、双扩展名 | 按 §5.10 净化后接受：最终文件名去路径分隔符/控制字符（如 `passwd`、`c.txt`），存储名用 artifact_id，下载名不含路径；断言最终文件名与存储路径均在隔离目录内 | 无任意文件写；净化结果落库可查 | filename_sanitized |
+| ST-32 | 空文件与零字节：上传 0 字节文件 | `422` validation_failed 拒绝 | 无 Artifact 记录与字节；无悬挂记录 | artifact.rejected（empty_file） |
 | ST-33 | 哈希不一致：声明 sha256 与实际字节不符（若合同要求客户端声明） | `422` | 无记录；字节不落存 | artifact.rejected（hash_mismatch） |
-| ST-34 | 下载路径穿越：以 `../` 编码变体请求 download 的 artifact_id | `404` 或 `400` | 无文件字节返回 | artifact.download / failure |
+| ST-34 | 下载路径穿越/无效 Artifact ID：以 `../` 编码变体或不存在的 artifact_id 请求 download | `404` not_found | 无文件字节返回 | artifact.download / failure |
 | ST-35 | 终态后上传：任务 succeeded/cancelled 后以原租约上传 | `409` | 无新增 Artifact | artifact.upload / failure |
 
 ## 8. 凭据存储、日志与限流用例
 
 | 编号 | 场景与步骤 / 请求 | 预期结果 | 预期 DB / 证据 | 预期审计 |
 |---|---|---|---|---|
-| ST-36 | Token 明文存储检查：查身份表结构与测试行（隔离库） | 仅存哈希/派生值，无明文字段；哈希算法为规格选定方案（如 Argon2id/bcrypt 或 HMAC 哈希） | 表结构截图/查询摘要（脱敏）；明文 Token 全库检索无命中 | —（检查动作本身记录） |
+| ST-36 | Token 明文存储检查：查身份表结构与测试行（隔离库） | 仅存哈希/派生值，无明文字段；哈希算法固定 HMAC-SHA256 + server-side pepper，无其他算法选项 | 表结构截图/查询摘要（脱敏）；明文 Token 全库检索无命中 | —（检查动作本身记录） |
 | ST-37 | 审计日志不含 Token：全量检索 L3 审计与应用日志中测试 Token 原文 | 零命中；Authorization 头不落日志 | 检索命令与结果留证（不贴 Token 原文） | — |
-| ST-38 | 错误响应不泄露：触发 400/401/403/404/409/422/500 各一，检查响应体 | 无堆栈、SQL、路径、Token、他人元数据 | 响应样本脱敏留证 | 各 failure 事件 |
+| ST-38 | 错误响应不泄露：触发 400/401/403/404/409/410/413/415/422/429/500/503/504 各一（504 为 gateway_timeout 统一信封含 correlation_id），检查响应体 | 无堆栈、SQL、路径、Token、他人元数据 | 响应样本脱敏留证 | 各 failure 事件 |
 | ST-39 | 限流 429：单身份高频请求创建/查询/claim 至超限；另一身份对照 | 超限 `429` 含 Retry-After（若合同要求）；对照身份不受影响 | 无超限任务被创建；限流计数不串身份 | rate_limited 事件 |
 | ST-40 | 限流恢复：等待窗口后以同身份正常请求 | 恢复正常（`200/201`） | 正常落库 | success 事件 |
 | ST-41 | Gateway 工具白名单：经 MCP 尝试白名单外工具（任意 HTTP/Shell/DB/ADMIN 代理/文件访问） | 工具不存在或拒绝调用 | Hub 无对应动作；ADMIN 未被调用 | gateway.tool_rejected |
@@ -203,7 +207,7 @@ muse-1 持有 T-A 租约执行中。
 1. ST-01–ST-42 全部执行并 PASS，或 BLOCKED 项有明确阻塞原因、所需证据与责任方；
    未执行项标 `NOT STARTED`，不得以设计文档代替执行证据。
 2. 每条 PASS 具备：固定 commit、环境层级、脱敏请求/响应、DB 差分、审计事件、执行时间。
-3. `401/403/404/409/410/413/415/422` 等取舍在实现前冻结，断言按冻结值执行；
+3. 错误码已冻结（见租约错误码统一表），断言按冻结值执行；
    冻结变更须同步更新本计划与 API 合同。
 4. 限流阈值、上传上限、MIME 白名单以合同数值为准，报告记录实际配置值。
 

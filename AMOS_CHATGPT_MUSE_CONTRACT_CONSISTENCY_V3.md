@@ -21,7 +21,7 @@
 | GET /chatgpt/v1/artifacts/{id}/download | chatgpt / artifacts:read-own | — | 字节流 + X-Artifact-Sha256 | GET |
 | POST /chatgpt/v1/tasks/{id}/cancel | chatgpt / tasks:cancel-own | reason? | queued/claimed→200 cancelled；running→202 cancel_requested 协作取消；终态 409 | 状态本身 |
 | POST /muse/v1/tasks/claim | muse / tasks:claim | supported_task_types*、claim_request_id*、capabilities、max_tasks 1–10、wait_seconds 0–25 | 200 tasks[]（含 execution_id，Hub 生成；空为 []） | principal_id+claim_request_id |
-| POST /muse/v1/tasks/{id}/ack | muse / tasks:execute | lease_id、fencing_token | 200 running | 同 lease 重放 200 |
+| POST /muse/v1/tasks/{id}/ack | muse / tasks:claim | lease_id、fencing_token | 200 running | 同 lease 重放 200 |
 | POST /muse/v1/tasks/{id}/renew | muse / tasks:execute | lease_id、fencing_token | 200 新 lease_expires_at | 到期只延不缩 |
 | POST /muse/v1/tasks/{id}/progress | muse / tasks:execute | lease_id、fencing_token、message*、percent | 202 event_id；claimed 未 ack 为 409 | 事件追加 |
 | POST /muse/v1/tasks/{id}/artifacts | muse / artifacts:write | multipart file/lease_id/fencing_token/idempotency_key*/content_type | 201（重放 200）artifact_id/sha256；413 超限、415 MIME | task_id+idempotency_key |
@@ -66,3 +66,9 @@ E2E 唯一顺序：创建→claim→ack→执行→上传 Artifact→提交 Resu
 - 生产 git SHA/部署记录：BLOCKED（/opt/amos 非 git）。
 - output 256KB 与 payload 大小为服务端字节校验，JSON Schema 本身无法表达，已在 Schema description 声明。
 - 本报告所在 commit SHA 无法自引用写入本文件，以交付汇报与 git log 为准。
+
+## 6. V3.1 最终对齐（基准 d11cc18，NEEDS REVISION 响应）
+
+逐项关闭：①ACK scope 统一 tasks:claim（Schema/报告改齐主规格与矩阵）；②取消语义唯一规则入主规格 §5.13（queued/claimed 200 立即 cancelled、running 202 cancel_requested 协作取消、终态重复取消 409、竞态先提交者胜）；③Progress 成功统一 202（E2E 步 7 修正）；④凭据过期 410 credential_expired（矩阵认证顺序、ST-04；无效/撤销/audience 401）；⑤补 504 gateway_timeout 至独立与内嵌 Error Schema、code 映射、AT-21、ST-38；⑥Artifact multipart 改机器可读字段 Schema + OpenAPI 3.1 requestBody（task_id 仅 path、注入 422、零字节 422、413/415/410/409/404 分明）；⑦Renew 响应四字段、Result 响应含 completed_at+idempotent_replay、删「Envelope+lease_id」表述；⑧draft 仅内部、删 submit 公开路径与草稿模式、ChatGPT Schema 状态集去 draft；⑨AT-03/07a/07b/15a/15b/21/23/27/28/29 与 ST-04/08/09/14/15/16/21/22a/22b/23a/23b/24/25a/25b/28a/28b/31/32/34/36 逐项冻结，租约错误码统一表落地；⑩ChatGPT 事件只输出 actor_type，不暴露其他主体 principal ID；⑪新增可复现校验脚本 `contract_validation/validate_contracts.py`（纯标准库）与机器可读结果 `contract_validation/validation-result.json`。
+
+实测（本地 python3，非 GitHub Actions）：**51/51 checks passed**，含四 Schema 解析、内嵌定义与独立定义一致、14 接口示例、multipart 约束与注入拒绝、504 映射、负例拒绝、冲突词扫描。PG/MCP/E2E 未执行，NOT STARTED/BLOCKED 不变。

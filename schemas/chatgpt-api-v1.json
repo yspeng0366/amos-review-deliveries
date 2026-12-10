@@ -3,7 +3,7 @@
   "$id": "amos/chatgpt-api-v1",
   "title": "AMOS ChatGPT API v1",
   "contract_version": "1.0",
-  "description": "/chatgpt/v1/* . Bearer service token, audience=amos-hub, principal_type=chatgpt; distinguished by principal_id+scopes. Owner bound server-side; cross-owner returns 404. Responses are sanitized per P1-08.",
+  "description": "/chatgpt/v1/* . Bearer service token, audience=amos-hub, principal_type=chatgpt; distinguished by principal_id+scopes. Owner bound server-side; cross-owner returns 404. Responses are sanitized per P1-08. External status set excludes internal draft; creation goes directly to queued.",
   "definitions": {
     "create_task_request": {
       "type": "object",
@@ -77,7 +77,6 @@
         "status": {
           "type": "string",
           "enum": [
-            "draft",
             "queued",
             "claimed",
             "running",
@@ -135,7 +134,6 @@
         "status": {
           "type": "string",
           "enum": [
-            "draft",
             "queued",
             "claimed",
             "running",
@@ -227,7 +225,8 @@
               "event_id",
               "task_id",
               "type",
-              "created_at"
+              "created_at",
+              "actor_type"
             ],
             "properties": {
               "event_id": {
@@ -256,12 +255,6 @@
                   "transferred"
                 ]
               },
-              "actor_principal_id": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
               "detail": {
                 "type": "object",
                 "description": "Sanitized; no lease/fencing/token data."
@@ -269,6 +262,16 @@
               "created_at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "actor_type": {
+                "type": "string",
+                "enum": [
+                  "chatgpt",
+                  "muse",
+                  "admin",
+                  "system"
+                ],
+                "description": "Safe actor label; internal principal IDs of other subjects are not exposed to ChatGPT."
               }
             }
           }
@@ -291,7 +294,6 @@
         "status": {
           "type": "string",
           "enum": [
-            "draft",
             "queued",
             "claimed",
             "running",
@@ -476,7 +478,8 @@
                 "validation_failed",
                 "rate_limited",
                 "internal_error",
-                "service_unavailable"
+                "service_unavailable",
+                "gateway_timeout"
               ]
             },
             "message": {
@@ -497,7 +500,8 @@
                 422,
                 429,
                 500,
-                503
+                503,
+                504
               ]
             },
             "retryable": {
@@ -524,7 +528,8 @@
         "validation_failed": 422,
         "rate_limited": 429,
         "internal_error": 500,
-        "service_unavailable": 503
+        "service_unavailable": 503,
+        "gateway_timeout": 504
       }
     }
   },
@@ -603,7 +608,6 @@
           "status": {
             "type": "string",
             "enum": [
-              "draft",
               "queued",
               "claimed",
               "running",
@@ -679,7 +683,6 @@
           "status": {
             "type": "string",
             "enum": [
-              "draft",
               "queued",
               "claimed",
               "running",
@@ -785,7 +788,8 @@
                 "event_id",
                 "task_id",
                 "type",
-                "created_at"
+                "created_at",
+                "actor_type"
               ],
               "properties": {
                 "event_id": {
@@ -814,12 +818,6 @@
                     "transferred"
                   ]
                 },
-                "actor_principal_id": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
                 "detail": {
                   "type": "object",
                   "description": "Sanitized; no lease/fencing/token data."
@@ -827,6 +825,16 @@
                 "created_at": {
                   "type": "string",
                   "format": "date-time"
+                },
+                "actor_type": {
+                  "type": "string",
+                  "enum": [
+                    "chatgpt",
+                    "muse",
+                    "admin",
+                    "system"
+                  ],
+                  "description": "Safe actor label; internal principal IDs of other subjects are not exposed to ChatGPT."
                 }
               }
             }
@@ -863,7 +871,6 @@
           "status": {
             "type": "string",
             "enum": [
-              "draft",
               "queued",
               "claimed",
               "running",
@@ -1086,7 +1093,6 @@
           "status": {
             "type": "string",
             "enum": [
-              "draft",
               "queued",
               "claimed",
               "running",

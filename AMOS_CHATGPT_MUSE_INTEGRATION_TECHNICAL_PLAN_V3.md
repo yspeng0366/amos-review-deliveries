@@ -199,9 +199,7 @@ Gateway 工具与 scope 一一对应（§10），Hub 复检。
 - CHECK：`expires_at > issued_at`；`revoked_at IS NULL OR revoked_at >= issued_at`。
 
 任务与 Artifact 侧配套变更（Migration 见 §13 阶段 2）：
-- `tasks.owner_principal_id uuid NULL → NOT NULL（回填后）`，FK → `service_identities(principal_id)`
-  或独立 `principals` 表（实现二选一，须在 Migration 中固定；推荐独立 `principals` 表，
-  `service_identities.principal_id` FK 引用之，避免一主体多凭据时 FK 指向多行）。
+- `tasks.owner_principal_id uuid NULL → NOT NULL（回填后）`，FK → `principals(principal_id)`（独立 principals 表，`service_identities.principal_id` FK 引用之，避免一主体多凭据时 FK 指向多行）。
 - `tasks` 幂等唯一约束改为 `UNIQUE(owner_principal_id, idempotency_key)`，
   删除现有全局 unique（`app/models.py:94`）。`idempotency_key` 允许 NULL 时，
   PG 中 NULL 互不相等，天然不冲突，符合「无幂等键不去重」语义。
@@ -396,7 +394,7 @@ created_at, updated_at, deadline_at, claim_count, has_result(bool), artifact_cou
 错误：不存在或非 owner → `404`（统一不可见）。
 
 ### 5.4 GET /chatgpt/v1/tasks/{task_id}/events — 任务事件
-身份/scope 同 §5.3。分页（§5.0）。事件字段：`event_id, task_id, type, actor_principal_id,
+身份/scope 同 §5.3。分页（§5.0）。事件字段：`event_id, task_id, type, actor_type`（chatgpt/muse/admin/system 安全标签，不暴露其他主体 principal_id）,
 created_at, detail(object, 脱敏)`。`type` 枚举：`created/claimed/acked/progress/result/
 artifact_uploaded/released/reclaimed/cancel_requested/cancelled/timed_out/failed/transferred`。
 progress 内容以事件 `detail.message` 呈现（长度上限 §5.9）。错误：非 owner `404`。
@@ -438,13 +436,13 @@ progress 内容以事件 `detail.message` 呈现（长度上限 §5.9）。错�
 身份：Muse，scope `tasks:claim`。请求：`{lease_id, fencing_token}`。
 校验：任务为 `claimed`、lease_owner=请求者、lease 未过期、fencing 匹配；
 通过后转 `running`，记录 `started_at`（首次）。幂等：同 lease 重复 ack 返回 `200` 现状。
-响应：`{task_id,status:"running",lease_expires_at}`。错误：租约不符/过期 `409` 或 `410 lease_expired`；
+响应：`{task_id,status:"running",lease_expires_at}`。错误：租约过期未接管 `410 lease_expired`，已被接管 `409 stale_fencing_token`；
 非 lease_owner `404`（不可见）；持有者租约已过期 `410 lease_expired`；fencing 已被新租约取代 `409 stale_fencing_token`。审计：`task.ack`。
 
 ### 5.8 POST /muse/v1/tasks/{task_id}/renew — 续租
 身份：Muse，scope `tasks:execute`。请求：`{lease_id, fencing_token}`。
 仅当前 lease_owner 可续；终态不可续（`409`）；旧 fencing 不可覆盖新租约（`409 stale_fencing_token`）。
-响应：`{task_id, lease_expires_at}`（新到期 = now + lease_duration，且不超过 `deadline_at`）。
+响应：`{task_id, lease_id, fencing_token, lease_expires_at}`（新到期 = now + lease_duration，且不超过 `deadline_at`）。
 幂等：同 fencing 重复 renew 以最后一次为准（到期只延不缩）。审计：`task.renew`（可采样，失败必记）。
 
 ### 5.9 POST /muse/v1/tasks/{task_id}/progress — 提交进度
@@ -457,7 +455,7 @@ progress 内容以事件 `detail.message` 呈现（长度上限 §5.9）。错�
 身份：Muse，scope `artifacts:write`。`multipart/form-data`：`file`（字节）、
 `lease_id`、`fencing_token`、`idempotency_key`（必填，范围 `task_id+idempotency_key`）、
 `content_type`（声明值，服务端以魔数复核）。
-限制：单文件 ≤50MB（实现可调并写明）；MIME 白名单（`text/*, application/json,
+限制：单文件 ≤50MB，零字节文件 `422` 拒绝；MIME 白名单（`text/*, application/json,
 application/pdf, image/png, image/jpeg, application/zip` 起步）；文件名服务端净化
 （去路径分隔符/控制字符，存储名用 artifact_id，不用原名落盘）。
 服务端计算 SHA256 存元数据，字节入 MinIO，元数据与 owner 继承同事务（字节先行、
@@ -474,13 +472,13 @@ application/pdf, image/png, image/jpeg, application/zip` 起步）；文件名�
 非法 MIME `415` unsupported_media_type；非 lease_owner `404`；租约过期 `410`。审计：`artifact.upload`。
 
 ### 5.11 POST /muse/v1/tasks/{task_id}/result — 回传结果
-身份：Muse，scope `tasks:execute`。请求体为 Result Envelope（§6）+ `lease_id`。
+身份：Muse，scope `tasks:execute`。请求体即 Result Envelope（§6，Envelope 自身已含 `lease_id`）。
 校验顺序：身份 → 任务可见性（lease_owner）→ fencing → 状态非终态 → Schema。
 通过后事务内写结果、转终态（`succeeded/partial/failed`）、释放租约、写事件+审计。
 幂等：同 `execution_id` 重复回传相同结果返回 `200` 原结果（`idempotent_replay=true`）；
 同 execution 不同结果 `409`；终态后新 execution 回传 `409 state_conflict`。
 过期执行者（fencing 落后）回传 `409 stale_fencing_token`，结果不落库（可记审计摘要，不存 payload）。
-响应：`{task_id,status,completed_at}`。审计：`task.result`。
+响应：`{task_id,status,completed_at,idempotent_replay}`；同内容重放 HTTP 200 且 `idempotent_replay=true` 返回原结果，同 execution_id 不同内容 409 且原结果不变。审计：`task.result`。
 
 ### 5.12 POST /muse/v1/tasks/{task_id}/release — 释放任务
 身份：Muse，scope `tasks:execute`。请求：`{lease_id, fencing_token, reason?}`。
@@ -490,10 +488,7 @@ application/pdf, image/png, image/jpeg, application/zip` 起步）；文件名�
 
 ### 5.13 POST /chatgpt/v1/tasks/{task_id}/cancel — 取消任务
 身份：ChatGPT，scope `tasks:cancel-own`。请求：`{reason?}`（≤500 字符）。
-仅 owner、非终态可取消；`claimed/running` 取消后租约立即失效，
-Muse 后续 progress/result 返回 `409 state_conflict`（fencing 校验同时失败亦可，
-错误码固定为 `409` 并在 `code` 区分）。已终态取消返回 `409`（含当前状态）；
-重复取消同一已取消任务返回 `200` 现状（幂等）。非 owner `404`。审计：`task.cancel`。
+仅 owner、非终态可取消。queued：立即 `cancelled`，HTTP 200。claimed：立即作废租约、递增 fencing、转 `cancelled`，HTTP 200。running：写 `cancel_requested` 事件与标志，返回 HTTP 202，对外状态仍 `running`，保留有效租约供 Muse 确认停止；Muse 确认后 Hub 转 `cancelled`、作废租约并递增 fencing；超取消宽限期且租约失效时 Hub 强制 `cancelled` 并作废租约。取消确认/强制后旧执行者 progress/result/Artifact 写入全部拒绝（409）。取消与成功结果竞态以先成功提交事务为准，后到 409。终态（含重复取消）统一 `409`。非 owner `404`。审计：`task.cancel`。
 
 ### 5.14 Artifact 列表与下载（ChatGPT）
 `GET /chatgpt/v1/tasks/{task_id}/artifacts`：scope `artifacts:read-own`，分页；
@@ -565,7 +560,7 @@ JSON Schema 文件（`schemas/chatgpt-api-v1.json` 等）为本节的机器可�
 |---|---|---|
 | `lease_duration` | 120s | claim/renew 后租约时长 |
 | `renew_interval` | 40s | 执行端续租周期（约为时长的 1/3，容忍两次失败） |
-| `reclaim_after` | 租约过期即回收 | 服务端扫描/claim 时惰性回收，二选一或并用 |
+| `reclaim_after` | 租约过期即回收 | claim 时惰性回收 + 服务端扫描兜底（并用） |
 | `max_claims` | 5 次 | `claim_count` 达上限仍未终态 → `failed`（error.code=`max_claims_exceeded`） |
 | `max_execution` | `deadline_at` 为准 | 到期裁定 `timed_out`（§8.3） |
 
@@ -656,6 +651,7 @@ ADMIN 亦不提供「重开」操作；数据订正走审计化的订正流程�
 | 429 | `rate_limited` | 限流，带 `Retry-After` | 退避重试 |
 | 500 | `internal_error` | 服务端未预期错误（不泄露堆栈） | 退避重试并报 correlation_id |
 | 503 | `service_unavailable` | PG/Redis/存储暂不可用或维护 | 退避重试 |
+| 504 | `gateway_timeout` | Gateway 调 Hub 超时（与 Hub 503 区分，统一 Error Envelope 含 correlation_id） | 以同幂等键重试或复查状态 |
 
 ### 9.2 Error Envelope
 ```json

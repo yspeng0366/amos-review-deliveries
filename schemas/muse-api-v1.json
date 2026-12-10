@@ -229,7 +229,8 @@
                 "validation_failed",
                 "rate_limited",
                 "internal_error",
-                "service_unavailable"
+                "service_unavailable",
+                "gateway_timeout"
               ]
             },
             "message": {
@@ -250,7 +251,8 @@
                 422,
                 429,
                 500,
-                503
+                503,
+                504
               ]
             },
             "retryable": {
@@ -277,7 +279,8 @@
         "validation_failed": 422,
         "rate_limited": 429,
         "internal_error": 500,
-        "service_unavailable": 503
+        "service_unavailable": 503,
+        "gateway_timeout": 504
       }
     }
   },
@@ -413,7 +416,7 @@
       ]
     },
     "POST /muse/v1/tasks/{task_id}/ack": {
-      "scope": "tasks:execute",
+      "scope": "tasks:claim",
       "request": {
         "type": "object",
         "additionalProperties": false,
@@ -601,13 +604,94 @@
       "content_type": "multipart/form-data",
       "description": "Validate muse identity, current lease, lease_id, fencing_token, task_id matches lease, non-terminal, size<=50MB (413), MIME allowlist by magic bytes (415), server-computed SHA256; owner inherited from task owner server-side. Idempotency (task_id, idempotency_key): same key+same SHA replays 200, same key+different SHA 409.",
       "request": {
-        "fields": {
-          "file": "binary",
-          "lease_id": "uuid",
-          "fencing_token": "integer>=1",
-          "idempotency_key": "string 1-128, required",
-          "content_type": "declared media type, verified by magic bytes"
-        }
+        "content_type": "multipart/form-data",
+        "multipart_fields_schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "file",
+            "lease_id",
+            "fencing_token",
+            "idempotency_key",
+            "content_type"
+          ],
+          "properties": {
+            "file": {
+              "type": "string",
+              "format": "binary",
+              "description": "Binary file part; max 50MB (413), zero-byte rejected 422, MIME verified by magic bytes (415)."
+            },
+            "lease_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "fencing_token": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "idempotency_key": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "content_type": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Declared media type, verified against magic bytes."
+            }
+          }
+        },
+        "openapi_request_body": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "file",
+                  "lease_id",
+                  "fencing_token",
+                  "idempotency_key",
+                  "content_type"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Binary file part; max 50MB (413), zero-byte rejected 422, MIME verified by magic bytes (415)."
+                  },
+                  "lease_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "fencing_token": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "idempotency_key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "content_type": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "Declared media type, verified against magic bytes."
+                  }
+                }
+              },
+              "encoding": {
+                "file": {
+                  "contentType": "application/octet-stream"
+                }
+              }
+            }
+          }
+        },
+        "notes": "task_id comes from URL path only; a task_id field in multipart is an illegal additional field (422). Owner inherited server-side from task. Same task+key+SHA replays original (200); same key different SHA 409; expired lease 410; superseded fencing 409; out-of-scope task 404."
       },
       "response": {
         "type": "object",
@@ -783,6 +867,7 @@
         "required": [
           "task_id",
           "status",
+          "completed_at",
           "idempotent_replay"
         ],
         "properties": {
@@ -800,6 +885,10 @@
           },
           "idempotent_replay": {
             "type": "boolean"
+          },
+          "completed_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },

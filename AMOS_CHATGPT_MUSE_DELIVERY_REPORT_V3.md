@@ -64,3 +64,11 @@
 修订关闭：P1-01~P1-08、P2-01~P2-03 全部关闭，明细见合同一致性报告 §3。
 验证实测：Schema 解析 4/4、示例校验 21/21、负例拒绝 4/4、冲突词扫描全 0、AT/ST 与接口错误码全被 Error Schema 覆盖。PostgreSQL/MCP/E2E 未执行，不标 PASS。
 状态表：合同一致性 PASS（设计层）；实现 NOT STARTED；ChatGPT 平台验证 BLOCKED；生产 git 基线 BLOCKED；其余 PARTIAL 项同上文。完成后暂停，等待 ChatGPT 对新固定 SHA 复审；不开发、不部署、不启 R11/M2-1B。
+
+---
+
+## V3.1 最终合同对齐（基准 d11cc18cc264e3ae51cf7286a00a9f7b6fde9cc8）
+
+新 commit SHA 见交付汇报与 git log。修改：主规格、权限矩阵、状态机、验收/安全计划、四份 Schema、一致性报告、EVIDENCE_INDEX、本报告；新增 `contract_validation/validate_contracts.py` 与 `validation-result.json`。快照与生产证据未改。
+关闭清单：ACK scope、取消语义、Progress 202、凭据过期 410、504 gateway_timeout、multipart 机器可读合同、Renew/Result 响应字段、draft 对外清理、AT/ST 逐项冻结、事件 actor_type 脱敏、可复现校验脚本——共 11 组，明细见一致性报告 §6。
+实测：本地 `python3 contract_validation/validate_contracts.py` 51/51 通过（非 CI 证据）。剩余 BLOCKED：ChatGPT 平台 MCP 验证、生产 git 基线；NOT STARTED：全部功能实现、PG 集成、真实 E2E。完成后暂停等待最终复审，不开发不部署不启 R11/M2-1B。

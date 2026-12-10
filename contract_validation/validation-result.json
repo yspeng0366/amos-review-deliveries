@@ -1,0 +1,264 @@
+{
+  "contract_version": "1.0",
+  "passed": 51,
+  "total": 51,
+  "all_pass": true,
+  "results": [
+    {
+      "check": "parse chatgpt-api-v1.json",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "parse muse-api-v1.json",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "parse result-envelope-v1.json",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "parse error-envelope-v1.json",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "result embedded == standalone",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "error embedded chatgpt == standalone",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "error embedded muse == standalone",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "result request == standalone",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "504 gateway_timeout mapping",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "error http enum covers mapping",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "endpoint errors covered",
+      "pass": true,
+      "detail": "[400, 401, 403, 404, 409, 410, 413, 415, 422, 429, 500, 503]"
+    },
+    {
+      "check": "ack scope tasks:claim",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "artifact scope artifacts:write",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "multipart openapi requestBody",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "multipart valid sample",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "multipart task_id injection rejected",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "multipart missing file rejected",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "multipart bad uuid rejected",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "multipart long key rejected",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "example POST /chatgpt/v1/tasks request",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "example POST /chatgpt/v1/tasks response",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "example GET /chatgpt/v1/tasks/{task_id} response",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "example GET /chatgpt/v1/tasks/{task_id}/events response",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "example GET /chatgpt/v1/tasks/{task_id}/result response",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "example GET /chatgpt/v1/tasks/{task_id}/artifacts response",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "example POST /muse/v1/tasks/claim request",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "example POST /muse/v1/tasks/claim response",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "example POST /muse/v1/tasks/{task_id}/ack request",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "example POST /muse/v1/tasks/{task_id}/renew response",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "example POST /muse/v1/tasks/{task_id}/progress request",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "example POST /muse/v1/tasks/{task_id}/result request",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "example POST /muse/v1/tasks/{task_id}/result response",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "example POST /muse/v1/tasks/{task_id}/release response",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "result standalone example",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "error 504 example",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "negative result missing lease_id",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "negative create missing task_type",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "negative claim wait_seconds 26",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "negative chatgpt draft status",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "scan absent amos-chatgpt",
+      "pass": true,
+      "detail": "count=0"
+    },
+    {
+      "check": "scan absent amos-muse",
+      "pass": true,
+      "detail": "count=0"
+    },
+    {
+      "check": "scan absent artifacts:upload",
+      "pass": true,
+      "detail": "count=0"
+    },
+    {
+      "check": "scan absent read_own",
+      "pass": true,
+      "detail": "count=0"
+    },
+    {
+      "check": "scan absent cancel_own",
+      "pass": true,
+      "detail": "count=0"
+    },
+    {
+      "check": "scan absent Idempotency-Key",
+      "pass": true,
+      "detail": "count=0"
+    },
+    {
+      "check": "scan absent actor_principal_id|/tasks/\\{[^}]*\\}/submit",
+      "pass": true,
+      "detail": "count=0"
+    },
+    {
+      "check": "scan absent replay_rejected(?!）)",
+      "pass": true,
+      "detail": "count=0"
+    },
+    {
+      "check": "scan present audience=amos-hub",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "scan present gateway_timeout",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "scan present cancel_requested",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "scan present tasks:claim",
+      "pass": true,
+      "detail": ""
+    }
+  ],
+  "note": "Design contract validation only; not PG/MCP/E2E/CI evidence."
+}
