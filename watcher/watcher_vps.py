@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""TEMP-AUTO-02 VPS watcher: GitHub public API, no git binary needed."""
-import json, os, sqlite3, sys, urllib.request
+"""TEMP-AUTO-02 rev1 VPS watcher: lock, retry, no cursor loss, report contents."""
+import fcntl, fnmatch, json, os, sqlite3, sys, urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 REPO="yspeng0366/amos-review-deliveries"
@@ -9,13 +9,45 @@ def api(path):
     req=urllib.request.Request(f"https://api.github.com/repos/{REPO}{path}",
         headers={"Accept":"application/vnd.github+json","User-Agent":"temp-auto-watcher"})
     with urllib.request.urlopen(req, timeout=20) as r: return json.load(r)
+def raw(sha, path):
+    req=urllib.request.Request(f"https://raw.githubusercontent.com/{REPO}/{sha}/{path}",
+        headers={"User-Agent":"temp-auto-watcher"})
+    with urllib.request.urlopen(req, timeout=20) as r: return r.read().decode(errors="replace")
+def collect(db, sha):
+    detail=api(f"/commits/{sha}"); files=[f["filename"] for f in detail.get("files",[])]
+    tree=[t["path"] for t in api(f"/git/trees/{sha}?recursive=1").get("tree",[])]
+    reports=[f for f in tree if any(fnmatch.fnmatch(Path(f).name,g) for g in
+             ["*DELIVERY_REPORT.md","*TEST_REPORT*.md","*EVIDENCE_INDEX*.md","*SHA256SUMS*.txt"])]
+    out=[f"# Delivery event",f"- delivery_sha: {sha}",
+         f"- parents: {[p['sha'] for p in detail.get('parents',[])]}",
+         f"- message: {detail['commit']['message'].splitlines()[0]}",
+         f"- detected_at: {datetime.now(timezone.utc).isoformat()}",
+         "- ref: refs/heads/master","- status: DETECTED_NOT_REVIEWED",
+         f"- changed_files: {len(files)}","","## Changed files",*[f"- {f}" for f in files],
+         "","## Key reports (fixed SHA contents)"]
+    for f in reports[:10]:
+        out += [f"### {f}", raw(sha,f)[:4000]]
+    if not reports: out.append("- missing: no report files at this SHA")
+    tmp=BUNDLES/f".{sha}.tmp"; tmp.write_text("\n".join(out)+"\n"); tmp.rename(BUNDLES/f"{sha}.md")
+    db.execute("UPDATE events SET status='bundle_ready' WHERE repo=? AND sha=?",(REPO,sha))
+    print(f"NEW delivery {sha} files={len(files)} status=DETECTED_NOT_REVIEWED")
 def main():
     HOME.mkdir(parents=True,exist_ok=True); BUNDLES.mkdir(exist_ok=True)
-    try: head=api("/commits/master")["sha"]
-    except Exception as e: print(f"fetch failed, retry next minute: {type(e).__name__}"); return 1
+    lock=open(HOME/"watcher.lock","w")
+    try: fcntl.flock(lock, fcntl.LOCK_EX|fcntl.LOCK_NB)
+    except BlockingIOError: print("another run in progress, skipping"); return 0
     db=sqlite3.connect(DB)
     db.execute("CREATE TABLE IF NOT EXISTS events(repo TEXT,sha TEXT,status TEXT,detected_at TEXT,PRIMARY KEY(repo,sha))")
     db.execute("CREATE TABLE IF NOT EXISTS state(k TEXT PRIMARY KEY,v TEXT)")
+    # retry failed/pending first, every run
+    for (sha,) in db.execute("SELECT sha FROM events WHERE status IN ('detected','collection_failed') ORDER BY detected_at").fetchall():
+        try: collect(db,sha)
+        except Exception as e:
+            db.execute("UPDATE events SET status='collection_failed' WHERE repo=? AND sha=?",(REPO,sha))
+            print(f"collection_failed {sha}: {type(e).__name__}")
+        db.commit()
+    try: head=api("/commits/master")["sha"]
+    except Exception as e: print(f"fetch failed, retry next minute: {type(e).__name__}"); return 1
     row=db.execute("SELECT v FROM state WHERE k='last_seen'").fetchone()
     if row is None:
         db.execute("INSERT INTO state VALUES('last_seen',?)",(head,)); db.commit()
@@ -23,17 +55,12 @@ def main():
     last=row[0]
     if last==head: print(f"no new delivery ({head[:7]})"); return 0
     try: commits=api(f"/compare/{last}...{head}")["commits"]
-    except Exception: commits=[api(f"/commits/{head}")]
+    except Exception as e:
+        print(f"compare failed, cursor preserved: {type(e).__name__}"); return 1
     for c in commits:
         sha=c["sha"]
         db.execute("INSERT OR IGNORE INTO events VALUES(?,?,?,?)",(REPO,sha,"detected",datetime.now(timezone.utc).isoformat())); db.commit()
-        try:
-            detail=api(f"/commits/{sha}"); files=[f["filename"] for f in detail.get("files",[])]
-            tmp=BUNDLES/f".{sha}.tmp"
-            tmp.write_text(f"# Delivery event\n- delivery_sha: {sha}\n- parents: {[p['sha'] for p in detail.get('parents',[])]}\n- message: {detail['commit']['message'].splitlines()[0]}\n- detected_at: {datetime.now(timezone.utc).isoformat()}\n- ref: refs/heads/master\n- status: DETECTED_NOT_REVIEWED\n- changed_files: {len(files)}\n\n"+"\n".join(f"- {f}" for f in files)+"\n")
-            tmp.rename(BUNDLES/f"{sha}.md")
-            db.execute("UPDATE events SET status='bundle_ready' WHERE repo=? AND sha=?",(REPO,sha))
-            print(f"NEW delivery {sha} files={len(files)} status=DETECTED_NOT_REVIEWED")
+        try: collect(db,sha)
         except Exception as e:
             db.execute("UPDATE events SET status='collection_failed' WHERE repo=? AND sha=?",(REPO,sha))
             print(f"collection_failed {sha}: {type(e).__name__}")
