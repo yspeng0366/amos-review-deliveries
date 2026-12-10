@@ -72,3 +72,10 @@
 新 commit SHA 见交付汇报与 git log。修改：主规格、权限矩阵、状态机、验收/安全计划、四份 Schema、一致性报告、EVIDENCE_INDEX、本报告；新增 `contract_validation/validate_contracts.py` 与 `validation-result.json`。快照与生产证据未改。
 关闭清单：ACK scope、取消语义、Progress 202、凭据过期 410、504 gateway_timeout、multipart 机器可读合同、Renew/Result 响应字段、draft 对外清理、AT/ST 逐项冻结、事件 actor_type 脱敏、可复现校验脚本——共 11 组，明细见一致性报告 §6。
 实测：本地 `python3 contract_validation/validate_contracts.py` 51/51 通过（非 CI 证据）。剩余 BLOCKED：ChatGPT 平台 MCP 验证、生产 git 基线；NOT STARTED：全部功能实现、PG 集成、真实 E2E。完成后暂停等待最终复审，不开发不部署不启 R11/M2-1B。
+
+---
+
+## V3.1 最终合同收口（基准 28c13b6bfd8f6d6264f784dc06200e6e949ec86f）
+
+本次只修复两处残余合同冲突：①主规格 §5.1 外部状态集合去除 draft（外部八状态 queued/claimed/running/succeeded/partial/failed/cancelled/timed_out；draft 明确仅 AMOS 内部状态，删外部 draft→queued 转换）；②一致性报告 P1-07 与 §4 补 504 gateway_timeout 并区分 Gateway 504 与 Hub 503、标注 AT-21/ST-38 覆盖。校验脚本新增 9 项语义检查（解析 §5.1 外部集合/映射表/转换段与报告 P1-07/§4，非全仓禁词扫描，历史记录保留）。
+实测：本地 `python3 contract_validation/validate_contracts.py` total=60 PASS=60 FAIL=0，机器可读结果 `contract_validation/validation-result.json`；变异测试（临时副本把 draft 塞回外部集合）能正确 FAIL。GitHub Actions：仓库无 workflow，未实际执行，无 CI PASS 声明。PostgreSQL NOT STARTED、MCP 平台 BLOCKED、真实 E2E NOT STARTED。文档合同 PASS 不等于实现 PASS 或部署 PASS。原始生产证据与 source_snapshot 未改动。完成后暂停等待固定 SHA 复审。

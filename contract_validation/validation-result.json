@@ -1,7 +1,8 @@
 {
   "contract_version": "1.0",
-  "passed": 51,
-  "total": 51,
+  "passed": 60,
+  "failed": 0,
+  "total": 60,
   "all_pass": true,
   "results": [
     {
@@ -256,6 +257,51 @@
     },
     {
       "check": "scan present tasks:claim",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "plan section 5.1 present",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "external status set == 8 states, no draft",
+      "pass": true,
+      "detail": "['cancelled', 'claimed', 'failed', 'partial', 'queued', 'running', 'succeeded', 'timed_out']"
+    },
+    {
+      "check": "section 5.1 mapping table external column has no draft",
+      "pass": true,
+      "detail": "['cancelled', 'claimed', 'failed', 'partial', 'queued', 'running', 'succeeded', 'timed_out']"
+    },
+    {
+      "check": "no external draft->queued transition",
+      "pass": true,
+      "detail": "（创建）→`queued`（ChatGPT 创建/ADMIN）；`queued→claimed`（Muse claim）；\n`claimed→running`（"
+    },
+    {
+      "check": "internal draft boundary stated in 5.1",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "consistency P1-07 current contract includes 504 gateway_timeout",
+      "pass": true,
+      "detail": "| P1-07 | Error Schema 缺 413/415、错误码枚举不全 | 覆盖 400/401/403/404/409/410/413/415/42"
+    },
+    {
+      "check": "consistency section 4 error coverage includes 504",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "consistency distinguishes 503 vs 504",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "consistency covers AT-21 and ST-38 for 504",
       "pass": true,
       "detail": ""
     }

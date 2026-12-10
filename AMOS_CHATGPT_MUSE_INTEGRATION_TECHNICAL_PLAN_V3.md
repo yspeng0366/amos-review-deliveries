@@ -323,12 +323,15 @@ ChatGPT/Muse 身份不得发起转交。
 - 错误：统一 error envelope（§9.2）；下表「错误」只列该接口特有项，通用 401/403/429/500/503 全接口适用。
 
 ### 5.1 任务状态机（外部视图）
-外部协议只暴露以下状态，与现有 `app/task_state.py` 内部状态映射如下（映射表为设计，
-实现时须逐项核对现有转换函数，不得另造平行状态机）：
+外部状态集合（ChatGPT/Muse 外部 API 唯一集合，共八个）：
+`queued / claimed / running / succeeded / partial / failed / cancelled / timed_out`。
+现有内部状态 `draft`（及 validating/planned/approval_required）仅属于 AMOS 内部状态机，
+不属于 ChatGPT/Muse 外部 API 状态：外部创建直接进入 `queued`，不存在外部 draft 入口，
+也不存在外部 draft→queued 转换。映射表为设计，实现时须逐项核对现有转换函数，
+不得另造平行状态机：
 
 | 外部状态 | 内部状态（现有） | 终态 |
 |---|---|---|
-| `draft` | `draft` | 否 |
 | `queued` | `queued`（及 `validating/planned/approval_required` 对外归一为 `queued` 并在 `status_detail` 给出内部值） | 否 |
 | `claimed` | `dispatched`（已领取未 ack/未开始） | 否 |
 | `running` | `running`（`waiting_user/waiting_external/verifying` 归一为 `running` + `status_detail`） | 否 |
@@ -338,8 +341,8 @@ ChatGPT/Muse 身份不得发起转交。
 | `cancelled` | `cancelled` | 是 |
 | `timed_out` | `timed_out` | 是 |
 
-合法转换（主体）：`draft→queued`（ChatGPT 提交/ADMIN）；`queued→claimed`（Muse claim）；
-`claimed→running`（Muse ack/首个 progress）；`claimed→queued`（release/租约过期回收）；
+合法转换（主体）：（创建）→`queued`（ChatGPT 创建/ADMIN）；`queued→claimed`（Muse claim）；
+`claimed→running`（Muse ack）；`claimed→queued`（release/租约过期回收）；
 `running→queued`（release/租约过期且未超最大领取次数）；`running→succeeded|partial|failed`
 （Muse result）；`queued|claimed|running→cancelled`（owner 取消/ADMIN）；
 `claimed|running→timed_out`（deadline 到达，服务端定时裁定）。

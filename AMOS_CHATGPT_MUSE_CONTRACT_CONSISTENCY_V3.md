@@ -43,7 +43,7 @@ E2E 唯一顺序：创建→claim→ack→执行→上传 Artifact→提交 Resu
 | P1-04 | Result schema_version "1" vs "1.0"、缺 lease_id、artifacts 对象数组、summary 上限 | 1.0；lease_id 必填；artifacts 为 ID 字符串数组；summary≤1000；output≤256KB（服务端字节校验） |
 | P1-05 | artifacts:upload vs artifacts:write | 统一 artifacts:write；上传校验清单入 Schema 描述与规格 §5.10 |
 | P1-06 | AT-13 running 即时终态 vs 协作取消 | AT-12/13/14 按协作取消重写；状态机/矩阵同步 |
-| P1-07 | Error Schema 缺 413/415、错误码枚举不全 | 覆盖 400/401/403/404/409/410/413/415/422/429/500/503 及 payload_too_large/unsupported_media_type 等 code，含 code↔http 映射 |
+| P1-07 | Error Schema 缺 413/415、错误码枚举不全 | 覆盖 400/401/403/404/409/410/413/415/422/429/500/503/504 及 payload_too_large/unsupported_media_type/gateway_timeout 等 code，含 code↔http 映射；503=Hub/依赖暂不可用，504=gateway_timeout（Gateway 调 Hub 超时），两者不混同 |
 | P1-08 | ChatGPT 复用通用 Task Schema、结果原样返回含 fencing | 五类独立响应 Schema；状态/事件/结果/列表全部脱敏，无 lease/fencing/payload 原文 |
 | P2-01 | E2E result 与 artifact 顺序两可 | 唯一顺序先 Artifact 后 Result（AT-E2E-01 步 8/9 互换并删两可注） |
 | P2-02 | 幂等范围表述不一、同键异内容未定 | 四类幂等统一（见 §2 表），同键同内容重放、同键异内容 409 |
@@ -57,7 +57,7 @@ E2E 唯一顺序：创建→claim→ack→执行→上传 Artifact→提交 Resu
 - 接口示例请求/成功响应 + Result/Error 示例校验：**21/21 通过**。
 - 负例拒绝：Result 缺 lease_id、创建缺 task_type、claim max_tasks=11、ChatGPT 状态视图塞 fencing_token，均被拒绝（4/4）。
 - 自动扫描：amos-chatgpt / amos-muse / artifacts:upload / read_own / cancel_own / Idempotency-Key / 裸 "deadline": 均为 **0**；amos-hub 出现 8 处。
-- AT/ST 使用的 HTTP 码（400/401/403/404/409/410/413/415/422/429/503）与全部接口 errors 集合均被 Error Schema 覆盖，无未覆盖码。
+- AT/ST 使用的 HTTP 码（400/401/403/404/409/410/413/415/422/429/503/504）与全部接口 errors 集合均被 Error Schema 覆盖，无未覆盖码；其中 504 gateway_timeout 由 AT-21（Gateway 超时）与 ST-38（错误信封含 504）覆盖，503 为 Hub/依赖暂不可用、504 为 Gateway 超时，明确区分。
 
 ## 5. 未解决问题
 

@@ -134,8 +134,36 @@ def main():
         check(f"scan absent {pat}", n == 0, f"count={n}")
     for needle in ["audience=amos-hub", "gateway_timeout", "cancel_requested", "tasks:claim"]:
         check(f"scan present {needle}", needle in text + schema_text)
+
+    # --- V3.1 closing checks: semantic, section-scoped (history elsewhere is allowed) ---
+    plan = (ROOT / "AMOS_CHATGPT_MUSE_INTEGRATION_TECHNICAL_PLAN_V3.md").read_text()
+    m = re.search(r"### 5\.1 .*?(?=\n### 5\.2 )", plan, re.S)
+    sec51 = m.group(0) if m else ""
+    check("plan section 5.1 present", bool(sec51))
+    expected_external = {"queued","claimed","running","succeeded","partial","failed","cancelled","timed_out"}
+    decl = re.search(r"外部状态集合[^：]*：\s*`([^`]+)`", sec51)
+    declared = {s.strip() for s in decl.group(1).split("/")} if decl else set()
+    check("external status set == 8 states, no draft", declared == expected_external, str(sorted(declared)))
+    table_states = set(re.findall(r"^\| `([a-z_]+)` \|", sec51, re.M))
+    check("section 5.1 mapping table external column has no draft", "draft" not in table_states and table_states == expected_external, str(sorted(table_states)))
+    transitions = re.search(r"合法转换（主体）：(.*?)非法转换", sec51, re.S)
+    trans_text = transitions.group(1) if transitions else ""
+    check("no external draft->queued transition", "draft" not in trans_text, trans_text[:80])
+    check("internal draft boundary stated in 5.1",
+          "仅属于 AMOS 内部状态机" in sec51 and "不属于 ChatGPT/Muse 外部 API 状态" in sec51)
+    report = (ROOT / "AMOS_CHATGPT_MUSE_CONTRACT_CONSISTENCY_V3.md").read_text()
+    p107 = next((l for l in report.splitlines() if l.startswith("| P1-07 |")), "")
+    check("consistency P1-07 current contract includes 504 gateway_timeout",
+          "504" in p107 and "gateway_timeout" in p107, p107[:80])
+    m4 = re.search(r"## 4\. .*?(?=\n## 5\.)", report, re.S)
+    sec4 = m4.group(0) if m4 else ""
+    check("consistency section 4 error coverage includes 504", "504" in sec4)
+    check("consistency distinguishes 503 vs 504",
+          bool(re.search(r"503[^。\n]*504|504[^。\n]*503", report)) and "gateway_timeout" in report)
+    check("consistency covers AT-21 and ST-38 for 504",
+          "AT-21" in sec4 and "ST-38" in sec4)
     passed = sum(r["pass"] for r in results)
-    summary = {"contract_version": "1.0", "passed": passed, "total": len(results),
+    summary = {"contract_version": "1.0", "passed": passed, "failed": len(results)-passed, "total": len(results),
                "all_pass": passed == len(results), "results": results,
                "note": "Design contract validation only; not PG/MCP/E2E/CI evidence."}
     if "--json" in sys.argv:
@@ -143,7 +171,7 @@ def main():
     else:
         for r in results:
             print(("PASS " if r["pass"] else "FAIL ") + r["check"] + (f" ({r['detail']})" if r["detail"] and not r["pass"] else ""))
-        print(f"{passed}/{len(results)} checks passed")
+        print(f"total={len(results)} PASS={passed} FAIL={len(results)-passed}")
     return 0 if summary["all_pass"] else 1
 
 if __name__ == "__main__":
