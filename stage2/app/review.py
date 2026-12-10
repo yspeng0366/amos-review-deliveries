@@ -1,0 +1,47 @@
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+from .db import get_db
+from .auth import require_admin
+from .models import ReviewTask, Verdict, AuditLog, Task
+r=APIRouter(dependencies=[Depends(require_admin)])
+class Create(BaseModel): task_id:str; version_id:str; source_sha:str; manifest_ref:str|None=None
+class Submit(BaseModel): version_id:str; source_sha:str; reviewer:str; verdict:str; findings:list=[]; evidence_refs:list=[]; spec_version:str="1"
+def out(t): return {"id":t.id,"task_id":t.task_id,"version_id":t.version_id,"source_sha":t.source_sha,"state":t.state,"rework_task_id":t.rework_task_id}
+@r.post("/reviews",status_code=201)
+def create(b:Create,db:Session=Depends(get_db)):
+    e=db.query(ReviewTask).filter_by(task_id=b.task_id,version_id=b.version_id).first()
+    if e:
+        if e.source_sha!=b.source_sha: raise HTTPException(409,"version immutable")
+        return out(e)
+    t=ReviewTask(**b.model_dump()); db.add(t); db.add(AuditLog(action="review.create",detail={"task_id":b.task_id})); db.commit(); return out(t)
+@r.get("/reviews")
+def lst(state:str|None=None,db:Session=Depends(get_db)):
+    q=db.query(ReviewTask)
+    if state: q=q.filter_by(state=state)
+    return [out(t) for t in q.all()]
+@r.get("/reviews/{rid}")
+def get(rid:str,db:Session=Depends(get_db)):
+    t=db.get(ReviewTask,rid)
+    if not t: raise HTTPException(404)
+    return out(t)
+@r.post("/reviews/{rid}/start")
+def start(rid:str,db:Session=Depends(get_db)):
+    t=db.get(ReviewTask,rid)
+    if not t or t.state!="REVIEW_PENDING": raise HTTPException(409,"illegal transition")
+    t.state="IN_PROGRESS"; db.add(AuditLog(action="review.start",detail={"id":rid})); db.commit(); return out(t)
+@r.post("/reviews/{rid}/verdict")
+def verdict(rid:str,b:Submit,db:Session=Depends(get_db)):
+    t=db.query(ReviewTask).filter_by(id=rid).with_for_update().first()
+    if not t: raise HTTPException(404)
+    if b.verdict not in ("PASS","FAIL","NEEDS_INFO"): raise HTTPException(422,"bad verdict")
+    if b.version_id!=t.version_id or b.source_sha!=t.source_sha: raise HTTPException(409,"sha/version mismatch")
+    if t.state not in ("REVIEW_PENDING","IN_PROGRESS"): raise HTTPException(409,"terminal")
+    v=Verdict(review_task_id=rid,**b.model_dump()); db.add(v); t.state=b.verdict
+    if b.verdict=="FAIL":
+        rw=Task(title=f"rework:{t.task_id}:{t.version_id}",objective="isolated rework copy",status="draft",payload={"isolated_copy":True,"review_task_id":rid}); db.add(rw); db.flush(); t.rework_task_id=rw.task_id
+    db.add(AuditLog(action="review.verdict",detail={"id":rid,"verdict":b.verdict}))
+    db.commit(); return {"verdict":b.verdict,"state":t.state,"rework_task_id":t.rework_task_id}
+@r.get("/reviews/{rid}/history")
+def hist(rid:str,db:Session=Depends(get_db)):
+    return [{"verdict":v.verdict,"reviewer":v.reviewer,"source_sha":v.source_sha} for v in db.query(Verdict).filter_by(review_task_id=rid).all()]
