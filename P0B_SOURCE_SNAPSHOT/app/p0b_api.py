@@ -30,7 +30,7 @@ class CreateTask(BaseModel):
     deadline_seconds: int | None = None
 
 def _digest(body: CreateTask):
-    raw = json.dumps(body.model_dump(exclude={"idempotency_key"}), sort_keys=True)
+    raw = json.dumps(body.model_dump(exclude={"idempotency_key", "target_owner_principal_id"}), sort_keys=True)
     return hashlib.sha256(raw.encode()).hexdigest()
 
 def create_task(db, ctx, body, effective_owner):
@@ -51,7 +51,19 @@ def create_task(db, ctx, body, effective_owner):
                 idempotency_key=body.idempotency_key, content_digest=_digest(body),
                 deadline_at=(datetime.now(timezone.utc) + timedelta(seconds=body.deadline_seconds))
                 if body.deadline_seconds else None)
-    db.add(task); db.flush()
+    db.add(task)
+    try:
+        db.flush()
+    except Exception:
+        db.rollback()
+        if body.idempotency_key:
+            existing = db.query(Task).filter_by(owner_principal_id=effective_owner,
+                                                idempotency_key=body.idempotency_key).first()
+            if existing and existing.content_digest == _digest(body):
+                return existing, True
+            if existing:
+                raise HTTPException(409, detail={"code": "idempotency_conflict"})
+        raise
     db.add(TaskEvent(task_id=task.task_id, event_type="task.created", detail={"actor_type": ctx.principal_type}))
     enqueue(db, ctx, "task.create", "task", task.task_id)
     db.commit(); db.refresh(task)
@@ -167,9 +179,15 @@ def bootstrap(x_bootstrap_token: str | None = Header(default=None), db: Session 
     if not configured or configured.startswith("CHANGE_ME") or not x_bootstrap_token \
             or not secrets.compare_digest(x_bootstrap_token, configured):
         raise HTTPException(401, detail={"code": "unauthorized"})
-    if db.query(Principal).filter_by(type="admin").first() is not None:
-        raise HTTPException(409, detail={"code": "bootstrap_disabled"})  # one-time only
+    from .models import BootstrapState
+    from sqlalchemy.exc import IntegrityError
     admin = Principal(type="admin", display_name="bootstrap-admin"); db.add(admin); db.flush()
+    db.add(BootstrapState(id=1, admin_principal_id=admin.id))
+    try:
+        db.flush()  # PK conflict => concurrent/repeat bootstrap loses atomically
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, detail={"code": "bootstrap_disabled"})
     cred, token = issue_credential(db, admin)
     class C: principal_id = admin.id; principal_type = "admin"; correlation_id = "bootstrap"
     enqueue(db, C(), "admin.bootstrap", "principal", admin.id)
@@ -235,3 +253,119 @@ def admin_audit(ctx=Depends(require_principal(["admin"], ["admin:audit:read"])),
     deliver_pending(db)
     rows = db.query(AuditLog).order_by(AuditLog.created_at).all()
     return {"audit_logs": [{"actor": r.actor, "action": r.action, "detail": r.detail} for r in rows]}
+
+
+# --- R4 ADMIN coverage: registry/providers/config/principal/credential/task/artifact/audit-outbox
+from .models import Agent, Provider, SystemConfig, AuditOutbox
+class ReasonIn(BaseModel):
+    reason: str = ""
+class TransferIn(BaseModel):
+    target_principal_id: str; reason: str
+class ProviderIn(BaseModel):
+    name: str
+class ConfigIn(BaseModel):
+    value: dict; reason: str
+
+@router.get("/admin/v1/agents")
+def admin_agents(ctx=Depends(require_principal(["admin"], ["agents:write"])), db: Session = Depends(get_db)):
+    enqueue(db, ctx, "admin.agents.list", "agent", None); db.commit()
+    return {"agents": [{"agent_id": a.agent_id, "provider": a.provider, "status": a.status} for a in db.query(Agent).all()]}
+
+@router.post("/admin/v1/providers", status_code=201)
+def admin_provider_create(body: ProviderIn, ctx=Depends(require_principal(["admin"], ["providers:write"])), db: Session = Depends(get_db)):
+    p = Provider(name=body.name); db.add(p); db.flush()
+    enqueue(db, ctx, "admin.provider.create", "provider", p.id); db.commit()
+    return {"id": p.id, "name": p.name, "status": p.status}
+@router.get("/admin/v1/providers")
+def admin_providers(ctx=Depends(require_principal(["admin"], ["providers:write"])), db: Session = Depends(get_db)):
+    enqueue(db, ctx, "admin.providers.list", "provider", None); db.commit()
+    return {"providers": [{"id": p.id, "name": p.name, "status": p.status} for p in db.query(Provider).all()]}
+@router.delete("/admin/v1/providers/{provider_id}")
+def admin_provider_delete(provider_id: str, ctx=Depends(require_principal(["admin"], ["providers:write"])), db: Session = Depends(get_db)):
+    p = db.get(Provider, provider_id)
+    if p is None: raise not_found()
+    p.status = "disabled"; enqueue(db, ctx, "admin.provider.disable", "provider", provider_id); db.commit()
+    return {"id": provider_id, "status": "disabled"}
+
+@router.get("/admin/v1/principals")
+def admin_principals(ctx=Depends(require_principal(["admin"], ["admin:principals"])), db: Session = Depends(get_db)):
+    enqueue(db, ctx, "admin.principals.list", "principal", None); db.commit()
+    return {"principals": [{"id": p.id, "type": p.type, "status": p.status} for p in db.query(Principal).all()]}
+@router.patch("/admin/v1/principals/{principal_id}")
+def admin_principal_disable(principal_id: str, body: ReasonIn, ctx=Depends(require_principal(["admin"], ["admin:principals"])), db: Session = Depends(get_db)):
+    p = db.get(Principal, principal_id)
+    if p is None: raise not_found()
+    p.status = "disabled"; enqueue(db, ctx, "principal.disable", "principal", principal_id); db.commit()
+    return {"principal_id": principal_id, "status": "disabled"}
+@router.post("/admin/v1/principals/{principal_id}/credentials", status_code=201)
+def admin_issue_cred(principal_id: str, ctx=Depends(require_principal(["admin"], ["admin:credentials"])), db: Session = Depends(get_db)):
+    p = db.get(Principal, principal_id)
+    if p is None: raise not_found()
+    cred, token = issue_credential(db, p)
+    enqueue(db, ctx, "credential.issue", "credential", cred.id); db.commit()
+    return {"credential_id": cred.id, "token": token}
+
+@router.get("/admin/v1/config/{key}")
+def admin_config_get(key: str, ctx=Depends(require_principal(["admin"], ["admin:config"])), db: Session = Depends(get_db)):
+    row = db.get(SystemConfig, key)
+    enqueue(db, ctx, "admin.config.read", "config", key); db.commit()
+    return {"key": key, "value": row.value if row else None}
+@router.patch("/admin/v1/config/{key}")
+def admin_config_set(key: str, body: ConfigIn, ctx=Depends(require_principal(["admin"], ["admin:config"])), db: Session = Depends(get_db)):
+    if not body.reason: raise HTTPException(422, detail={"code": "reason_required"})
+    row = db.get(SystemConfig, key) or SystemConfig(key=key)
+    row.value = body.value; db.add(row)
+    enqueue(db, ctx, "admin.config.update", "config", key); db.commit()
+    return {"key": key, "value": body.value}
+
+@router.get("/admin/v1/tasks")
+def admin_tasks(ctx=Depends(require_principal(["admin"], ["admin:tasks:read"])), db: Session = Depends(get_db)):
+    enqueue(db, ctx, "admin.tasks.list", "task", None); db.commit()
+    return {"tasks": [{**task_out(t), "owner_principal_id": t.owner_principal_id} for t in db.query(Task).all()]}
+@router.post("/admin/v1/tasks/{task_id}/cancel")
+def admin_cancel(task_id: str, body: ReasonIn, ctx=Depends(require_principal(["admin"], ["admin:tasks:cancel"])), db: Session = Depends(get_db)):
+    if not body.reason: raise HTTPException(422, detail={"code": "reason_required"})
+    task = db.get(Task, task_id)
+    if task is None: raise not_found()
+    if external_status(task) == "running":
+        task.cancel_requested = True
+        db.add(TaskEvent(task_id=task_id, event_type="task.cancel_requested", detail={"actor_type": "admin"}))
+        enqueue(db, ctx, "admin.task.cancel_requested", "task", task_id); db.commit()
+        return {"task_id": task_id, "status": "running", "cancel_requested": True}
+    task.status = "cancelled"; task.lease_owner = None; task.fencing_token = (task.fencing_token or 0) + 1
+    enqueue(db, ctx, "admin.task.cancel", "task", task_id); db.commit()
+    return {"task_id": task_id, "status": "cancelled"}
+@router.post("/admin/v1/tasks/{task_id}/transfer")
+def admin_transfer(task_id: str, body: TransferIn, ctx=Depends(require_principal(["admin"], ["admin:tasks:transfer"])), db: Session = Depends(get_db)):
+    if not body.reason: raise HTTPException(422, detail={"code": "reason_required"})
+    task = db.get(Task, task_id); target = db.get(Principal, body.target_principal_id)
+    if task is None or target is None: raise not_found()
+    task.owner_principal_id = target.id
+    enqueue(db, ctx, "admin.task.transfer", "task", task_id); db.commit()
+    return {"task_id": task_id, "owner_principal_id": target.id}
+@router.get("/admin/v1/tasks/{task_id}/artifacts")
+def admin_artifacts(task_id: str, ctx=Depends(require_principal(["admin"], ["admin:tasks:read"])), db: Session = Depends(get_db)):
+    if db.get(Task, task_id) is None: raise not_found()
+    enqueue(db, ctx, "admin.artifact.list", "task", task_id); db.commit()
+    return {"artifacts": [_art_out(a) for a in _artifacts(db, task_id)]}
+@router.delete("/admin/v1/tasks/{task_id}/artifacts/{artifact_id}")
+def admin_artifact_delete(task_id: str, artifact_id: str, ctx=Depends(require_principal(["admin"], ["admin:artifacts:delete"])), db: Session = Depends(get_db)):
+    a = db.query(Artifact).filter_by(artifact_id=artifact_id, task_id=task_id).first()
+    if a is None: raise not_found()
+    db.delete(a); enqueue(db, ctx, "admin.artifact.delete", "artifact", artifact_id); db.commit()
+    return {"artifact_id": artifact_id, "deleted": True}
+@router.get("/admin/v1/audit-outbox/metrics")
+def admin_outbox_metrics(ctx=Depends(require_principal(["admin"], ["admin:audit:read"])), db: Session = Depends(get_db)):
+    from .audit_outbox import metrics
+    return metrics(db)
+@router.get("/admin/v1/audit-outbox/dead-letter")
+def admin_dead_letter(ctx=Depends(require_principal(["admin"], ["admin:audit:read"])), db: Session = Depends(get_db)):
+    rows = db.query(AuditOutbox).filter_by(status="failed").all()
+    return {"dead_letter": [{"id": r.id, "attempts": r.attempts, "action": (r.payload or {}).get("action")} for r in rows]}
+@router.post("/admin/v1/audit-outbox/{outbox_id}/replay")
+def admin_outbox_replay(outbox_id: str, ctx=Depends(require_principal(["admin"], ["admin:audit:read"])), db: Session = Depends(get_db)):
+    row = db.get(AuditOutbox, outbox_id)
+    if row is None: raise not_found()
+    row.status = "pending"; row.attempts = 0; row.next_retry_at = None
+    enqueue(db, ctx, "admin.audit_outbox.replay", "audit_outbox", outbox_id); db.commit()
+    return {"id": outbox_id, "status": "pending"}

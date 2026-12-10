@@ -1,0 +1,2 @@
+# ADMIN scope 覆盖
+agents:write=/admin/v1/agents+/agents*；providers:write=/admin/v1/providers CRUD(禁用)；admin:principals=创建/列表/停用/撤销；admin:credentials=签发/轮换/撤销；admin:config=GET/PATCH(reason)；admin:tasks:read=跨 owner 查询/Artifact 列表；admin:tasks:create-for=代创建；admin:tasks:cancel=取消(reason)；admin:tasks:transfer=转交(reason)；admin:artifacts:delete=删除；admin:audit:read=审计/outbox metrics/死信/重放。全部服务端 scope 检查+审计。未实现：无（路由层）；PG 实测 NOT RUN。

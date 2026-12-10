@@ -67,6 +67,24 @@ def upgrade():
         b.create_unique_constraint("uq_task_owner_idempotency",
                                    ["owner_principal_id", "idempotency_key"])
     op.create_index("ix_tasks_owner", "tasks", ["owner_principal_id"])
+    op.add_column("audit_log", sa.Column("dedupe_key", sa.String(128), nullable=True))
+    op.create_unique_constraint("uq_audit_log_dedupe", "audit_log", ["dedupe_key"])
+    with op.batch_alter_table("tasks") as b:
+        b.create_foreign_key("fk_tasks_owner", "principals", ["owner_principal_id"], ["id"], ondelete="SET NULL")
+        b.create_foreign_key("fk_tasks_created_by", "principals", ["created_by_principal_id"], ["id"], ondelete="SET NULL")
+    op.create_table("bootstrap_state",
+        sa.Column("id", sa.Integer, primary_key=True),
+        sa.Column("admin_principal_id", sa.String(64)),
+        sa.Column("created_at", sa.DateTime(timezone=True)))
+    op.create_table("providers",
+        sa.Column("id", sa.String(64), primary_key=True),
+        sa.Column("name", sa.String(200), nullable=False, unique=True),
+        sa.Column("status", sa.String(32), nullable=False, server_default="active"),
+        sa.Column("created_at", sa.DateTime(timezone=True)))
+    op.create_table("system_config",
+        sa.Column("key", sa.String(200), primary_key=True),
+        sa.Column("value", sa.JSON, nullable=False, server_default="{}"),
+        sa.Column("updated_at", sa.DateTime(timezone=True)))
 
 def downgrade():
     bind = op.get_bind()
@@ -82,4 +100,10 @@ def downgrade():
         for col in ["owner_principal_id", "created_by_principal_id", "execution_id", "lease_id",
                     "content_digest", "claim_count", "deadline_at", "cancel_requested"]:
             b.drop_column(col)
+    op.drop_table("system_config"); op.drop_table("providers"); op.drop_table("bootstrap_state")
+    with op.batch_alter_table("tasks") as b:
+        b.drop_constraint("fk_tasks_owner", type_="foreignkey")
+        b.drop_constraint("fk_tasks_created_by", type_="foreignkey")
+    op.drop_constraint("uq_audit_log_dedupe", "audit_log", type_="unique")
+    op.drop_column("audit_log", "dedupe_key")
     op.drop_table("audit_outbox"); op.drop_table("credentials"); op.drop_table("principals")

@@ -94,3 +94,40 @@ def test_muse_lease_artifact_read():
     assert client.get(f"/muse/v1/tasks/{tid}/artifacts{q}", headers={"Authorization": f"Bearer {m1['token']}"}).status_code == 200
     # other muse with same lease fields: 404
     assert client.get(f"/muse/v1/tasks/{tid}/artifacts{q}", headers={"Authorization": f"Bearer {m2['token']}"}).status_code == 404
+
+def test_admin_coverage_and_bidirectional_replay_and_old_bypass_closed():
+    admin = setup_admin(); ah = {"Authorization": f"Bearer {admin}"}
+    a = mk(admin, "chatgpt"); ha = {"Authorization": f"Bearer {a['token']}"}
+    # ADMIN create-for then ChatGPT replay same key/content -> same task
+    body = {"objective": "o", "task_type": "t", "idempotency_key": "bi1"}
+    r1 = client.post("/admin/v1/tasks", json={**body, "target_owner_principal_id": a["principal_id"]}, headers=ah)
+    r2 = client.post("/chatgpt/v1/tasks", json=body, headers=ha)
+    assert r1.json()["task_id"] == r2.json()["task_id"] and r2.json()["idempotent_replay"] is True
+    # reverse: ChatGPT create, ADMIN replay
+    body2 = {"objective": "o2", "task_type": "t", "idempotency_key": "bi2"}
+    r3 = client.post("/chatgpt/v1/tasks", json=body2, headers=ha)
+    r4 = client.post("/admin/v1/tasks", json={**body2, "target_owner_principal_id": a["principal_id"]}, headers=ah)
+    assert r3.json()["task_id"] == r4.json()["task_id"]
+    # admin coverage routes
+    assert client.get("/admin/v1/agents", headers=ah).status_code == 200
+    assert client.post("/admin/v1/providers", json={"name": "p1"}, headers=ah).status_code == 201
+    assert client.get("/admin/v1/providers", headers=ah).status_code == 200
+    assert client.patch("/admin/v1/config/k", json={"value": {"x": 1}, "reason": "r"}, headers=ah).status_code == 200
+    assert client.get("/admin/v1/config/k", headers=ah).status_code == 200
+    assert client.get("/admin/v1/principals", headers=ah).status_code == 200
+    assert client.get("/admin/v1/tasks", headers=ah).status_code == 200
+    assert client.get("/admin/v1/audit-outbox/metrics", headers=ah).status_code == 200
+    # chatgpt cannot use admin routes; bootstrap token not a business credential
+    assert client.get("/admin/v1/tasks", headers=ha).status_code == 403
+    assert client.get("/agents", headers={"Authorization": "Bearer test-bootstrap-not-a-real-secret"}).status_code == 401
+    assert client.get("/tasks", headers=ha).status_code == 403
+    # transfer + cancel with reason
+    b = mk(admin, "chatgpt")
+    tid = r1.json()["task_id"]
+    assert client.post(f"/admin/v1/tasks/{tid}/transfer", json={"target_principal_id": b["principal_id"], "reason": "r"}, headers=ah).status_code == 200
+    assert client.get(f"/chatgpt/v1/tasks/{tid}", headers=ha).status_code == 404
+    assert client.post(f"/admin/v1/tasks/{tid}/cancel", json={"reason": "r"}, headers=ah).json()["status"] == "cancelled"
+    # openapi contains p0b routes from real app
+    paths = client.get("/openapi.json").json()["paths"]
+    for prefix in ["/chatgpt/v1/tasks", "/muse/v1/tasks/{task_id}/artifacts", "/admin/v1/principals"]:
+        assert prefix in paths, prefix

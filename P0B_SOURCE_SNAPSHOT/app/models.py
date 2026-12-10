@@ -65,6 +65,7 @@ class AuditLog(Base):
     action: Mapped[str] = mapped_column(String(100), nullable=False)
     agent_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    dedupe_key: Mapped[str | None] = mapped_column(String(128), nullable=True, unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 # --- Task infrastructure (full-project build) -------------------------------
@@ -92,8 +93,8 @@ class Task(Base):
     payload: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)  # constraints, inputs, output requirements
     provider_ref: Mapped[str | None] = mapped_column(String(200), nullable=True)  # adapter-side reference after dispatch
     idempotency_key: Mapped[str | None] = mapped_column(String(200), nullable=True)
-    owner_principal_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
-    created_by_principal_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    owner_principal_id: Mapped[str | None] = mapped_column(ForeignKey("principals.id", ondelete="SET NULL"), nullable=True, index=True)
+    created_by_principal_id: Mapped[str | None] = mapped_column(ForeignKey("principals.id", ondelete="SET NULL"), nullable=True)
     execution_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     lease_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     claim_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -239,3 +240,24 @@ class AuditOutbox(Base):
     next_retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class BootstrapState(Base):
+    """Single-row lock: PK=1 insert succeeds exactly once (atomic bootstrap)."""
+    __tablename__ = "bootstrap_state"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    admin_principal_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+class Provider(Base):
+    __tablename__ = "providers"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(200), nullable=False, unique=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="active")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+class SystemConfig(Base):
+    __tablename__ = "system_config"
+    key: Mapped[str] = mapped_column(String(200), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
