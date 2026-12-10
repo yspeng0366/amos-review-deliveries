@@ -14,7 +14,7 @@
 - src/004_conversation_locks.py 689B sha256=1dae64eda4d94a0436343144dbf75b1c4bd316c27d3f5dbe41f9110fc08e85ad https://raw.githubusercontent.com/yspeng0366/amos-review-deliveries/master/src/004_conversation_locks.py
 - src/005_submitted_ms_bigint.py 642B sha256=d6183c44657c15dea000dc99df3f08aa7e9f7be8efffff44240feb3398f5a39b https://raw.githubusercontent.com/yspeng0366/amos-review-deliveries/master/src/005_submitted_ms_bigint.py
 - DESIGN.md 946B sha256=34e6100215e8ee323f51e6938972f0a9cd3847179ee0c4b7250675f4c1e2b53f https://raw.githubusercontent.com/yspeng0366/amos-review-deliveries/master/DESIGN.md
-- INVENTORY.md 512B sha256=91d88b3a62cbb9b63c3bf49888aaea144e983c9362c5f1b7edbb8609b50f247a https://raw.githubusercontent.com/yspeng0366/amos-review-deliveries/master/INVENTORY.md
+- INVENTORY.md 613B sha256=91d88b3a62cbb9b63c3bf49888aaea144e983c9362c5f1b7edbb8609b50f247a https://raw.githubusercontent.com/yspeng0366/amos-review-deliveries/master/INVENTORY.md
 - ALL_SOURCE.txt 83801B sha256=4e238d010b8f0c2d17668c751c9d1a9547740de0e35542664db1ae62efc7ba5a https://raw.githubusercontent.com/yspeng0366/amos-review-deliveries/master/ALL_SOURCE.txt
 - review-bridge-stage1.zip 76002B sha256=aa21258d73b214925f0d8ad734f4f45b58e32e35f8f6c839b652c89490053de9 https://raw.githubusercontent.com/yspeng0366/amos-review-deliveries/master/review-bridge-stage1.zip
 - SHA256SUMS.txt https://raw.githubusercontent.com/yspeng0366/amos-review-deliveries/master/SHA256SUMS.txt
