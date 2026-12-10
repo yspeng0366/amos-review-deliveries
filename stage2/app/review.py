@@ -37,7 +37,9 @@ def create(b:Create,db:Session=Depends(get_db)):
     t=ReviewTask(**b.model_dump()); db.add(t); db.add(AuditLog(action="review.create",detail={"task_id":b.task_id}))
     try: db.commit()
     except IntegrityError as e:
-        if 'uq_review_version' not in str(e.orig): db.rollback(); raise
+        cn=getattr(getattr(e.orig,'diag',None),'constraint_name',None)
+        ok=(cn=='uq_review_version') or ('review_tasks.task_id' in str(e.orig) and 'review_tasks.version_id' in str(e.orig))
+        if not ok: db.rollback(); raise
         db.rollback(); e=db.query(ReviewTask).filter_by(task_id=b.task_id,version_id=b.version_id).first()
         if e and e.source_sha==b.source_sha: return out(e)
         raise HTTPException(409,"version conflict")
