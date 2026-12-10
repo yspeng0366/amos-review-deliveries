@@ -15,7 +15,11 @@ class Create(BaseModel):
  def _sha(cls,v):
   if not re.fullmatch(r"[0-9a-f]{64}",v): raise ValueError("sha256 hex required")
   return v
-class Submit(BaseModel): version_id:str=Field(min_length=1,max_length=64); source_sha:str=Field(pattern=r"^[0-9a-f]{64}$"); verdict:str; findings:list[str]=Field(default_factory=list,max_length=50); evidence_refs:list[str]=Field(default_factory=list,max_length=50); spec_version:str=Field(default="1",max_length=32)
+class Submit(BaseModel): version_id:str=Field(min_length=1,max_length=64); source_sha:str=Field(pattern=r"^[0-9a-f]{64}$"); verdict:str; findings:list[str]=Field(default_factory=list,max_length=50); evidence_refs:list[str]=Field(default_factory=list,max_length=50)
+ @field_validator('findings','evidence_refs')
+ @classmethod
+ def _items(cls,v):
+  assert all(isinstance(x,str) and x.strip() and len(x)<=2000 for x in v); return v; spec_version:str=Field(default="1",max_length=32)
 def out(t): return {"id":t.id,"task_id":t.task_id,"version_id":t.version_id,"source_sha":t.source_sha,"state":t.state,"rework_task_id":t.rework_task_id}
 @r.post("/reviews",status_code=201)
 def create(b:Create,db:Session=Depends(get_db)):
@@ -26,7 +30,7 @@ def create(b:Create,db:Session=Depends(get_db)):
     t=ReviewTask(**b.model_dump()); db.add(t); db.add(AuditLog(action="review.create",detail={"task_id":b.task_id}))
     try: db.commit()
     except IntegrityError as e:
-        if 'uq_review_version' not in str(e.orig) and 'review_tasks' not in str(e.orig): db.rollback(); raise
+        if 'uq_review_version' not in str(e.orig): db.rollback(); raise
         db.rollback(); e=db.query(ReviewTask).filter_by(task_id=b.task_id,version_id=b.version_id).first()
         if e and e.source_sha==b.source_sha: return out(e)
         raise HTTPException(409,"version conflict")
