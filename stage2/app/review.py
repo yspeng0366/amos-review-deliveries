@@ -15,11 +15,18 @@ class Create(BaseModel):
  def _sha(cls,v):
   if not re.fullmatch(r"[0-9a-f]{64}",v): raise ValueError("sha256 hex required")
   return v
-class Submit(BaseModel): version_id:str=Field(min_length=1,max_length=64); source_sha:str=Field(pattern=r"^[0-9a-f]{64}$"); verdict:str; findings:list[str]=Field(default_factory=list,max_length=50); evidence_refs:list[str]=Field(default_factory=list,max_length=50)
- @field_validator('findings','evidence_refs')
- @classmethod
- def _items(cls,v):
-  assert all(isinstance(x,str) and x.strip() and len(x)<=2000 for x in v); return v; spec_version:str=Field(default="1",max_length=32)
+class Submit(BaseModel):
+    version_id:str=Field(min_length=1,max_length=64)
+    source_sha:str=Field(pattern=r"^[0-9a-f]{64}$")
+    verdict:str
+    findings:list[str]=Field(default_factory=list,max_length=50)
+    evidence_refs:list[str]=Field(default_factory=list,max_length=50)
+    spec_version:str=Field(default="1",max_length=32)
+    @field_validator('findings','evidence_refs')
+    @classmethod
+    def _items(cls,v):
+        if not all(isinstance(x,str) and x.strip() and len(x)<=2000 for x in v): raise ValueError("bad item")
+        return v
 def out(t): return {"id":t.id,"task_id":t.task_id,"version_id":t.version_id,"source_sha":t.source_sha,"state":t.state,"rework_task_id":t.rework_task_id}
 @r.post("/reviews",status_code=201)
 def create(b:Create,db:Session=Depends(get_db)):
