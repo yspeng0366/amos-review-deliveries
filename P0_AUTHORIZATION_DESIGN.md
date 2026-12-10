@@ -6,19 +6,24 @@
 三类 principal：`chatgpt`、`muse`、`admin`。表 `principals`(id UUID, type, display_name, status, created_at) 与 `credentials`(id, principal_id, token_hash, pepper_version, audience=`amos-hub`, scopes, issued_at, expires_at, revoked_at, rotation_version, last_used_at)。
 - 不透明 Token 原文仅签发时出现一次；库中存 HMAC-SHA256(token, pepper)，**pepper 不存数据库**，由环境/密钥管理注入，带 pepper_version 支持双版本并行校验的安全轮换：新签发用新版本，旧版本凭据在过期/撤销后退役。
 - 轮换：签发新凭据（rotation_version+1）→ 旧凭据设短宽限过期 → 撤销旧凭据，全程审计。
-- 过期 410 credential_expired；无效/撤销/audience 不符 401；scope 不足或 principal_type 不匹配 403。
+- 过期状态码存在冻结合同冲突（主规格/Schema/一致性报告与矩阵 §5 为 410 credential_expired，矩阵 §10 表为 401），见 P0_CONTRACT_CONFLICTS.md CC-01；合同层裁定前不实现认证过期语义，本设计暂以 410 为待裁定占位。无效/撤销/audience 不符 401；scope 不足或 principal_type 不匹配 403。
 
-## 2. ADMIN scope 与管理 API 映射（R5）
-| scope | API | 说明 |
-|---|---|---|
-| admin:principals | POST/GET /admin/v1/principals、PATCH status | 创建/停用 principal |
-| admin:credentials | POST /admin/v1/principals/{id}/credentials、DELETE /admin/v1/credentials/{id} | 签发/撤销凭据 |
-| admin:tasks:read | GET /admin/v1/tasks、GET /admin/v1/tasks/{id} | 跨 owner 只读 |
-| admin:tasks:create-for | POST /admin/v1/tasks（显式 target owner） | 代创建，见 §5 |
-| admin:tasks:cancel | POST /admin/v1/tasks/{id}/cancel | 强制取消，记原因 |
-| admin:tasks:transfer | POST /admin/v1/tasks/{id}/transfer | 任务转交，见 §4 |
-| admin:audit:read | GET /admin/v1/audit-logs | 审计查询 |
-ADMIN 全部操作审计；Gateway 不暴露 ADMIN/Muse 凭据与管理接口。
+## 2. ADMIN scope 与管理 API 映射（R5/R11，依据冻结权限矩阵 §4/§9）
+全部仅 principal_type=admin、独立管理入口、Gateway 不暴露、不代理 ADMIN 凭据；成功与拒绝均审计（字段见 §7）；对象级条件：目标对象存在性对 ADMIN 可见但操作须记原因（取消/转交/撤销/配置变更必填 reason）。
+| 能力（矩阵行） | scope | method + path | 对象级条件 |
+|---|---|---|---|
+| Agent Registry 管理（#14） | agents:write | POST/GET/PATCH/DELETE /admin/v1/agents[/{id}] | agent 存在；删除须无在途任务或强制标记 |
+| Provider 管理（#15） | providers:write | POST/GET/PATCH/DELETE /admin/v1/providers[/{id}] | Provider 凭据永不下发 ChatGPT/Muse，响应脱敏 |
+| 全局审计读取（#16） | admin:audit:read | GET /admin/v1/audit-logs | 只读；过滤参数不含敏感内容 |
+| principal 创建/停用/撤销（#17） | admin:principals | POST/GET /admin/v1/principals；PATCH /admin/v1/principals/{id}；POST /admin/v1/principals/{id}/revoke | 被撤销者不能自恢复；撤销写 revoked_at |
+| credential 签发/轮换/撤销 | admin:credentials | POST /admin/v1/principals/{id}/credentials；POST /admin/v1/credentials/{id}/rotate；DELETE /admin/v1/credentials/{id} | 原文仅签发响应出现一次 |
+| 系统配置管理（#18） | admin:config | GET/PATCH /admin/v1/config | 变更审计含前后值摘要（非秘密）；秘密配置不可经 API 读原文 |
+| 任务跨 owner 查询（#3/#11） | admin:tasks:read | GET /admin/v1/tasks[/{id}]、GET /admin/v1/tasks/{id}/artifacts[/{aid}/download] | 跨 owner 只读+审计 |
+| 任务代创建（#1/§6） | admin:tasks:create-for | POST /admin/v1/tasks（显式 target owner） | 见 §5 幂等 |
+| 任务取消（#13） | admin:tasks:cancel | POST /admin/v1/tasks/{id}/cancel | 必填 reason；状态机规则同外部取消 |
+| 任务转交（§9） | admin:tasks:transfer | POST /admin/v1/tasks/{id}/transfer | 指定目标 principal+reason；终态默认只读转交；租约不受影响 |
+| Artifact 删除/保留策略（矩阵 §8） | admin:artifacts:delete | DELETE /admin/v1/tasks/{id}/artifacts/{aid} | 不破坏审计元数据 |
+禁止项（#19/#20）：直连 Redis、执行 Shell 对所有 principal 拒绝；ADMIN 业务权限不等于 Shell/Redis/DB 直连，运维走带外通道。未在冻结矩阵授权的管理能力不新增。
 
 **ADMIN_BOOTSTRAP_TOKEN**：仅一次性 ADMIN 凭据初始化/引导机制，不作 ChatGPT/Muse 身份，不作永久业务 API 旁路。流程：首次启动以其调用初始化端点创建首个 admin principal+正式凭据 → 立即停用 bootstrap（配置移除/开关关闭，审计记录）→ 后续仅正式凭据。Break-glass 如确需：单独开关、启用须双人/用户确认、时限≤1h、自动过期、全程审计、事后轮换；不得隐式沿用旧 Bearer 认证。
 
@@ -45,7 +50,7 @@ ChatGPT detail/list/events/result/Artifact/cancel：`WHERE id=? AND owner_princi
 ## 7. 全链路审计（R6）
 成功与拒绝均审计。字段：principal_id, principal_type, action, resource_type, resource_id, correlation_id, execution_id, outcome, failure_reason, created_at。不记 Token/密码/API Key/Cookie/完整 payload/Artifact 内容。
 - 写入型操作：业务状态变更+事件+审计同事务提交。
-- 审计写入失败：事务回滚、API 返回 503（不静默丢弃关键安全记录、不产生无审计的状态变更）；只读拒绝审计失败时仍返回原拒绝响应并告警重试入队。
+- 审计可靠性（R13，详见 P0_AUDIT_RELIABILITY_DESIGN.md）：写入型操作业务+事件+审计同事务，审计失败事务回滚、API 503；只读成功/拒绝审计经 PostgreSQL 事务性 outbox 持久化（与请求处理同库落盘后异步投递 audit_logs），禁止进程内内存队列作唯一重试。DB/outbox 不可用时：写入型与敏感只读（跨 owner 查询、Artifact 下载、审计读取）返回 503 拒绝服务；普通只读拒绝仍返回原 404/403 但必须先成功写 outbox，否则 503。不得忽略审计错误宣称审计完整。
 - 越权 404 外部响应一致，内部审计记真实拒绝原因。
 
 ## 8. 迁移边界与完整性（R7）

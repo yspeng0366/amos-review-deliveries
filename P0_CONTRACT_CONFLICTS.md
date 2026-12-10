@@ -1,0 +1,12 @@
+# P0 冻结合同冲突记录
+
+## CC-01 凭据过期状态码：410 vs 401（待合同层裁定）
+| 文件 | 位置 | 语义 |
+|---|---|---|
+| 主规格 AMOS_CHATGPT_MUSE_INTEGRATION_TECHNICAL_PLAN_V3.md | §3.4/§9 错误表（行 189/243/265/650） | 过期 410 credential_expired |
+| schemas/error-envelope-v1.json、chatgpt-api-v1.json、muse-api-v1.json | code→http 映射 | credential_expired: 410 |
+| 权限矩阵 AMOS_CHATGPT_MUSE_PERMISSION_MATRIX_V3.md | §5 认证顺序（行 110） | 已过期 410 credential_expired |
+| 权限矩阵同文件 | §10 错误语义表（行 163） | 无凭据/无效/已撤销/**已过期**/audience 错误统一 401 |
+| 一致性报告 | V3.1 逐项关闭④ | 凭据过期 410（矩阵认证顺序、ST-04） |
+冲突性质：同一冻结文件内部（矩阵 §5 vs §10）及矩阵 §10 与其余全部冻结文件不一致。影响：认证中间件过期分支、ST-04 断言、客户端轮换提示逻辑。
+处置：不擅自修改冻结合同；P0-B 认证过期语义实现暂停等待合同层正式裁定（建议裁定 410 并修订矩阵 §10，或裁定 401 并同步主规格/Schema/ST-04，二选一须走合同修订流程）。其余 P0-B 设计不受影响。
