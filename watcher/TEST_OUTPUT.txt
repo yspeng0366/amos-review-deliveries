@@ -4,9 +4,13 @@ test_bootstrap_and_duplicate (__main__.T2.test_bootstrap_and_duplicate) ... ok
 test_compare_failure_preserves_cursor (__main__.T2.test_compare_failure_preserves_cursor) ... ok
 test_head_fetch_failure (__main__.T2.test_head_fetch_failure) ... ok
 test_lock_contention (__main__.T2.test_lock_contention) ... ok
+test_compare_failure_preserves_cursor (__main__.T3.test_compare_failure_preserves_cursor) ... ok
+test_lock_contention (__main__.T3.test_lock_contention) ... ok
+test_lock_release_after_exception (__main__.T3.test_lock_release_after_exception) ... ok
+test_multi_commit_order (__main__.T3.test_multi_commit_order) ... ok
 
 ----------------------------------------------------------------------
-Ran 6 tests in 0.048s
+Ran 10 tests in 0.061s
 
 OK
 compare failed, cursor preserved: RuntimeError
@@ -16,3 +20,9 @@ no new delivery (abc123)
 compare failed, cursor preserved: RuntimeError
 fetch failed, retry next minute: RuntimeError
 another run in progress, skipping
+compare failed, cursor preserved: RuntimeError
+another run in progress, skipping
+fetch failed, retry next minute: RuntimeError
+fetch failed, retry next minute: RuntimeError
+NEW delivery b files=0 status=DETECTED_NOT_REVIEWED
+NEW delivery c files=0 status=DETECTED_NOT_REVIEWED
