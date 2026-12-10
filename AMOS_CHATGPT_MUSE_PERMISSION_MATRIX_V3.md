@@ -38,7 +38,7 @@
 | `tasks:cancel-own` | 取消自己有权取消的任务 | `POST /chatgpt/v1/tasks/{task_id}/cancel` |
 | `artifacts:read-own` | 下载自己任务的 Artifact | `GET /chatgpt/v1/artifacts/{artifact_id}/download` |
 
-明确不授予：`tasks:claim`、`tasks:execute`、`artifacts:upload`、`agents:write`、`providers:write`、`audit:read-global`、`identities:revoke`、`system:config-write`。
+明确不授予：`tasks:claim`、`tasks:execute`、`artifacts:write`、`agents:write`、`providers:write`、`audit:read-global`、`identities:revoke`、`system:config-write`。
 
 ### 3.2 Muse Service Identity
 | 属性 | 定义 |
@@ -52,7 +52,7 @@
 |---|---|---|
 | `tasks:claim` | 从授权池领取并 ack | `POST /muse/v1/tasks/claim`、`POST /muse/v1/tasks/{task_id}/ack` |
 | `tasks:execute` | 续租、进度、结果、释放、失败报告 | `renew` / `progress` / `result` / `release` |
-| `artifacts:upload` | 向当前租约任务上传 Artifact | `POST /muse/v1/tasks/{task_id}/artifacts` |
+| `artifacts:write` | 向当前租约任务上传 Artifact | `POST /muse/v1/tasks/{task_id}/artifacts` |
 
 明确不授予：`tasks:create`（V1 默认）、`tasks:read-own`、`tasks:cancel-own`、`artifacts:read-own`、`agents:write`、`providers:write`、`audit:read-global`、`identities:revoke`、`system:config-write`。
 说明：Muse 读任务内容是领取响应的一部分，不是任意查询权；查看已领取任务详情必须同时满足有效租约；租约过期或被回收后立即失去该任务读写权；不得冒充另一执行者续租或回传。
@@ -90,7 +90,7 @@ ADMIN 在 AMOS 管理 API 范围内全权，但仍须逐条审计；该全权不
 | 6 | 续租 | 拒绝 | 条件允许 | 条件允许 | 查 `tasks:execute`；仅当前 lease_owner；旧 fencing 拒绝；终态拒绝 |
 | 7 | 提交进度 | 拒绝 | 条件允许 | 条件允许 | 查 `tasks:execute`；校验租约与 fencing；限长；只写事件不写最终结果 |
 | 8 | 回传结果 | 拒绝 | 条件允许 | 条件允许 | 查 `tasks:execute`；校验租约、fencing、状态、result 幂等；事务内写结果与状态 |
-| 9 | 上传 Artifact | 拒绝 | 条件允许 | 条件允许 | 查 `artifacts:upload`；强制绑定当前租约 task_id；校验类型、大小、SHA256 |
+| 9 | 上传 Artifact | 拒绝 | 条件允许 | 条件允许 | 查 `artifacts:write`；强制绑定当前租约 task_id；校验类型、大小、SHA256 |
 | 10 | 下载自己的 Artifact | 条件允许 | 条件允许 | 允许 | ChatGPT 查 `artifacts:read-own` 且经任务 owner 联表校验；Muse 仅限当前租约任务 Artifact |
 | 11 | 下载他人 Artifact | 拒绝 | 拒绝 | 允许 | owner/租约条件不满足统一 `404`，不泄露是否存在 |
 | 12 | 取消自己的任务 | 条件允许 | 拒绝 | 允许 | ChatGPT 查 `tasks:cancel-own` 且 owner 成立；再按状态机判可取消性 |
@@ -126,7 +126,7 @@ UPDATE tasks SET status = :next_status WHERE id = :task_id
 ```
 
 ## 6. Owner 绑定规则
-- **创建时**：从认证上下文取 `principal_id`，服务端写 `owner_principal_id`（可同时写 `owner_principal_type`）；`requester` 只作显示名；客户端 owner 字段忽略或 `422` 拒绝，二选一写死合同；ADMIN 代创建必须显式指定目标 owner 并审计，不得默认写成 ADMIN 再让 ChatGPT 读。
+- **创建时**：从认证上下文取 `principal_id`，服务端写 `owner_principal_id`（可同时写 `owner_principal_type`）；`requester` 只作显示名；客户端 owner/lease/status/fencing 字段一律 `422` 拒绝（additionalProperties:false）；ADMIN 代创建必须显式指定目标 owner 并审计，不得默认写成 ADMIN 再让 ChatGPT 读。
 - **读取时**：列表、单任务、事件、结果、Artifact 列表均先带 owner 条件；Artifact 下载经任务 owner 联表；分页/排序/搜索参数不得绕过 owner；缓存键必须含 principal/owner 维度防串读。
 - **修改时**：ChatGPT 取消须先满足 owner；ChatGPT/Muse 均不能改 owner、租约、fencing、执行者（Muse 仅租约内改执行字段）；终态 owner 与结果不可被普通主体改写。
 - **不可变原则**：owner 创建后默认不可变，唯一例外为第 9 节转交；转交不改历史审计原 owner；转交后原 owner 默认失权；共享读取须单独设计 share 模型，不得复用转交。
@@ -136,7 +136,7 @@ UPDATE tasks SET status = :next_status WHERE id = :task_id
 目标唯一性范围：`(owner_principal_id, idempotency_key)`，即 `principal_id + idempotency_key` 复合唯一。
 - 同 principal 同 key 同请求返回原任务；同 key 不同请求体返回 `409`（须存请求摘要判定）。
 - 不同 principal 同 key 创建各自独立任务，幂等响应不得泄露对方任务 ID 或状态。
-- key 缺失时拒绝或服务端生成，二选一写死；key 长度与字符集在 Schema 限制；ADMIN 代创建以目标 owner 为幂等范围并记操作者。
+- key 可选；缺失时不去重（每次新建），提供时按 principal_id+key 去重；key 长度与字符集在 Schema 限制；ADMIN 代创建以目标 owner 为幂等范围并记操作者。
 
 | 操作 | 幂等范围 | 说明 |
 |---|---|---|

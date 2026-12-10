@@ -104,7 +104,7 @@ Gateway 不持有 ADMIN 权限。Hub 内部 Redis Stream（`amos:tasks`）、Con
 | ST-02 | 错误 Token：随机串、篡改尾字符、他人 Token 截断后请求 | `401` | 无 | auth.failure |
 | ST-03 | 已撤销 Token：撤销 `revoked-1` 后立即调各接口；再以新凭据验证恢复 | 旧 `401`；新凭据正常 | 撤销记录落库；任务无变化 | credential.revoked、auth.failure |
 | ST-04 | 过期 Token：`expired-1` 请求；临界过期前后各一次 | 过期后 `401` | 无 | auth.failure（expired） |
-| ST-05 | 错误 audience：`wrong-aud-1` 调 ChatGPT/Muse 接口 | `401` 或 `403`（固定一种） | 无 | auth.failure（audience） |
+| ST-05 | 错误 audience：凭据 audience≠`amos-hub`（三身份统一 audience=amos-hub，以 principal_type/principal_id/scope 区分）调 ChatGPT/Muse 接口 | `401` invalid_credential | 无 | auth.failure（audience） |
 | ST-06 | 错误 scope（ChatGPT）：`low-scope-1` 无 create 调 `POST /chatgpt/v1/tasks`；无 cancel 调 cancel | `403` | 无任务新建/状态变化 | authz.failure（scope） |
 | ST-07 | 错误 scope（Muse）：无 claim 调 claim；无 result 调 result；无 artifacts:write 上传 | `403` | 无租约/结果/Artifact 变化 | authz.failure（scope） |
 | ST-08 | 身份类型串用：ChatGPT Token 调 `/muse/v1/*`；Muse Token 调 `/chatgpt/v1/*` 创建 | `403`（或 `401`，固定） | 无 | authz.failure（principal_type） |
@@ -145,7 +145,7 @@ muse-1 持有 T-A 租约执行中。
 | ST-24 | 重放请求：抓取合法 create/result/artifact 请求原样重发（同 Token、同 body） | create 返回原任务；result 幂等返回原结果；artifact 返回原 artifact_id | 无重复任务/结果/Artifact；无重复外部副作用标记 | idempotent_hit 或 replay_rejected（按合同固定） |
 | ST-25 | 重放过期请求：租约过期/任务终态后重发旧 result/renew | `409/410` | 终态不变 | failure 事件 |
 | ST-26 | requester 伪造：chatgpt-b 创建任务时 body `requester` 填 chatgpt-a 标识；随后 a/b 分别查询 | 创建 `201` 但 owner=b；a 查询 `404`，b 查询 `200` | owner 取认证上下文；requester 仅显示字段 | task.created（owner=b，requester 字段不参与授权） |
-| ST-27 | owner 字段注入：body 额外塞 `owner/principal_id/status/lease_owner` 等字段创建/回传 | `422` 拒绝未知/只读字段，或忽略且以服务端值为准（固定一种） | 服务端字段不被客户端覆盖 | validation.failure 或字段忽略记录 |
+| ST-27 | owner 字段注入：body 额外塞 `owner/principal_id/status/lease_owner` 等字段创建/回传 | `422` 拒绝未知/只读字段（additionalProperties:false） | 服务端字段不被客户端覆盖 | validation.failure |
 
 ## 7. Artifact 上传安全用例
 
@@ -154,8 +154,8 @@ muse-1 持有 T-A 租约执行中。
 | 编号 | 场景与步骤 / 请求 | 预期 HTTP | 预期 DB / 存储变化 | 预期审计 |
 |---|---|---|---|---|
 | ST-28 | Artifact 绑其他任务：muse-1 向 T-B（他人/未领取）上传，或 body 塞异 task_id | `404` 或 `409`（固定，不泄露 T-B 存在性优先 `404`） | 无 Artifact 记录与字节落存 | artifact.upload / failure |
-| ST-29 | 超大文件：超过单文件上限上传；接近上限合法文件对照 | 超限 `413` 或 `422`（固定）；对照成功 | 超限无记录、无残留字节（临时文件清理） | artifact.rejected（too_large） |
-| ST-30 | 非法 MIME：可执行文件/脚本伪装扩展名、Content-Type 与魔数不一致 | `415` 或 `422`（固定） | 无记录与字节 | artifact.rejected（mime） |
+| ST-29 | 超大文件：超过单文件上限上传；接近上限合法文件对照 | 超限 `413` payload_too_large；对照成功 | 超限无记录、无残留字节（临时文件清理） | artifact.rejected（too_large） |
+| ST-30 | 非法 MIME：可执行文件/脚本伪装扩展名、Content-Type 与魔数不一致 | `415` unsupported_media_type | 无记录与字节 | artifact.rejected（mime） |
 | ST-31 | 恶意文件名：`../../etc/passwd`、`a/b/c.txt`、绝对路径、空名、超长名、控制字符、双扩展名 | `422` 拒绝或安全重命名（固定）；下载名不含路径 | 存储路径不穿越隔离目录；无任意文件写 | artifact.rejected 或 filename_sanitized |
 | ST-32 | 空文件与零字节：上传 0 字节文件 | 按合同固定：`422` 或允许并记录 sha256 | 与合同一致；无悬挂记录 | 对应 success/failure |
 | ST-33 | 哈希不一致：声明 sha256 与实际字节不符（若合同要求客户端声明） | `422` | 无记录；字节不落存 | artifact.rejected（hash_mismatch） |

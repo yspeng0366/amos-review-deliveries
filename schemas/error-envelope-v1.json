@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "amos/error-envelope-v1",
   "title": "AMOS Error Envelope v1",
+  "contract_version": "1.0",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -11,7 +12,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "1"
+      "const": "1.0"
     },
     "correlation_id": {
       "type": "string",
@@ -30,13 +31,18 @@
         "code": {
           "type": "string",
           "enum": [
-            "validation_error",
-            "unauthenticated",
-            "forbidden",
+            "bad_request",
+            "invalid_credential",
+            "insufficient_scope",
             "not_found",
             "state_conflict",
+            "stale_fencing_token",
+            "result_not_ready",
+            "credential_expired",
             "lease_expired",
-            "schema_validation_failed",
+            "payload_too_large",
+            "unsupported_media_type",
+            "validation_failed",
             "rate_limited",
             "internal_error",
             "service_unavailable"
@@ -55,6 +61,8 @@
             404,
             409,
             410,
+            413,
+            415,
             422,
             429,
             500,
@@ -69,5 +77,22 @@
         }
       }
     }
+  },
+  "code_http_mapping": {
+    "bad_request": 400,
+    "invalid_credential": 401,
+    "insufficient_scope": 403,
+    "not_found": 404,
+    "state_conflict": 409,
+    "stale_fencing_token": 409,
+    "result_not_ready": 409,
+    "credential_expired": 410,
+    "lease_expired": 410,
+    "payload_too_large": 413,
+    "unsupported_media_type": 415,
+    "validation_failed": 422,
+    "rate_limited": 429,
+    "internal_error": 500,
+    "service_unavailable": 503
   }
 }

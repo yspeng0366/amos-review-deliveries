@@ -161,9 +161,9 @@ Scope 命名：`<resource>:<action>`，令牌只携带最小集合，Hub 按接�
 | Scope | 授予对象 | 对应能力 |
 |---|---|---|
 | `tasks:create` | ChatGPT（ADMIN 隐含全部） | `POST /chatgpt/v1/tasks` |
-| `tasks:read_own` | ChatGPT | 查自己任务/事件/结果 |
-| `tasks:cancel_own` | ChatGPT | 取消自己任务 |
-| `artifacts:read_own` | ChatGPT | 列/下载自己 Artifact |
+| `tasks:read-own` | ChatGPT | 查自己任务/事件/结果 |
+| `tasks:cancel-own` | ChatGPT | 取消自己任务 |
+| `artifacts:read-own` | ChatGPT | 列/下载自己 Artifact |
 | `tasks:claim` | Muse | claim / ack |
 | `tasks:execute` | Muse | renew / progress / result / release |
 | `artifacts:write` | Muse | 上传 Artifact |
@@ -376,10 +376,10 @@ ChatGPT/Muse 身份不得发起转交。
  "idempotent_replay":false,"correlation_id":"...-uuid"}
 ```
 
-错误：`400` 参数格式错；`422` Schema/枚举/超限；`409` 幂等 payload 冲突提示（见 §4.2 的标记策略，二选一实现须固定并写测试）。
+错误：`400` 参数格式错；`422` Schema/枚举/超限；`409` 幂等同键不同内容冲突（§4.2）。
 
 ### 5.3 GET /chatgpt/v1/tasks/{task_id} — 查询自己任务
-身份：ChatGPT，scope `tasks:read_own`。幂等：天然（GET）。审计：`task.read`（仅跨 owner 尝试与 ADMIN 读取强制记；本人正常读可采样，实现须声明）。
+身份：ChatGPT，scope `tasks:read-own`。幂等：天然（GET）。审计：`task.read`（仅跨 owner 尝试与 ADMIN 读取强制记；本人正常读可采样，实现须声明）。
 
 响应字段：`task_id, status, status_detail, objective, task_type, required_agents,
 created_at, updated_at, deadline_at, claim_count, has_result(bool), artifact_count`。
@@ -398,12 +398,12 @@ created_at, updated_at, deadline_at, claim_count, has_result(bool), artifact_cou
 ### 5.4 GET /chatgpt/v1/tasks/{task_id}/events — 任务事件
 身份/scope 同 §5.3。分页（§5.0）。事件字段：`event_id, task_id, type, actor_principal_id,
 created_at, detail(object, 脱敏)`。`type` 枚举：`created/claimed/acked/progress/result/
-artifact_added/released/reclaimed/cancelled/timed_out/failed/transferred`。
+artifact_uploaded/released/reclaimed/cancel_requested/cancelled/timed_out/failed/transferred`。
 progress 内容以事件 `detail.message` 呈现（长度上限 §5.9）。错误：非 owner `404`。
 
 ### 5.5 GET /chatgpt/v1/tasks/{task_id}/result — 读取结果
 身份/scope 同 §5.3。任务未终态返回 `409 result_not_ready`（含当前 `status`）；
-终态返回 Result Envelope（§6）原样 + `task_id/status`。错误：非 owner `404`。
+终态返回脱敏结果视图 `{task_id,status,result:{schema_version,status,summary,output,error,artifacts,started_at,completed_at}}`，不含 lease_id/fencing_token/execution_id（P1-08）。错误：非 owner `404`。
 
 ### 5.6 POST /muse/v1/tasks/claim — 领取任务
 身份：Muse，scope `tasks:claim`。幂等：`claim_request_id`（见下）。超时：长轮询 `wait_seconds` 0–25，缺省 0。
@@ -439,8 +439,7 @@ progress 内容以事件 `detail.message` 呈现（长度上限 §5.9）。错�
 校验：任务为 `claimed`、lease_owner=请求者、lease 未过期、fencing 匹配；
 通过后转 `running`，记录 `started_at`（首次）。幂等：同 lease 重复 ack 返回 `200` 现状。
 响应：`{task_id,status:"running",lease_expires_at}`。错误：租约不符/过期 `409` 或 `410 lease_expired`；
-非 lease_owner `404`（不可见）或 `409`——实现须二选一并固定：推荐对非持有者 `404`，
-对持有者但 fencing 过期 `409 stale_fencing_token`。审计：`task.ack`。
+非 lease_owner `404`（不可见）；持有者租约已过期 `410 lease_expired`；fencing 已被新租约取代 `409 stale_fencing_token`。审计：`task.ack`。
 
 ### 5.8 POST /muse/v1/tasks/{task_id}/renew — 续租
 身份：Muse，scope `tasks:execute`。请求：`{lease_id, fencing_token}`。
@@ -451,7 +450,7 @@ progress 内容以事件 `detail.message` 呈现（长度上限 §5.9）。错�
 ### 5.9 POST /muse/v1/tasks/{task_id}/progress — 提交进度
 身份：Muse，scope `tasks:execute`。请求：`{lease_id, fencing_token, message, percent?}`。
 `message` 1–2000 字符；`percent` 0–100 可选。服务端拒绝疑似凭据内容（令牌格式正则命中返回 `422`
-并记安全审计，不落原文）。progress 只写事件，不改最终结果、不改状态（`claimed` 收到首个 progress 可自动转 `running`，与 ack 二选一固定）。
+并记安全审计，不落原文）。progress 只写事件，不改最终结果、不改状态（`claimed` 未 ack 时 progress 返回 `409`，必须先 ack 转 `running`）。
 响应 `202 {event_id, created_at}`。限流：同任务 ≥5s 间隔，超频 `429`。审计：`task.progress`。
 
 ### 5.10 POST /muse/v1/tasks/{task_id}/artifacts — 上传 Artifact
@@ -471,8 +470,8 @@ application/pdf, image/png, image/jpeg, application/zip` 起步）；文件名�
 ```
 
 幂等重放：同 `task_id+idempotency_key` 返回原 Artifact `200`，不重复存字节；
-同键不同 SHA256 返回 `409`。错误：超大 `413`（归入 §9 的 400 类说明或单独列明，实现固定）；
-非法 MIME `422`；非 lease_owner `404`；租约过期 `410`。审计：`artifact.upload`。
+同键不同 SHA256 返回 `409`。错误：超大 `413` payload_too_large；
+非法 MIME `415` unsupported_media_type；非 lease_owner `404`；租约过期 `410`。审计：`artifact.upload`。
 
 ### 5.11 POST /muse/v1/tasks/{task_id}/result — 回传结果
 身份：Muse，scope `tasks:execute`。请求体为 Result Envelope（§6）+ `lease_id`。
@@ -490,17 +489,17 @@ application/pdf, image/png, image/jpeg, application/zip` 起步）；文件名�
 幂等：已释放后同 lease 重复 release 返回 `200` 现状。审计：`task.release`（含 reason）。
 
 ### 5.13 POST /chatgpt/v1/tasks/{task_id}/cancel — 取消任务
-身份：ChatGPT，scope `tasks:cancel_own`。请求：`{reason?}`（≤500 字符）。
+身份：ChatGPT，scope `tasks:cancel-own`。请求：`{reason?}`（≤500 字符）。
 仅 owner、非终态可取消；`claimed/running` 取消后租约立即失效，
 Muse 后续 progress/result 返回 `409 state_conflict`（fencing 校验同时失败亦可，
 错误码固定为 `409` 并在 `code` 区分）。已终态取消返回 `409`（含当前状态）；
 重复取消同一已取消任务返回 `200` 现状（幂等）。非 owner `404`。审计：`task.cancel`。
 
 ### 5.14 Artifact 列表与下载（ChatGPT）
-`GET /chatgpt/v1/tasks/{task_id}/artifacts`：scope `artifacts:read_own`，分页；
+`GET /chatgpt/v1/tasks/{task_id}/artifacts`：scope `artifacts:read-own`，分页；
 项字段同 §5.10 响应（不含存储路径/桶名）。非 owner 任务 `404`。
 
-`GET /chatgpt/v1/artifacts/{artifact_id}/download`：scope `artifacts:read_own`；
+`GET /chatgpt/v1/artifacts/{artifact_id}/download`：scope `artifacts:read-own`；
 校验 owner 继承（§4.3）后流式返回字节，头：`Content-Type`（存储值）、
 `Content-Disposition: attachment; filename="<净化名>"`、`X-Artifact-Sha256`。
 禁止返回 MinIO 内部地址；如改用预签名 URL，须 owner 校验后签发、时效 ≤5 分钟、
@@ -510,12 +509,12 @@ Muse 后续 progress/result 返回 `409 state_conflict`（fencing 校验同时�
 | 方法路径 | 身份 | Scope | 成功 | 幂等键 |
 |---|---|---|---|---|
 | POST `/chatgpt/v1/tasks` | ChatGPT | tasks:create | 201/200 重放 | idempotency_key（owner 范围） |
-| GET `/chatgpt/v1/tasks/{id}` | ChatGPT | tasks:read_own | 200 | — |
-| GET `/chatgpt/v1/tasks/{id}/events` | ChatGPT | tasks:read_own | 200 | — |
-| GET `/chatgpt/v1/tasks/{id}/result` | ChatGPT | tasks:read_own | 200 | — |
-| GET `/chatgpt/v1/tasks/{id}/artifacts` | ChatGPT | artifacts:read_own | 200 | — |
-| GET `/chatgpt/v1/artifacts/{id}/download` | ChatGPT | artifacts:read_own | 200 | — |
-| POST `/chatgpt/v1/tasks/{id}/cancel` | ChatGPT | tasks:cancel_own | 200 | 状态幂等 |
+| GET `/chatgpt/v1/tasks/{id}` | ChatGPT | tasks:read-own | 200 | — |
+| GET `/chatgpt/v1/tasks/{id}/events` | ChatGPT | tasks:read-own | 200 | — |
+| GET `/chatgpt/v1/tasks/{id}/result` | ChatGPT | tasks:read-own | 200 | — |
+| GET `/chatgpt/v1/tasks/{id}/artifacts` | ChatGPT | artifacts:read-own | 200 | — |
+| GET `/chatgpt/v1/artifacts/{id}/download` | ChatGPT | artifacts:read-own | 200 | — |
+| POST `/chatgpt/v1/tasks/{id}/cancel` | ChatGPT | tasks:cancel-own | 200 | 状态幂等 |
 | POST `/muse/v1/tasks/claim` | Muse | tasks:claim | 200 | claim_request_id |
 | POST `/muse/v1/tasks/{id}/ack` | Muse | tasks:claim | 200 | lease 幂等 |
 | POST `/muse/v1/tasks/{id}/renew` | Muse | tasks:execute | 200 | 只延不缩 |
@@ -609,10 +608,10 @@ LIMIT :max_tasks;
 ### 8.1 幂等总表
 | 操作 | 幂等键 | 范围 | 重放行为 |
 |---|---|---|---|
-| 创建任务 | `idempotency_key` | `owner_principal_id` | 返回原任务 200（§4.2） |
-| 领取 | `claim_request_id` | Muse principal | 返回同一批领取结果，不新占租约 |
-| 回传结果 | `execution_id` | 任务 | 相同结果 200 重放；不同结果 409 |
-| 上传 Artifact | `idempotency_key` | `task_id` | 返回原 Artifact 200；不同 SHA 409 |
+| 创建任务 | `principal_id + idempotency_key`（请求体内） | ChatGPT principal | 同内容返回原任务 200；同键不同内容 409（§4.2） |
+| 领取 | `principal_id + claim_request_id` | Muse principal | 同参数返回同一批领取结果，不新占租约；同 ID 不同参数 409 |
+| 回传结果 | `execution_id + fencing_token + 请求内容摘要` | 任务 | 同摘要 200 重放原结果；同 execution 不同内容 409 |
+| 上传 Artifact | `task_id + idempotency_key` | 任务 | 同 SHA 返回原 Artifact 200；不同 SHA 409 |
 | 取消/释放/ack | 状态本身 | 任务 | 已达目标状态返回 200 现状 |
 
 服务端实现：唯一约束兜底 + 冲突时回读原记录；不得靠「先查后插」无约束实现（并发下必漏）。
@@ -652,6 +651,7 @@ ADMIN 亦不提供「重开」操作；数据订正走审计化的订正流程�
 | 409 | `state_conflict` / `stale_fencing_token` / `result_not_ready` | 状态/租约冲突 | 按 code 分支处理 |
 | 410 | `credential_expired` / `lease_expired` | 凭据或租约过期 | 轮换凭据 / 重新 claim |
 | 413 | `payload_too_large` | Artifact/请求体超限 | 缩小后重发 |
+| 415 | `unsupported_media_type` | Artifact MIME 不在白名单或魔数不符 | 换允许类型重发 |
 | 422 | `validation_failed` | Schema/枚举/MIME 校验失败 | 按 `details` 修正 |
 | 429 | `rate_limited` | 限流，带 `Retry-After` | 退避重试 |
 | 500 | `internal_error` | 服务端未预期错误（不泄露堆栈） | 退避重试并报 correlation_id |
@@ -659,8 +659,9 @@ ADMIN 亦不提供「重开」操作；数据订正走审计化的订正流程�
 
 ### 9.2 Error Envelope
 ```json
-{"error":{"code":"stale_fencing_token","message":"租约已被新的执行者接管",
- "correlation_id":"...-uuid","details":{"task_id":"3f8a...","status":"running"}}}
+{"schema_version":"1.0","correlation_id":"...-uuid",
+ "error":{"code":"stale_fencing_token","message":"租约已被新的执行者接管",
+ "http_status":409,"retryable":false,"details":{"task_id":"3f8a...","status":"running"}}}
 ```
 
 规则：`message` 人读且脱敏；`details` 只含调用方已有权知晓的信息；
@@ -678,12 +679,12 @@ Hub 对 Gateway 转发的每个请求仍按 ChatGPT principal 全量复检（§1
 | 工具 | 输入 Schema 要点 | 输出 Schema 要点 | 对应 REST | Scope | 超时 |
 |---|---|---|---|---|---|
 | `amos_create_task` | objective*, task_type*, payload, required_agents, idempotency_key, deadline_seconds | task_id, status, deadline_at | POST `/chatgpt/v1/tasks` | tasks:create | 15s |
-| `amos_get_task` | task_id* | §5.3 响应字段 | GET `/chatgpt/v1/tasks/{id}` | tasks:read_own | 10s |
-| `amos_get_task_events` | task_id*, limit, cursor | items[], next_cursor | GET `.../events` | tasks:read_own | 10s |
-| `amos_get_task_result` | task_id* | Result Envelope 或 not_ready 状态 | GET `.../result` | tasks:read_own | 10s |
-| `amos_list_task_artifacts` | task_id*, limit, cursor | items[]（元数据） | GET `.../artifacts` | artifacts:read_own | 10s |
-| `amos_download_artifact` | artifact_id* | 文件内容/短时效下载引用 + sha256 + filename | GET `/chatgpt/v1/artifacts/{id}/download` | artifacts:read_own | 30s |
-| `amos_cancel_task` | task_id*, reason | task_id, status | POST `.../cancel` | tasks:cancel_own | 10s |
+| `amos_get_task` | task_id* | §5.3 响应字段 | GET `/chatgpt/v1/tasks/{id}` | tasks:read-own | 10s |
+| `amos_get_task_events` | task_id*, limit, cursor | items[], next_cursor | GET `.../events` | tasks:read-own | 10s |
+| `amos_get_task_result` | task_id* | Result Envelope 或 not_ready 状态 | GET `.../result` | tasks:read-own | 10s |
+| `amos_list_task_artifacts` | task_id*, limit, cursor | items[]（元数据） | GET `.../artifacts` | artifacts:read-own | 10s |
+| `amos_download_artifact` | artifact_id* | 文件内容/短时效下载引用 + sha256 + filename | GET `/chatgpt/v1/artifacts/{id}/download` | artifacts:read-own | 30s |
+| `amos_cancel_task` | task_id*, reason | task_id, status | POST `.../cancel` | tasks:cancel-own | 10s |
 
 （`*` 为必填。）每工具审计动作：`mcp.tool.<name>`，记录 principal、task/artifact ID、
 correlation_id、outcome、耗时；不记录 payload 全文与文件内容。

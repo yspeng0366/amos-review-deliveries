@@ -2,42 +2,77 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "amos/chatgpt-api-v1",
   "title": "AMOS ChatGPT API v1",
-  "version": "1",
-  "description": "Contracts for /chatgpt/v1/* . Auth: Bearer service token, audience=amos-chatgpt. Owner is bound server-side from the token; requester is display-only. Cross-owner access returns 404.",
+  "contract_version": "1.0",
+  "description": "/chatgpt/v1/* . Bearer service token, audience=amos-hub, principal_type=chatgpt; distinguished by principal_id+scopes. Owner bound server-side; cross-owner returns 404. Responses are sanitized per P1-08.",
   "definitions": {
-    "task": {
+    "create_task_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "objective",
+        "task_type"
+      ],
+      "properties": {
+        "objective": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "task_type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "requester": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Display only; never used for authorization."
+        },
+        "required_agents": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "string"
+          }
+        },
+        "payload": {
+          "type": "object",
+          "description": "<=256KB serialized; sanitized per task_type rules before any ChatGPT-facing echo."
+        },
+        "idempotency_key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "In request body. Unique per (principal_id, idempotency_key); same key+same content replays original task (200), same key+different content 409."
+        },
+        "deadline_seconds": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 86400,
+          "default": 3600,
+          "description": "Hub converts to deadline_at."
+        }
+      }
+    },
+    "create_task_response": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "task_id",
         "status",
-        "objective",
-        "owner_principal_id",
+        "task_type",
+        "deadline_at",
         "created_at",
-        "updated_at"
+        "idempotent_replay"
       ],
       "properties": {
         "task_id": {
-          "type": "string"
-        },
-        "parent_task_id": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "title": {
-          "type": "string"
-        },
-        "objective": {
-          "type": "string"
-        },
-        "requester": {
           "type": "string",
-          "description": "display only, never used for authorization"
-        },
-        "owner_principal_id": {
-          "type": "string"
+          "format": "uuid"
         },
         "status": {
           "type": "string",
@@ -53,21 +88,87 @@
             "timed_out"
           ]
         },
+        "task_type": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "deadline_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "idempotent_replay": {
+          "type": "boolean"
+        },
+        "correlation_id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "task_status_response": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Sanitized ChatGPT view: no payload, no lease_owner/lease_id/fencing_token, no other principal info.",
+      "required": [
+        "task_id",
+        "status",
+        "objective",
+        "task_type",
+        "created_at",
+        "updated_at",
+        "deadline_at",
+        "claim_count",
+        "has_result",
+        "artifact_count"
+      ],
+      "properties": {
+        "task_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "draft",
+            "queued",
+            "claimed",
+            "running",
+            "succeeded",
+            "partial",
+            "failed",
+            "cancelled",
+            "timed_out"
+          ]
+        },
+        "status_detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "objective": {
+          "type": "string"
+        },
+        "task_type": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "requester": {
+          "type": "string"
+        },
         "required_agents": {
           "type": "array",
           "items": {
             "type": "string"
           }
-        },
-        "payload": {
-          "type": "object"
-        },
-        "deadline": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "format": "date-time"
         },
         "created_at": {
           "type": "string",
@@ -77,19 +178,262 @@
           "type": "string",
           "format": "date-time"
         },
+        "deadline_at": {
+          "type": "string",
+          "format": "date-time"
+        },
         "completed_at": {
           "type": [
             "string",
             "null"
           ],
           "format": "date-time"
+        },
+        "claim_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "has_result": {
+          "type": "boolean"
+        },
+        "artifact_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cancel_requested": {
+          "type": "boolean",
+          "description": "True while cooperative cancellation is pending; external status remains one of the nine states."
         }
       }
     },
-    "error": {
+    "task_events_response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "events"
+      ],
+      "properties": {
+        "task_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "event_id",
+              "task_id",
+              "type",
+              "created_at"
+            ],
+            "properties": {
+              "event_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "task_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "created",
+                  "claimed",
+                  "acked",
+                  "progress",
+                  "artifact_uploaded",
+                  "released",
+                  "reclaimed",
+                  "cancel_requested",
+                  "cancelled",
+                  "result",
+                  "timed_out",
+                  "failed",
+                  "transferred"
+                ]
+              },
+              "actor_principal_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "detail": {
+                "type": "object",
+                "description": "Sanitized; no lease/fencing/token data."
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      }
+    },
+    "task_result_response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "status",
+        "result"
+      ],
+      "properties": {
+        "task_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "draft",
+            "queued",
+            "claimed",
+            "running",
+            "succeeded",
+            "partial",
+            "failed",
+            "cancelled",
+            "timed_out"
+          ]
+        },
+        "result": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Sanitized result view for ChatGPT: no lease_id/fencing_token/execution_id.",
+              "required": [
+                "schema_version",
+                "status",
+                "summary",
+                "output",
+                "error",
+                "artifacts",
+                "started_at",
+                "completed_at"
+              ],
+              "properties": {
+                "schema_version": {
+                  "const": "1.0"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "succeeded",
+                    "partial",
+                    "failed"
+                  ]
+                },
+                "summary": {
+                  "type": "string",
+                  "maxLength": 1000
+                },
+                "output": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "error": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "artifacts": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "started_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "completed_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "artifact_list_response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "artifacts"
+      ],
+      "properties": {
+        "task_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "artifact_id",
+              "task_id",
+              "filename",
+              "content_type",
+              "size_bytes",
+              "sha256",
+              "created_at"
+            ],
+            "properties": {
+              "artifact_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "task_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "filename": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "content_type": {
+                "type": "string"
+              },
+              "size_bytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      }
+    },
+    "error_envelope": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "amos/error-envelope-v1",
       "title": "AMOS Error Envelope v1",
+      "contract_version": "1.0",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -99,7 +443,7 @@
       ],
       "properties": {
         "schema_version": {
-          "const": "1"
+          "const": "1.0"
         },
         "correlation_id": {
           "type": "string",
@@ -118,13 +462,18 @@
             "code": {
               "type": "string",
               "enum": [
-                "validation_error",
-                "unauthenticated",
-                "forbidden",
+                "bad_request",
+                "invalid_credential",
+                "insufficient_scope",
                 "not_found",
                 "state_conflict",
+                "stale_fencing_token",
+                "result_not_ready",
+                "credential_expired",
                 "lease_expired",
-                "schema_validation_failed",
+                "payload_too_large",
+                "unsupported_media_type",
+                "validation_failed",
                 "rate_limited",
                 "internal_error",
                 "service_unavailable"
@@ -143,6 +492,8 @@
                 404,
                 409,
                 410,
+                413,
+                415,
                 422,
                 429,
                 500,
@@ -157,48 +508,79 @@
             }
           }
         }
+      },
+      "code_http_mapping": {
+        "bad_request": 400,
+        "invalid_credential": 401,
+        "insufficient_scope": 403,
+        "not_found": 404,
+        "state_conflict": 409,
+        "stale_fencing_token": 409,
+        "result_not_ready": 409,
+        "credential_expired": 410,
+        "lease_expired": 410,
+        "payload_too_large": 413,
+        "unsupported_media_type": 415,
+        "validation_failed": 422,
+        "rate_limited": 429,
+        "internal_error": 500,
+        "service_unavailable": 503
       }
     }
   },
   "endpoints": {
     "POST /chatgpt/v1/tasks": {
       "scope": "tasks:create",
-      "idempotency": "Idempotency-Key header, unique per (principal_id, key); replay returns original task with 200, first create 201",
       "request": {
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "objective"
+          "objective",
+          "task_type"
         ],
         "properties": {
+          "objective": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "task_type": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
           "title": {
             "type": "string",
             "maxLength": 300
           },
-          "objective": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 20000
-          },
           "requester": {
             "type": "string",
-            "maxLength": 100
+            "maxLength": 100,
+            "description": "Display only; never used for authorization."
           },
           "required_agents": {
             "type": "array",
+            "maxItems": 16,
             "items": {
               "type": "string"
-            },
-            "default": [
-              "muse"
-            ]
+            }
           },
           "payload": {
-            "type": "object"
+            "type": "object",
+            "description": "<=256KB serialized; sanitized per task_type rules before any ChatGPT-facing echo."
           },
-          "deadline": {
+          "idempotency_key": {
             "type": "string",
-            "format": "date-time"
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "In request body. Unique per (principal_id, idempotency_key); same key+same content replays original task (200), same key+different content 409."
+          },
+          "deadline_seconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 86400,
+            "default": 3600,
+            "description": "Hub converts to deadline_at."
           }
         }
       },
@@ -208,33 +590,15 @@
         "required": [
           "task_id",
           "status",
-          "objective",
-          "owner_principal_id",
+          "task_type",
+          "deadline_at",
           "created_at",
-          "updated_at"
+          "idempotent_replay"
         ],
         "properties": {
           "task_id": {
-            "type": "string"
-          },
-          "parent_task_id": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "title": {
-            "type": "string"
-          },
-          "objective": {
-            "type": "string"
-          },
-          "requester": {
             "type": "string",
-            "description": "display only, never used for authorization"
-          },
-          "owner_principal_id": {
-            "type": "string"
+            "format": "uuid"
           },
           "status": {
             "type": "string",
@@ -250,43 +614,39 @@
               "timed_out"
             ]
           },
-          "required_agents": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
+          "task_type": {
+            "type": "string"
           },
-          "payload": {
-            "type": "object"
+          "title": {
+            "type": "string"
           },
-          "deadline": {
-            "type": [
-              "string",
-              "null"
-            ],
+          "deadline_at": {
+            "type": "string",
             "format": "date-time"
           },
           "created_at": {
             "type": "string",
             "format": "date-time"
           },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time"
+          "idempotent_replay": {
+            "type": "boolean"
           },
-          "completed_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
+      "success_status": [
+        201,
+        200
+      ],
       "errors": [
         400,
         401,
         403,
+        409,
+        413,
         422,
         429,
         500,
@@ -298,36 +658,23 @@
       "response": {
         "type": "object",
         "additionalProperties": false,
+        "description": "Sanitized ChatGPT view: no payload, no lease_owner/lease_id/fencing_token, no other principal info.",
         "required": [
           "task_id",
           "status",
           "objective",
-          "owner_principal_id",
+          "task_type",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "deadline_at",
+          "claim_count",
+          "has_result",
+          "artifact_count"
         ],
         "properties": {
           "task_id": {
-            "type": "string"
-          },
-          "parent_task_id": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "title": {
-            "type": "string"
-          },
-          "objective": {
-            "type": "string"
-          },
-          "requester": {
             "type": "string",
-            "description": "display only, never used for authorization"
-          },
-          "owner_principal_id": {
-            "type": "string"
+            "format": "uuid"
           },
           "status": {
             "type": "string",
@@ -343,21 +690,29 @@
               "timed_out"
             ]
           },
+          "status_detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "objective": {
+            "type": "string"
+          },
+          "task_type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "requester": {
+            "type": "string"
+          },
           "required_agents": {
             "type": "array",
             "items": {
               "type": "string"
             }
-          },
-          "payload": {
-            "type": "object"
-          },
-          "deadline": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
           },
           "created_at": {
             "type": "string",
@@ -367,15 +722,37 @@
             "type": "string",
             "format": "date-time"
           },
+          "deadline_at": {
+            "type": "string",
+            "format": "date-time"
+          },
           "completed_at": {
             "type": [
               "string",
               "null"
             ],
             "format": "date-time"
+          },
+          "claim_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "has_result": {
+            "type": "boolean"
+          },
+          "artifact_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cancel_requested": {
+            "type": "boolean",
+            "description": "True while cooperative cancellation is pending; external status remains one of the nine states."
           }
         }
       },
+      "success_status": [
+        200
+      ],
       "errors": [
         401,
         403,
@@ -389,32 +766,63 @@
       "scope": "tasks:read-own",
       "response": {
         "type": "object",
+        "additionalProperties": false,
         "required": [
           "task_id",
           "events"
         ],
         "properties": {
           "task_id": {
-            "type": "string"
+            "type": "string",
+            "format": "uuid"
           },
           "events": {
             "type": "array",
             "items": {
               "type": "object",
+              "additionalProperties": false,
               "required": [
                 "event_id",
-                "event_type",
+                "task_id",
+                "type",
                 "created_at"
               ],
               "properties": {
                 "event_id": {
-                  "type": "string"
+                  "type": "string",
+                  "format": "uuid"
                 },
-                "event_type": {
-                  "type": "string"
+                "task_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "created",
+                    "claimed",
+                    "acked",
+                    "progress",
+                    "artifact_uploaded",
+                    "released",
+                    "reclaimed",
+                    "cancel_requested",
+                    "cancelled",
+                    "result",
+                    "timed_out",
+                    "failed",
+                    "transferred"
+                  ]
+                },
+                "actor_principal_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "detail": {
-                  "type": "object"
+                  "type": "object",
+                  "description": "Sanitized; no lease/fencing/token data."
                 },
                 "created_at": {
                   "type": "string",
@@ -425,6 +833,9 @@
           }
         }
       },
+      "success_status": [
+        200
+      ],
       "errors": [
         401,
         403,
@@ -438,31 +849,102 @@
       "scope": "tasks:read-own",
       "response": {
         "type": "object",
+        "additionalProperties": false,
         "required": [
           "task_id",
-          "status"
+          "status",
+          "result"
         ],
         "properties": {
           "task_id": {
-            "type": "string"
+            "type": "string",
+            "format": "uuid"
           },
           "status": {
-            "type": "string"
-          },
-          "result": {
-            "type": [
-              "object",
-              "null"
+            "type": "string",
+            "enum": [
+              "draft",
+              "queued",
+              "claimed",
+              "running",
+              "succeeded",
+              "partial",
+              "failed",
+              "cancelled",
+              "timed_out"
             ]
           },
-          "error": {
-            "type": [
-              "object",
-              "null"
+          "result": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Sanitized result view for ChatGPT: no lease_id/fencing_token/execution_id.",
+                "required": [
+                  "schema_version",
+                  "status",
+                  "summary",
+                  "output",
+                  "error",
+                  "artifacts",
+                  "started_at",
+                  "completed_at"
+                ],
+                "properties": {
+                  "schema_version": {
+                    "const": "1.0"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "succeeded",
+                      "partial",
+                      "failed"
+                    ]
+                  },
+                  "summary": {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  "output": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "error": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "artifacts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "started_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "completed_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         }
       },
+      "success_status": [
+        200
+      ],
       "errors": [
         401,
         403,
@@ -471,56 +953,72 @@
         429,
         500,
         503
-      ],
-      "note": "409 state_conflict while task not terminal and no result yet"
+      ]
     },
     "GET /chatgpt/v1/tasks/{task_id}/artifacts": {
       "scope": "artifacts:read-own",
       "response": {
         "type": "object",
+        "additionalProperties": false,
         "required": [
           "task_id",
           "artifacts"
         ],
         "properties": {
           "task_id": {
-            "type": "string"
+            "type": "string",
+            "format": "uuid"
           },
           "artifacts": {
             "type": "array",
             "items": {
               "type": "object",
+              "additionalProperties": false,
               "required": [
                 "artifact_id",
+                "task_id",
                 "filename",
+                "content_type",
+                "size_bytes",
                 "sha256",
-                "size_bytes"
+                "created_at"
               ],
               "properties": {
                 "artifact_id": {
-                  "type": "string"
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "task_id": {
+                  "type": "string",
+                  "format": "uuid"
                 },
                 "filename": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "content_type": {
                   "type": "string"
                 },
-                "media_type": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                "size_bytes": {
+                  "type": "integer",
+                  "minimum": 0
                 },
                 "sha256": {
                   "type": "string",
                   "pattern": "^[0-9a-f]{64}$"
                 },
-                "size_bytes": {
-                  "type": "integer"
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
                 }
               }
             }
           }
         }
       },
+      "success_status": [
+        200
+      ],
       "errors": [
         401,
         403,
@@ -536,9 +1034,12 @@
         "content_type": "application/octet-stream",
         "headers": [
           "Content-Disposition",
-          "X-Artifact-SHA256"
+          "X-Artifact-Sha256"
         ]
       },
+      "success_status": [
+        200
+      ],
       "errors": [
         401,
         403,
@@ -550,6 +1051,7 @@
     },
     "POST /chatgpt/v1/tasks/{task_id}/cancel": {
       "scope": "tasks:cancel-own",
+      "description": "queued/claimed -> cancelled; running -> cancel_requested event, cooperative; terminal -> 409.",
       "request": {
         "type": "object",
         "additionalProperties": false,
@@ -563,36 +1065,23 @@
       "response": {
         "type": "object",
         "additionalProperties": false,
+        "description": "Sanitized ChatGPT view: no payload, no lease_owner/lease_id/fencing_token, no other principal info.",
         "required": [
           "task_id",
           "status",
           "objective",
-          "owner_principal_id",
+          "task_type",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "deadline_at",
+          "claim_count",
+          "has_result",
+          "artifact_count"
         ],
         "properties": {
           "task_id": {
-            "type": "string"
-          },
-          "parent_task_id": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "title": {
-            "type": "string"
-          },
-          "objective": {
-            "type": "string"
-          },
-          "requester": {
             "type": "string",
-            "description": "display only, never used for authorization"
-          },
-          "owner_principal_id": {
-            "type": "string"
+            "format": "uuid"
           },
           "status": {
             "type": "string",
@@ -608,21 +1097,29 @@
               "timed_out"
             ]
           },
+          "status_detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "objective": {
+            "type": "string"
+          },
+          "task_type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "requester": {
+            "type": "string"
+          },
           "required_agents": {
             "type": "array",
             "items": {
               "type": "string"
             }
-          },
-          "payload": {
-            "type": "object"
-          },
-          "deadline": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
           },
           "created_at": {
             "type": "string",
@@ -632,20 +1129,44 @@
             "type": "string",
             "format": "date-time"
           },
+          "deadline_at": {
+            "type": "string",
+            "format": "date-time"
+          },
           "completed_at": {
             "type": [
               "string",
               "null"
             ],
             "format": "date-time"
+          },
+          "claim_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "has_result": {
+            "type": "boolean"
+          },
+          "artifact_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cancel_requested": {
+            "type": "boolean",
+            "description": "True while cooperative cancellation is pending; external status remains one of the nine states."
           }
         }
       },
+      "success_status": [
+        200,
+        202
+      ],
       "errors": [
         401,
         403,
         404,
         409,
+        422,
         429,
         500,
         503

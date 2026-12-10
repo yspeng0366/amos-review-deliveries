@@ -2,21 +2,113 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "amos/muse-api-v1",
   "title": "AMOS Muse Handoff API v1",
-  "version": "1",
-  "description": "Contracts for /muse/v1/* . Auth: Bearer service token, audience=amos-muse. Only the current lease holder with the current fencing_token may ack/renew/progress/result/upload/release.",
+  "contract_version": "1.0",
+  "description": "/muse/v1/* . Bearer service token, audience=amos-hub, principal_type=muse; distinguished by principal_id+scopes. Only current lease holder with current fencing_token may ack/renew/progress/upload/result/release. Artifacts are uploaded before result submission; no upload after terminal state or lease loss.",
   "definitions": {
-    "lease": {
+    "claim_response": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "task_id",
-        "lease_id",
-        "fencing_token",
-        "lease_expires_at"
+        "tasks"
       ],
       "properties": {
+        "tasks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "task_id",
+              "objective",
+              "payload",
+              "required_agents",
+              "deadline_at",
+              "lease_id",
+              "execution_id",
+              "fencing_token",
+              "lease_expires_at"
+            ],
+            "properties": {
+              "task_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "objective": {
+                "type": "string"
+              },
+              "task_type": {
+                "type": "string"
+              },
+              "payload": {
+                "type": "object"
+              },
+              "required_agents": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "deadline_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "lease_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "execution_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "fencing_token": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "lease_expires_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        },
+        "correlation_id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "result_envelope": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "amos/result-envelope-v1",
+      "title": "AMOS Result Envelope v1",
+      "contract_version": "1.0",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "task_id",
+        "execution_id",
+        "lease_id",
+        "fencing_token",
+        "status",
+        "summary",
+        "output",
+        "error",
+        "artifacts",
+        "started_at",
+        "completed_at"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
         "task_id": {
-          "type": "string"
+          "type": "string",
+          "format": "uuid"
+        },
+        "execution_id": {
+          "type": "string",
+          "format": "uuid"
         },
         "lease_id": {
           "type": "string",
@@ -26,16 +118,75 @@
           "type": "integer",
           "minimum": 1
         },
-        "lease_expires_at": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "succeeded",
+            "partial",
+            "failed"
+          ]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "output": {
+          "description": "Serialized JSON must be <=256KB; server enforces byte size (413/422 on excess).",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "error": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "code",
+            "message",
+            "retryable"
+          ],
+          "properties": {
+            "code": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "message": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "retryable": {
+              "type": "boolean"
+            }
+          }
+        },
+        "artifacts": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Artifact ID strings, uploaded before result submission and bound to this task."
+        },
+        "started_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "completed_at": {
           "type": "string",
           "format": "date-time"
         }
       }
     },
-    "error": {
+    "error_envelope": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "amos/error-envelope-v1",
       "title": "AMOS Error Envelope v1",
+      "contract_version": "1.0",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -45,7 +196,7 @@
       ],
       "properties": {
         "schema_version": {
-          "const": "1"
+          "const": "1.0"
         },
         "correlation_id": {
           "type": "string",
@@ -64,13 +215,18 @@
             "code": {
               "type": "string",
               "enum": [
-                "validation_error",
-                "unauthenticated",
-                "forbidden",
+                "bad_request",
+                "invalid_credential",
+                "insufficient_scope",
                 "not_found",
                 "state_conflict",
+                "stale_fencing_token",
+                "result_not_ready",
+                "credential_expired",
                 "lease_expired",
-                "schema_validation_failed",
+                "payload_too_large",
+                "unsupported_media_type",
+                "validation_failed",
                 "rate_limited",
                 "internal_error",
                 "service_unavailable"
@@ -89,6 +245,8 @@
                 404,
                 409,
                 410,
+                413,
+                415,
                 422,
                 429,
                 500,
@@ -103,150 +261,49 @@
             }
           }
         }
-      }
-    },
-    "result_envelope": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "amos/result-envelope-v1",
-      "title": "AMOS Result Envelope v1",
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "schema_version",
-        "task_id",
-        "execution_id",
-        "status",
-        "summary",
-        "started_at",
-        "completed_at",
-        "fencing_token"
-      ],
-      "properties": {
-        "schema_version": {
-          "const": "1"
-        },
-        "task_id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64
-        },
-        "execution_id": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "status": {
-          "type": "string",
-          "enum": [
-            "succeeded",
-            "partial",
-            "failed"
-          ]
-        },
-        "summary": {
-          "type": "string",
-          "maxLength": 4000
-        },
-        "output": {
-          "type": [
-            "object",
-            "string",
-            "null"
-          ]
-        },
-        "error": {
-          "type": [
-            "object",
-            "null"
-          ],
-          "properties": {
-            "code": {
-              "type": "string"
-            },
-            "message": {
-              "type": "string",
-              "maxLength": 2000
-            },
-            "retryable": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "code",
-            "message"
-          ]
-        },
-        "artifacts": {
-          "type": "array",
-          "maxItems": 50,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "artifact_id",
-              "filename",
-              "sha256",
-              "size_bytes"
-            ],
-            "properties": {
-              "artifact_id": {
-                "type": "string"
-              },
-              "filename": {
-                "type": "string",
-                "maxLength": 300
-              },
-              "media_type": {
-                "type": "string"
-              },
-              "sha256": {
-                "type": "string",
-                "pattern": "^[0-9a-f]{64}$"
-              },
-              "size_bytes": {
-                "type": "integer",
-                "minimum": 0
-              }
-            }
-          }
-        },
-        "started_at": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "completed_at": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "fencing_token": {
-          "type": "integer",
-          "minimum": 1
-        }
+      },
+      "code_http_mapping": {
+        "bad_request": 400,
+        "invalid_credential": 401,
+        "insufficient_scope": 403,
+        "not_found": 404,
+        "state_conflict": 409,
+        "stale_fencing_token": 409,
+        "result_not_ready": 409,
+        "credential_expired": 410,
+        "lease_expired": 410,
+        "payload_too_large": 413,
+        "unsupported_media_type": 415,
+        "validation_failed": 422,
+        "rate_limited": 429,
+        "internal_error": 500,
+        "service_unavailable": 503
       }
     }
   },
   "endpoints": {
     "POST /muse/v1/tasks/claim": {
       "scope": "tasks:claim",
-      "idempotency": "claim_request_id unique per principal; replay returns same claimed set",
+      "idempotency": "(principal_id, claim_request_id); same id+same params replays same claimed set, same id+different params 409.",
       "request": {
         "type": "object",
         "additionalProperties": false,
         "required": [
+          "supported_task_types",
           "claim_request_id"
         ],
         "properties": {
-          "claim_request_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "task_types": {
+          "supported_task_types": {
             "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
             "items": {
               "type": "string"
             }
           },
           "capabilities": {
             "type": "array",
+            "maxItems": 32,
             "items": {
               "type": "string"
             }
@@ -254,34 +311,53 @@
           "max_tasks": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 5,
+            "maximum": 10,
             "default": 1
+          },
+          "claim_request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "wait_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 25,
+            "default": 0
           }
         }
       },
       "response": {
         "type": "object",
+        "additionalProperties": false,
         "required": [
-          "claimed"
+          "tasks"
         ],
         "properties": {
-          "claimed": {
+          "tasks": {
             "type": "array",
             "items": {
               "type": "object",
+              "additionalProperties": false,
               "required": [
                 "task_id",
                 "objective",
                 "payload",
+                "required_agents",
+                "deadline_at",
                 "lease_id",
+                "execution_id",
                 "fencing_token",
                 "lease_expires_at"
               ],
               "properties": {
                 "task_id": {
-                  "type": "string"
+                  "type": "string",
+                  "format": "uuid"
                 },
                 "objective": {
+                  "type": "string"
+                },
+                "task_type": {
                   "type": "string"
                 },
                 "payload": {
@@ -293,19 +369,21 @@
                     "type": "string"
                   }
                 },
-                "deadline": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
+                "deadline_at": {
+                  "type": "string",
                   "format": "date-time"
                 },
                 "lease_id": {
                   "type": "string",
                   "format": "uuid"
                 },
+                "execution_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
                 "fencing_token": {
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 1
                 },
                 "lease_expires_at": {
                   "type": "string",
@@ -313,19 +391,26 @@
                 }
               }
             }
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
+      "success_status": [
+        200
+      ],
       "errors": [
         400,
         401,
         403,
+        409,
         422,
         429,
         500,
         503
-      ],
-      "note": "empty claimed array when no task available (200, not 404)"
+      ]
     },
     "POST /muse/v1/tasks/{task_id}/ack": {
       "scope": "tasks:execute",
@@ -342,25 +427,36 @@
             "format": "uuid"
           },
           "fencing_token": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 1
           }
         }
       },
       "response": {
         "type": "object",
+        "additionalProperties": false,
         "required": [
           "task_id",
-          "status"
+          "status",
+          "lease_expires_at"
         ],
         "properties": {
           "task_id": {
-            "type": "string"
+            "type": "string",
+            "format": "uuid"
           },
           "status": {
             "const": "running"
+          },
+          "lease_expires_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
+      "success_status": [
+        200
+      ],
       "errors": [
         401,
         403,
@@ -388,7 +484,8 @@
             "format": "uuid"
           },
           "fencing_token": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 1
           }
         }
       },
@@ -403,15 +500,15 @@
         ],
         "properties": {
           "task_id": {
-            "type": "string"
+            "type": "string",
+            "format": "uuid"
           },
           "lease_id": {
             "type": "string",
             "format": "uuid"
           },
           "fencing_token": {
-            "type": "integer",
-            "minimum": 1
+            "type": "integer"
           },
           "lease_expires_at": {
             "type": "string",
@@ -419,6 +516,9 @@
           }
         }
       },
+      "success_status": [
+        200
+      ],
       "errors": [
         401,
         403,
@@ -447,7 +547,8 @@
             "format": "uuid"
           },
           "fencing_token": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 1
           },
           "message": {
             "type": "string",
@@ -463,173 +564,25 @@
       },
       "response": {
         "type": "object",
-        "required": [
-          "task_id",
-          "event_id"
-        ],
-        "properties": {
-          "task_id": {
-            "type": "string"
-          },
-          "event_id": {
-            "type": "string"
-          }
-        }
-      },
-      "errors": [
-        400,
-        401,
-        403,
-        404,
-        409,
-        410,
-        422,
-        429,
-        500,
-        503
-      ]
-    },
-    "POST /muse/v1/tasks/{task_id}/result": {
-      "scope": "tasks:execute",
-      "idempotency": "(task_id, execution_id) unique; identical replay returns original outcome 200",
-      "request": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "$id": "amos/result-envelope-v1",
-        "title": "AMOS Result Envelope v1",
-        "type": "object",
         "additionalProperties": false,
         "required": [
-          "schema_version",
-          "task_id",
-          "execution_id",
-          "status",
-          "summary",
-          "started_at",
-          "completed_at",
-          "fencing_token"
+          "event_id",
+          "created_at"
         ],
         "properties": {
-          "schema_version": {
-            "const": "1"
-          },
-          "task_id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64
-          },
-          "execution_id": {
+          "event_id": {
             "type": "string",
             "format": "uuid"
           },
-          "status": {
-            "type": "string",
-            "enum": [
-              "succeeded",
-              "partial",
-              "failed"
-            ]
-          },
-          "summary": {
-            "type": "string",
-            "maxLength": 4000
-          },
-          "output": {
-            "type": [
-              "object",
-              "string",
-              "null"
-            ]
-          },
-          "error": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "code": {
-                "type": "string"
-              },
-              "message": {
-                "type": "string",
-                "maxLength": 2000
-              },
-              "retryable": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "code",
-              "message"
-            ]
-          },
-          "artifacts": {
-            "type": "array",
-            "maxItems": 50,
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "artifact_id",
-                "filename",
-                "sha256",
-                "size_bytes"
-              ],
-              "properties": {
-                "artifact_id": {
-                  "type": "string"
-                },
-                "filename": {
-                  "type": "string",
-                  "maxLength": 300
-                },
-                "media_type": {
-                  "type": "string"
-                },
-                "sha256": {
-                  "type": "string",
-                  "pattern": "^[0-9a-f]{64}$"
-                },
-                "size_bytes": {
-                  "type": "integer",
-                  "minimum": 0
-                }
-              }
-            }
-          },
-          "started_at": {
+          "created_at": {
             "type": "string",
             "format": "date-time"
-          },
-          "completed_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "fencing_token": {
-            "type": "integer",
-            "minimum": 1
           }
         }
       },
-      "response": {
-        "type": "object",
-        "required": [
-          "task_id",
-          "status"
-        ],
-        "properties": {
-          "task_id": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "succeeded",
-              "partial",
-              "failed"
-            ]
-          }
-        }
-      },
+      "success_status": [
+        202
+      ],
       "errors": [
         400,
         401,
@@ -644,46 +597,215 @@
       ]
     },
     "POST /muse/v1/tasks/{task_id}/artifacts": {
-      "scope": "artifacts:upload",
+      "scope": "artifacts:write",
       "content_type": "multipart/form-data",
+      "description": "Validate muse identity, current lease, lease_id, fencing_token, task_id matches lease, non-terminal, size<=50MB (413), MIME allowlist by magic bytes (415), server-computed SHA256; owner inherited from task owner server-side. Idempotency (task_id, idempotency_key): same key+same SHA replays 200, same key+different SHA 409.",
       "request": {
         "fields": {
+          "file": "binary",
           "lease_id": "uuid",
-          "fencing_token": "integer",
-          "file": "binary, max 25MiB, allowlisted media types",
-          "sha256": "hex digest of file bytes, server recomputes"
+          "fencing_token": "integer>=1",
+          "idempotency_key": "string 1-128, required",
+          "content_type": "declared media type, verified by magic bytes"
         }
       },
       "response": {
         "type": "object",
+        "additionalProperties": false,
         "required": [
           "artifact_id",
           "task_id",
+          "filename",
+          "content_type",
+          "size_bytes",
           "sha256",
-          "size_bytes"
+          "created_at"
         ],
         "properties": {
           "artifact_id": {
-            "type": "string"
+            "type": "string",
+            "format": "uuid"
           },
           "task_id": {
-            "type": "string"
+            "type": "string",
+            "format": "uuid"
           },
           "filename": {
             "type": "string"
           },
-          "media_type": {
+          "content_type": {
             "type": "string"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 0
           },
           "sha256": {
             "type": "string",
             "pattern": "^[0-9a-f]{64}$"
           },
-          "size_bytes": {
-            "type": "integer"
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
+      "success_status": [
+        201,
+        200
+      ],
+      "errors": [
+        400,
+        401,
+        403,
+        404,
+        409,
+        410,
+        413,
+        415,
+        422,
+        429,
+        500,
+        503
+      ]
+    },
+    "POST /muse/v1/tasks/{task_id}/result": {
+      "scope": "tasks:execute",
+      "idempotency": "(execution_id, fencing_token, request content digest); same digest replays 200, different content 409.",
+      "request": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "amos/result-envelope-v1",
+        "title": "AMOS Result Envelope v1",
+        "contract_version": "1.0",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "schema_version",
+          "task_id",
+          "execution_id",
+          "lease_id",
+          "fencing_token",
+          "status",
+          "summary",
+          "output",
+          "error",
+          "artifacts",
+          "started_at",
+          "completed_at"
+        ],
+        "properties": {
+          "schema_version": {
+            "const": "1.0"
+          },
+          "task_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "execution_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lease_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fencing_token": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "partial",
+              "failed"
+            ]
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "output": {
+            "description": "Serialized JSON must be <=256KB; server enforces byte size (413/422 on excess).",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "message",
+              "retryable"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "message": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "retryable": {
+                "type": "boolean"
+              }
+            }
+          },
+          "artifacts": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Artifact ID strings, uploaded before result submission and bound to this task."
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completed_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "idempotent_replay"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "partial",
+              "failed"
+            ]
+          },
+          "idempotent_replay": {
+            "type": "boolean"
+          }
+        }
+      },
+      "success_status": [
+        200
+      ],
       "errors": [
         400,
         401,
@@ -713,7 +835,8 @@
             "format": "uuid"
           },
           "fencing_token": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 1
           },
           "reason": {
             "type": "string",
@@ -723,19 +846,24 @@
       },
       "response": {
         "type": "object",
+        "additionalProperties": false,
         "required": [
           "task_id",
           "status"
         ],
         "properties": {
           "task_id": {
-            "type": "string"
+            "type": "string",
+            "format": "uuid"
           },
           "status": {
             "const": "queued"
           }
         }
       },
+      "success_status": [
+        200
+      ],
       "errors": [
         401,
         403,

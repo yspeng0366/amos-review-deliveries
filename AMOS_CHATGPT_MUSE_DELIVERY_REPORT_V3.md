@@ -54,3 +54,13 @@
 规格与证据层面：满足提交 ChatGPT 固定 SHA 独立审查的条件。生产部署条件：不满足——身份/owner/API/Gateway 均未实现，平台验证 BLOCKED。审查通过后按主文档阶段 1-7 另行立项，本交付不构成部署授权。
 
 完成后暂停，等待 ChatGPT 独立审查。
+
+---
+
+## 修订版（NEEDS REVISION 响应，合同版本 1.0）
+
+前置 SHA：`baf55918ad2e85801db1660497d6220041e7a858`。新 commit SHA 见交付汇报与 git log（文件无法自引用自身 commit）。
+修改文件：主规格、权限矩阵、状态机、验收计划、安全计划、4 份 Schema、EVIDENCE_INDEX、本报告；新增 `AMOS_CHATGPT_MUSE_CONTRACT_CONSISTENCY_V3.md`。源码快照与原始生产证据未改写，`SOURCE_SHA256SUMS.txt` 不变。
+修订关闭：P1-01~P1-08、P2-01~P2-03 全部关闭，明细见合同一致性报告 §3。
+验证实测：Schema 解析 4/4、示例校验 21/21、负例拒绝 4/4、冲突词扫描全 0、AT/ST 与接口错误码全被 Error Schema 覆盖。PostgreSQL/MCP/E2E 未执行，不标 PASS。
+状态表：合同一致性 PASS（设计层）；实现 NOT STARTED；ChatGPT 平台验证 BLOCKED；生产 git 基线 BLOCKED；其余 PARTIAL 项同上文。完成后暂停，等待 ChatGPT 对新固定 SHA 复审；不开发、不部署、不启 R11/M2-1B。

@@ -1,21 +1,21 @@
-# AMOS V3 证据索引
+# AMOS V3 证据索引（修订版，合同版本 1.0）
 
-前置审查提交：`8af3caad077731900e879d634f0bd7d0d903a504`。本交付全部文件在同一 commit，固定链接以交付报告中的 commit SHA 为准（raw.githubusercontent.com/yspeng0366/amos-review-deliveries/<SHA>/<path>）。
+前置审查提交：`baf55918ad2e85801db1660497d6220041e7a858`（NEEDS REVISION）。本修订版全部文件在同一新 commit，固定链接以交付汇报中的新 SHA 为准。原始生产证据与源码快照未改写。
 
-| 文件 | 用途 | 字节 | SHA256 |
-|---|---|---:|---|
-| `AMOS_CHATGPT_MUSE_INTEGRATION_TECHNICAL_PLAN_V3.md` | 见交付报告 | 63763 | `a672910a74c54bf7dd90f9760f743ad4cc56025111973c73824c5c625514bedb` |
-| `AMOS_CHATGPT_MUSE_SOURCE_EVIDENCE_V3.md` | 见交付报告 | 40189 | `4458de88051ef5d6d2a0fa79fe730d4db1f9ffb095e1ccee439f6dd3253ca7d6` |
-| `AMOS_CHATGPT_MUSE_PERMISSION_MATRIX_V3.md` | 见交付报告 | 19927 | `d204f16397f661b77a17a95c780d550fdb95de2c547481f458af871e81af5098` |
-| `AMOS_CHATGPT_MUSE_TASK_STATE_MACHINE_V3.md` | 见交付报告 | 22791 | `1dc72a05bbc4b8098e1275b51e6659bbf4b24bf9d2f0c3755094259710b18613` |
-| `AMOS_CHATGPT_MUSE_ACCEPTANCE_TEST_PLAN_V3.md` | 见交付报告 | 23886 | `98a6f75e81405543ef0f1ec241414d4626a0e4cc4f71b17fcad2350fb7f6e38b` |
-| `AMOS_CHATGPT_MUSE_SECURITY_TEST_PLAN_V3.md` | 见交付报告 | 20876 | `928e49e0a25ab7879605daa249fb3fbd1962e24cd3077e90d5c6a71fa92476c5` |
-| `schemas/chatgpt-api-v1.json` | 见交付报告 | 14979 | `b920955159bb074fc55f8c00ee8c80843182ccb65decc43a0a2f65f46577c71a` |
-| `schemas/muse-api-v1.json` | 见交付报告 | 17313 | `83c59ce2bb923075914c821f1b655e369fe8884920d2ae0e931fdd738040ce47` |
-| `schemas/result-envelope-v1.json` | 见交付报告 | 2256 | `29c53dfe50eb613b3c9ba2b829cff3e6df46f73017ba02f50217c46c14d68fd7` |
-| `schemas/error-envelope-v1.json` | 见交付报告 | 1502 | `9daf6be14ebe2c881c9bd21de7f73a6904f0e2c5045a2c71440c14eb99d6a4f4` |
-| `SOURCE_SHA256SUMS.txt` | 见交付报告 | 10716 | `79d57576d394691918708087371b2fe77bc3c91e7133e3f085ffb7725801da83` |
+| 文件 | 字节 | SHA256 |
+|---|---:|---|
+| `AMOS_CHATGPT_MUSE_INTEGRATION_TECHNICAL_PLAN_V3.md` | 64152 | `c03a8028898de0d2051a492bc38fa8828dfa63e3deaa7aec6fae3e045213348d` |
+| `AMOS_CHATGPT_MUSE_SOURCE_EVIDENCE_V3.md` | 40189 | `4458de88051ef5d6d2a0fa79fe730d4db1f9ffb095e1ccee439f6dd3253ca7d6` |
+| `AMOS_CHATGPT_MUSE_PERMISSION_MATRIX_V3.md` | 19983 | `72adf3b7f69de486568ffaae334e324738ccbdfc37d364d08aac1b6320773cfc` |
+| `AMOS_CHATGPT_MUSE_TASK_STATE_MACHINE_V3.md` | 22776 | `89fc9a9f0dc828fbf19e8b677c64130d65cf9eebb1971e6e40a8c39a75aa4ea2` |
+| `AMOS_CHATGPT_MUSE_ACCEPTANCE_TEST_PLAN_V3.md` | 24408 | `55dbee4d1a9ff874f4df41765afc93062e081ca870ba3e33e69f3eb48e091f5a` |
+| `AMOS_CHATGPT_MUSE_SECURITY_TEST_PLAN_V3.md` | 20920 | `d61ee8be49804b413b2ca43285070684f343e77613fe3234cd39f42cbfed5819` |
+| `AMOS_CHATGPT_MUSE_CONTRACT_CONSISTENCY_V3.md` | 7095 | `6a6c70f82b077364845f744c44241314ac5ec2f4dd9ae971997ca63d786802c9` |
+| `AMOS_CHATGPT_MUSE_DELIVERY_REPORT_V3.md` | 5811 | `7821995d99f83199fcc543f74adce1baa9abd584c49663de72e496a834b1a9ce` |
+| `schemas/chatgpt-api-v1.json` | 29696 | `1f43910070a75bc65228c4c419d7141246d4eba6f86d1a51b8fbd7abf0053e51` |
+| `schemas/muse-api-v1.json` | 21577 | `19f024d09229d28223451bf6c7be2343ec7b5644b20998f41200f728bb009abc` |
+| `schemas/result-envelope-v1.json` | 2092 | `71bbeccee5adea5f7181b6ab03b08c41d478f6bc93a247edbb9165e4edd806b4` |
+| `schemas/error-envelope-v1.json` | 2200 | `babb745db2a7e71db5ca93f9b1ebf9c600a7e1372f6aec67eddeeceffc6f91d7` |
+| `SOURCE_SHA256SUMS.txt` | 10716 | `79d57576d394691918708087371b2fe77bc3c91e7133e3f085ffb7725801da83` |
 
-`source_snapshot/`：102 文件，生产 `/opt/amos` 只读快照（排除 .env 与 candidate compose），逐文件哈希见 `SOURCE_SHA256SUMS.txt`，与生产宿主机 87/87、api 容器 48/48 一致。
-
-证据来源：2026-12-11 01:07–01:15 CST SSH 只读采集（命令与原始输出在 SOURCE_EVIDENCE §2）；本地隔离静态检查（compileall/import/OpenAPI）；交付仓前置 commit 比对。未读任何凭据值。
+`source_snapshot/` 102 文件不变，哈希见 `SOURCE_SHA256SUMS.txt`。证据来源与采集方式见 SOURCE_EVIDENCE。

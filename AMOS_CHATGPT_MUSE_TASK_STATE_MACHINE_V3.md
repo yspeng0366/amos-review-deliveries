@@ -206,4 +206,4 @@ No-op 边界：请求与已生效操作完全一致、当前状态正是目标�
 8. PostgreSQL 下并发领取、取消竞态、超时竞态均通过。
 
 ## 15. 未决事项
-`draft` 是否对外开放、租约过期错误码 `410`/`409` 二选一、已取消重复取消返回终态/`409` 二选一、`lease_duration`/续租间隔/最大领取次数/最大排队与执行时长具体数值，均在 API 合同或实现规格定版；`waiting_user` 是否需要 ChatGPT 补充输入回路接口，如需要单独设计且不改变九状态集合。未决事项不改变终态不可重开、fencing 防护与合法转换表基本结论。
+已冻结：draft 不对外开放（创建直接 queued）；租约过期 `410 lease_expired`、fencing 被取代 `409 stale_fencing_token`；终态重复取消 `409`；lease_duration=120s、续租间隔 40s、max_claims=5（主规格 §7）。`waiting_user` 是否需要 ChatGPT 补充输入回路接口，如需要单独设计且不改变九状态集合。未决事项不改变终态不可重开、fencing 防护与合法转换表基本结论。
