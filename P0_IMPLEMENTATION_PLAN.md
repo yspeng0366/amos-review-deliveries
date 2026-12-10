@@ -20,7 +20,7 @@ ADMIN ────────────────────────�
 | 阶段 | 内容 | 验收证据 | 状态 |
 |---|---|---|---|
 | P0-A | 基线确认（本交付） | P0_SOURCE_BASELINE.md | PASS（PG/Redis 环境 NOT STARTED） |
-| P0-B 设计 | 身份/归属设计（本交付） | P0_AUTHORIZATION_DESIGN.md | 待审查 |
+| P0-B 设计 | 身份/归属设计 | P0_AUTHORIZATION_DESIGN.md | 已完成设计审查，阶段一文档收口待最终复审 |
 | P0-B 代码 | principals/credentials/中间件/owner 绑定/对象级授权+迁移006 | 单元+PG 集成测试报告 | NOT STARTED |
 | P0-C | ChatGPT/Muse 外部协议全端点、租约/fencing/取消202/幂等 | 合同校验+API 矩阵+测试 | NOT STARTED |
 | P0-D | 安全/并发/Redis 中断/Artifact 测试，PG 真实运行 | P0_SECURITY/POSTGRESQL 报告 | NOT STARTED |
@@ -34,6 +34,6 @@ ADMIN ────────────────────────�
 一次性 PG16 + Redis7（compose test profile 或 CI service，独立凭据、独立卷、用后销毁）；测试命令固定：`pytest -q`（sqlite 层）与 `AMOS_PG_TEST_URL=... pytest tests/test_postgres_integration.py`（PG 层），报告注明环境/版本/结果。CI：实现仓建 GitHub Actions（pg/redis service）后才可称 CI，未建前如实标注未执行。
 
 ## 阻塞项
-实现仓已建（amos-hub-impl 私有，基线 974f6c3）、uv.lock 已提交；CI workflow 因 token 无 workflow scope 被拒推送（BLOCKED），PG/Redis 一次性环境待 CI 落地。P0-B 代码继续暂停等设计复审。
+实现仓已建（amos-hub-impl 私有，基线 974f6c3）、uv.lock 已提交；CI workflow 因 token 无 workflow scope 被拒推送（BLOCKED），PG/Redis 一次性环境待 CI 落地。P0-B 代码 NOT STARTED；阶段一审查通过后允许启动 P0-B 身份权限实现。
 
 审计架构（R13 定版）：audit_outbox → 异步投递 → audit_logs；去重/退避/死信/积压告警，DB 不可用时写入与敏感只读 503。
