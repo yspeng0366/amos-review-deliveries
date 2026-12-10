@@ -255,22 +255,32 @@ except HTTPException as e: print(e.status_code)
     assert lock_held, "target row not locked at barrier"
     sc.kill(); sc.wait()  # SIGKILL in-flight, pre-commit
     assert sc.returncode==-9, sc.returncode
+    from app.models import AuditOutbox, AuditLog
+    def audit_counts():
+        db.expire_all()
+        ob=sum(1 for r in db.query(AuditOutbox).all()
+               if r.payload.get("action")=="task.timed_out" and r.payload.get("resource_id")==tid3)
+        lg=sum(1 for r in db.query(AuditLog).filter_by(action="task.timed_out").all() if (r.detail or {}).get("resource_id")==tid3)
+        db.rollback(); return ob,lg
     db.expire_all(); st_at_kill=db.get(Task,tid3).status
     ev0=db.query(TaskEvent).filter_by(task_id=tid3,event_type="task.timed_out").count(); db.rollback()
-    assert st_at_kill=="queued" and ev0==0, (st_at_kill,ev0)  # rolled back
+    ob0,lg0=audit_counts()
+    assert st_at_kill=="queued" and ev0==0 and ob0==0 and lg0==0, (st_at_kill,ev0,ob0,lg0)  # rolled back incl. audit outbox
     sc=spawn("from app.scanner import main; main()",scan_env)  # restart recovers
     try:
         for _ in range(40):
             _time.sleep(0.5); db.expire_all(); st=db.get(Task,tid3).status; db.rollback()
             if st=="timed_out": break
         assert st=="timed_out", (st_at_kill,st)
+        ob1,lg1=audit_counts(); assert ob1==1, (ob1,lg1)  # exactly one audit-outbox row after recovery
         sc.kill(); sc.wait()  # kill again post-transition, restart once more
         sc=spawn("from app.scanner import main; main()",scan_env)
         _time.sleep(3)
         db.expire_all()
         ev=db.query(TaskEvent).filter_by(task_id=tid3,event_type="task.timed_out").count(); db.rollback()
-        assert ev==1, ev
-        print(f"PG-24b scanner SIGKILL in-flight pre-commit (row locked, rc=-9, rollback state={st_at_kill} events=0) + restart x2, exactly one timed_out event: PASS")
+        ob2,lg2=audit_counts()
+        assert ev==1 and ob2==1, (ev,ob2,lg2)
+        print(f"PG-24b scanner SIGKILL in-flight pre-commit (row locked, rc=-9, rollback state={st_at_kill} events=0 audit_outbox=0 audit_log=0) + restart audit_outbox=1 + restart again events=1 audit_outbox=1: PASS")
     finally:
         sc.kill(); sc.wait()
     # PG-25 lease races dual-process via real HTTP endpoints (TestClient per process)
