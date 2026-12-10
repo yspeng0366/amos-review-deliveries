@@ -14,8 +14,9 @@ class T(unittest.TestCase):
         db=sqlite3.connect(f"{self.d}/ledger.sqlite")
         self.assertEqual(db.execute("SELECT v FROM state").fetchone()[0],"aaa")
     def test_lock_contention(self):
-        import fcntl; f=open(f"{self.d}/watcher.lock","w"); fcntl.flock(f,fcntl.LOCK_EX)
-        self.assertEqual(self.w.main(),0)
+        import fcntl
+        with open(f"{self.d}/watcher.lock","w") as f:
+            fcntl.flock(f,fcntl.LOCK_EX); self.assertEqual(self.w.main(),0)
 class T2(T):
     def test_bootstrap_and_duplicate(self):
         self.w.api=lambda p: {"sha":"abc123"}

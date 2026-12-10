@@ -28,6 +28,10 @@ def collect(db, sha):
     for f in reports:
         body=raw(sha,f)
         out += [f"### {f}", f"- blob_sha: {blob.get(f)} bytes: {len(body.encode())} sha256: {hashlib.sha256(body.encode()).hexdigest()}", body]
+    out += ["","## Manifest"]
+    for f in files:
+        mode="embedded_text" if f in reports else "external_blob_ref"
+        out.append(f"- {f} blob={blob.get(f)} mode={mode}")
     if not reports: out.append("- missing: no report files at this SHA")
     tmp=BUNDLES/f".{sha}.tmp"; tmp.write_text("\n".join(out)+"\n"); tmp.rename(BUNDLES/f"{sha}.md")
     db.execute("UPDATE events SET status='bundle_ready' WHERE repo=? AND sha=?",(REPO,sha))
@@ -35,8 +39,12 @@ def collect(db, sha):
 def main():
     HOME.mkdir(parents=True,exist_ok=True); BUNDLES.mkdir(exist_ok=True)
     lock=open(HOME/"watcher.lock","w")
-    try: fcntl.flock(lock, fcntl.LOCK_EX|fcntl.LOCK_NB)
-    except BlockingIOError: print("another run in progress, skipping"); return 0
+    try:
+        try: fcntl.flock(lock, fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError: print("another run in progress, skipping"); return 0
+        return _main_locked()
+    finally: lock.close()
+def _main_locked():
     db=sqlite3.connect(DB)
     db.execute("CREATE TABLE IF NOT EXISTS events(repo TEXT,sha TEXT,status TEXT,detected_at TEXT,PRIMARY KEY(repo,sha))")
     db.execute("CREATE TABLE IF NOT EXISTS state(k TEXT PRIMARY KEY,v TEXT)")

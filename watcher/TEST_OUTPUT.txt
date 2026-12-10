@@ -1,36 +1,12 @@
-test_compare_failure_preserves_cursor (__main__.T.test_compare_failure_preserves_cursor) ... /home/hatch/workspace/amos-review-deliveries/watcher/tests/test_watcher.py:13: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp88szutnb/watcher.lock' mode='w' encoding='utf-8'>
-  self.assertEqual(self.w.main(),1)
-ResourceWarning: Enable tracemalloc to get the object allocation traceback
-ok
-test_lock_contention (__main__.T.test_lock_contention) ... /home/hatch/workspace/amos-review-deliveries/watcher/tests/test_watcher.py:18: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp0gsnfr43/watcher.lock' mode='w' encoding='utf-8'>
-  self.assertEqual(self.w.main(),0)
-ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/usr/lib/python3.12/unittest/case.py:589: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp0gsnfr43/watcher.lock' mode='w' encoding='utf-8'>
-  if method() is not None:
-ResourceWarning: Enable tracemalloc to get the object allocation traceback
-ok
-test_bootstrap_and_duplicate (__main__.T2.test_bootstrap_and_duplicate) ... /home/hatch/workspace/amos-review-deliveries/watcher/tests/test_watcher.py:22: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpdf5rk4ux/watcher.lock' mode='w' encoding='utf-8'>
-  self.assertEqual(self.w.main(),0); self.assertEqual(self.w.main(),0)
-ResourceWarning: Enable tracemalloc to get the object allocation traceback
-ok
-test_compare_failure_preserves_cursor (__main__.T2.test_compare_failure_preserves_cursor) ... /home/hatch/workspace/amos-review-deliveries/watcher/tests/test_watcher.py:13: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmppfzdsy2m/watcher.lock' mode='w' encoding='utf-8'>
-  self.assertEqual(self.w.main(),1)
-ResourceWarning: Enable tracemalloc to get the object allocation traceback
-ok
-test_head_fetch_failure (__main__.T2.test_head_fetch_failure) ... /home/hatch/workspace/amos-review-deliveries/watcher/tests/test_watcher.py:25: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpowq8u_z6/watcher.lock' mode='w' encoding='utf-8'>
-  self.assertEqual(self.w.main(),1)
-ResourceWarning: Enable tracemalloc to get the object allocation traceback
-ok
-test_lock_contention (__main__.T2.test_lock_contention) ... /home/hatch/workspace/amos-review-deliveries/watcher/tests/test_watcher.py:18: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpfl7wiy4z/watcher.lock' mode='w' encoding='utf-8'>
-  self.assertEqual(self.w.main(),0)
-ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/usr/lib/python3.12/unittest/case.py:589: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpfl7wiy4z/watcher.lock' mode='w' encoding='utf-8'>
-  if method() is not None:
-ResourceWarning: Enable tracemalloc to get the object allocation traceback
-ok
+test_compare_failure_preserves_cursor (__main__.T.test_compare_failure_preserves_cursor) ... ok
+test_lock_contention (__main__.T.test_lock_contention) ... ok
+test_bootstrap_and_duplicate (__main__.T2.test_bootstrap_and_duplicate) ... ok
+test_compare_failure_preserves_cursor (__main__.T2.test_compare_failure_preserves_cursor) ... ok
+test_head_fetch_failure (__main__.T2.test_head_fetch_failure) ... ok
+test_lock_contention (__main__.T2.test_lock_contention) ... ok
 
 ----------------------------------------------------------------------
-Ran 6 tests in 0.042s
+Ran 6 tests in 0.048s
 
 OK
 compare failed, cursor preserved: RuntimeError
