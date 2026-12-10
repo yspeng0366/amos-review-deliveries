@@ -83,13 +83,16 @@ def task_out(task, replay=False):
             "deadline_at": task.deadline_at.isoformat() if task.deadline_at else None,
             "cancel_requested": bool(task.cancel_requested), "idempotent_replay": replay}
 
-def own_task(db, ctx, task_id, action):
+def own_task(db, ctx, task_id, action, for_update=False):
     try:
         from .lease import adjudicate
         adjudicate(db)
     except Exception:
         db.rollback()
-    task = db.query(Task).filter_by(task_id=task_id, owner_principal_id=ctx.principal_id).first()
+    q = db.query(Task).filter_by(task_id=task_id, owner_principal_id=ctx.principal_id)
+    if for_update and db.bind.dialect.name == "postgresql":
+        q = q.with_for_update().execution_options(populate_existing=True)
+    task = q.first()
     if task is None or external_status(task) is None:
         enqueue(db, ctx, action, "task", task_id, "denied", "not_owner_or_missing"); db.commit()
         raise not_found()
@@ -146,7 +149,7 @@ def cg_artifact(task_id: str, artifact_id: str, ctx=Depends(require_principal(["
 
 @router.post("/chatgpt/v1/tasks/{task_id}/cancel")
 def cg_cancel(task_id: str, ctx=Depends(require_principal(["chatgpt"], ["tasks:cancel-own"])), db: Session = Depends(get_db)):
-    task = own_task(db, ctx, task_id, "task.cancel")
+    task = own_task(db, ctx, task_id, "task.cancel", for_update=True)
     st = external_status(task)
     if st in ("succeeded", "partial", "failed", "cancelled", "timed_out"):
         enqueue(db, ctx, "task.cancel", "task", task_id, "denied", "terminal"); db.commit()

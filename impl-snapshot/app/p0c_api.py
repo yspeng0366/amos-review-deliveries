@@ -9,7 +9,7 @@ from .db import get_db
 from .models import Task, TaskEvent
 from .principal_auth import require_principal
 from .audit_outbox import enqueue
-from .lease import (adjudicate, do_claim, validate_lease, receipt_replay, write_receipt,
+from .lease import (adjudicate, do_claim, validate_lease, receipt_replay, write_receipt, lock_task,
                     deny, now_utc, aware, EXT, MAX_CLAIMS, LEASE_SECONDS)
 from .rate_limit import check_claim_rate, acquire_slots, release_slots
 
@@ -112,7 +112,9 @@ def progress(task_id: str, body: ProgressIn, ctx=Depends(require_principal(["mus
         deny(db, ctx, "task.progress", task_id, 422, "secret_in_payload")
     now = now_utc()
     updated = db.query(Task).filter(
-        Task.task_id == task_id,
+        Task.task_id == task_id, Task.lease_owner == ctx.principal_id,
+        Task.lease_id == body.lease_id, Task.fencing_token == body.fencing_token,
+        Task.status == "running", Task.cancel_requested.is_(False),
         (Task.last_progress_at.is_(None)) | (Task.last_progress_at <= now - timedelta(seconds=5))
     ).update({"last_progress_at": now}, synchronize_session=False)
     if not updated:
@@ -133,7 +135,7 @@ def result(task_id: str, body: ResultIn, ctx=Depends(require_principal(["muse"],
         raise HTTPException(422, detail={"code": "output_too_large"})
     if SECRET_RE.search(body.summary or "") or (body.output and SECRET_RE.search(json.dumps(body.output))):
         deny(db, ctx, "task.result", task_id, 422, "secret_in_payload")
-    t = db.get(Task, task_id)
+    t = lock_task(db, task_id)
     # idempotent replay by execution_id
     if t is not None and EXT.get(t.status) in ("succeeded", "partial", "failed") \
             and (t.result or {}).get("execution_id") == body.execution_id \
@@ -146,7 +148,7 @@ def result(task_id: str, body: ResultIn, ctx=Depends(require_principal(["muse"],
                 "output": body.output, "error": body.error,
                 "execution_id": body.execution_id, "lease_owner": ctx.principal_id}
     if body.error: t.error = body.error
-    t.completed_at = now_utc()
+    t.completed_at = now_utc(); t.cancel_requested = False; t.cancel_requested_at = None
     exec_id = t.execution_id
     t.lease_owner = None; t.lease_id = None; t.lease_expires_at = None; t.execution_id = None
     t.fencing_token = (t.fencing_token or 0) + 1

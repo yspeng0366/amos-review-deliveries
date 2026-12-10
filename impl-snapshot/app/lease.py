@@ -163,9 +163,17 @@ def deny(db, ctx, action, task_id, status, code):
     enqueue(db, ctx, action, "task", task_id, "denied", code); db.commit()
     raise HTTPException(status, detail={"code": code})
 
+def lock_task(db, task_id):
+    """Row-lock task (PG FOR UPDATE, populate_existing) so lease-bound
+    mutations serialize: first committer wins, loser re-validates in-lock."""
+    q = db.query(Task).filter_by(task_id=task_id)
+    if db.bind.dialect.name == "postgresql":
+        q = q.with_for_update().execution_options(populate_existing=True)
+    return q.first()
+
 def validate_lease(db, ctx, task_id, lease_id, fencing_token, action,
                    execution_id=None, allow_statuses=("claimed", "running")):
-    t = db.get(Task, task_id)
+    t = lock_task(db, task_id)
     if t is None:
         deny(db, ctx, action, task_id, 404, "not_found")
     if EXT.get(t.status) in TERMINAL:
@@ -193,7 +201,7 @@ def receipt_replay(db, ctx, task_id, lease_id, fencing_token, action):
         deny(db, ctx, f"task.{action}", task_id, 404, "not_found")
     if r.fencing_token != fencing_token:
         deny(db, ctx, f"task.{action}", task_id, 409, "stale_fencing_token")
-    t = db.get(Task, task_id)
+    t = lock_task(db, task_id)
     if t is None:
         deny(db, ctx, f"task.{action}", task_id, 404, "not_found")
     enqueue(db, ctx, f"task.{action}", "task", task_id, "success", "idempotent_replay"); db.commit()

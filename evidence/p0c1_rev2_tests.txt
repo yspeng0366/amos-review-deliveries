@@ -1,0 +1,20 @@
+$ AMOS_PG_ADMIN_URL=... pytest tests/test_p0c_postgres.py -q -s (PG16 ephemeral, migration up->down006->up)
+['tests/pg_p0c_scenarios.py'] 0 PG-19 concurrent claim no double-claim: PASS
+PG-20 claim idempotency dual-process: PASS
+PG-21 dual-process rate limit total not doubled: PASS [200, 200, 429, 200, 429, 429]
+PG-22 8-process slot competition G=4 (4 OK/4x429, release frees): PASS
+PG-22b HTTP long-poll waited 3.1s empty, slots released: PASS
+PG-23a startup gate: mixed-G/draining/pool fail-fast, legal starts: PASS
+PG-23b drain-while-held switch 4->2 sampled<=G, reverse mixed-G rejected: PASS [4, 4, 4, 4, 4, 4, 4, 4, 4, 4]
+PG-23c drain timeout abort + kill-mid-drain resume: PASS
+PG-24a scanner process adjudicated in 3.2s (<=30 SLA), singleton lock: PASS
+PG-24b scanner kill/restart adjudicates, no duplicate event: PASS
+PG-25a cancel-ack vs result race one winner: [409, 200] succeeded PASS
+PG-25b cg-cancel vs result race serialized: [409, 200] succeeded cancel_requested= False PASS
+PG-25c release vs renew race: [200, 404] queued PASS
+P0C PG SCENARIOS ALL PASS
+1 passed in 78.28s (0:01:18)
+
+$ pytest -q --ignore=tests/test_postgres_integration.py (full sqlite)
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+276 passed, 5 skipped, 3 warnings in 47.32s

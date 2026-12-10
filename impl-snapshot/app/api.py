@@ -24,6 +24,17 @@ async def _validation_error_handler(request, exc):
 @app.on_event("startup")
 def _startup():
     init_db()
+    # P0-C1 startup gate: cluster G consistency + pool budget (fail-fast)
+    from .db import engine as _eng
+    from .rate_limit import ensure_config, assert_pool_budget
+    _db = SessionLocal()
+    try:
+        ensure_config(_db)
+    finally:
+        _db.close()
+    pool = _eng.pool
+    assert_pool_budget(pool_size=getattr(pool, "size", lambda: 20)(),
+                       max_overflow=getattr(pool, "_max_overflow", 10))
     from .audit_outbox import start_background_deliverer
     start_background_deliverer()
 
