@@ -1,0 +1,17 @@
+$ python3 -m unittest watcher.tests.test_watcher_rev5 -v (cwd=delivery repo)
+test_bundle_ready_dedupe_after_crash (watcher.tests.test_watcher_rev5.T.test_bundle_ready_dedupe_after_crash) ... ok
+test_force_push_recovery (watcher.tests.test_watcher_rev5.T.test_force_push_recovery) ... ok
+test_p0b_glob (watcher.tests.test_watcher_rev5.T.test_p0b_glob) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 2.460s
+
+OK
+bootstrap baseline 54b07c9
+NEW delivery 8cc1c70c25a1a78f7df22cb4d71cbcabbb74d18b bundle=/tmp/tmp76i99svp/home/bundles/8cc1c70c25a1a78f7df22cb4d71cbcabbb74d18b.md status=DETECTED_NOT_REVIEWED
+no new delivery (8cc1c70)
+bootstrap baseline 9e5c994
+NEW delivery 41c1344987865dffc1fc2b670a539c2f7e528a66 bundle=/tmp/tmpl6qsng_g/home/bundles/41c1344987865dffc1fc2b670a539c2f7e528a66.md status=DETECTED_NOT_REVIEWED
+history_rewrite detected last_seen=41c1344 head=bea935d; reconciling to head
+NEW delivery bea935df8ce57bebd8174e3ac97ccc2057f0db57 bundle=/tmp/tmpl6qsng_g/home/bundles/bea935df8ce57bebd8174e3ac97ccc2057f0db57.md status=DETECTED_NOT_REVIEWED
+exit=0

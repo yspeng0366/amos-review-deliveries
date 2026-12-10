@@ -1,0 +1,26 @@
+{
+  "verified_at": null,
+  "product_name": "Today（国内版）",
+  "product_version": null,
+  "protocol": "unknown",
+  "direction": "human_handoff",
+  "capabilities": {
+    "submit": "unknown",
+    "status": "unknown",
+    "result": "unknown",
+    "cancel": "unknown",
+    "continue": "unknown",
+    "stream": "unsupported",
+    "webhook": "unknown",
+    "manual_handoff": "supported"
+  },
+  "auth_method": "manual",
+  "scopes": [],
+  "rate_limits": "unknown",
+  "known_limits": [
+    "BLOCKED for automation: no official third-party API/MCP server/webhook (todayai.cn); MCP client direction only.",
+    "Manual handoff only. Community protocol reuse is not an approved integration route."
+  ],
+  "evidence_url": null,
+  "test_status": "unverified"
+}

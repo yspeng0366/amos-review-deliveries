@@ -1,0 +1,77 @@
+# DEPRECATED reference-only split stack. Do not use for the current VPS
+# deployment; use the repository-root docker-compose.yml. This file publishes
+# no host ports and pins images to the approved versions to avoid floating tags.
+name: amos-infra
+services:
+  postgres:
+    image: postgres:16.16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+    container_name: amos-postgres
+    mem_limit: 384m
+    memswap_limit: 768m
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: amos
+      POSTGRES_USER: amos
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U amos -d amos"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [amos_internal]
+
+  redis:
+    image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    container_name: amos-redis
+    mem_limit: 128m
+    memswap_limit: 256m
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD}"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [amos_internal]
+
+  minio:
+    image: pgsty/silo:RELEASE.2026-12-07T07-00-00Z@sha256:03a0c8c46c8d171499b7a7765aaea4e868b1efa6c2706b792f863ceffcf3a293
+    container_name: amos-minio
+    mem_limit: 256m
+    memswap_limit: 512m
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+    volumes:
+      - minio_data:/data
+    networks: [amos_internal]
+
+  caddy:
+    image: caddy:2.11.9@sha256:05d7be1eb161002c57802c6e55758fb833decec4de0ad085a91306d42c7dba41
+    container_name: amos-caddy
+    mem_limit: 64m
+    memswap_limit: 128m
+    restart: unless-stopped
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [amos_internal]
+    depends_on: [postgres, redis, minio]
+
+networks:
+  amos_internal:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  caddy_data:
+  caddy_config:

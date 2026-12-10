@@ -1,0 +1,26 @@
+{
+  "verified_at": null,
+  "product_name": "豆包",
+  "product_version": null,
+  "protocol": "unknown",
+  "direction": "human_handoff",
+  "capabilities": {
+    "submit": "unknown",
+    "status": "unknown",
+    "result": "unknown",
+    "cancel": "unknown",
+    "continue": "unknown",
+    "stream": "unsupported",
+    "webhook": "unknown",
+    "manual_handoff": "supported"
+  },
+  "auth_method": "manual",
+  "scopes": [],
+  "rate_limits": "unknown",
+  "known_limits": [
+    "Separate app from 小豆 (xiaodou); the two must not be merged.",
+    "No official third-party task API verified for this app; MCP client direction only. Manual handoff only."
+  ],
+  "evidence_url": null,
+  "test_status": "unverified"
+}

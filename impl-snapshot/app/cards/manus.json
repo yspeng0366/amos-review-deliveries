@@ -1,0 +1,26 @@
+{
+  "verified_at": null,
+  "product_name": "Manus",
+  "product_version": null,
+  "protocol": "unknown",
+  "direction": "human_handoff",
+  "capabilities": {
+    "submit": "unknown",
+    "status": "unknown",
+    "result": "unknown",
+    "cancel": "unknown",
+    "continue": "unknown",
+    "stream": "unsupported",
+    "webhook": "unknown",
+    "manual_handoff": "supported"
+  },
+  "auth_method": "manual",
+  "scopes": [],
+  "rate_limits": "unknown",
+  "known_limits": [
+    "Manus API v2 exists and is the channel used for Cue Agents (see the cue entry).",
+    "This generic Manus entry itself is not bound to an agent; use the cue entry for dispatch."
+  ],
+  "evidence_url": null,
+  "test_status": "unverified"
+}

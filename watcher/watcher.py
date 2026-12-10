@@ -6,7 +6,7 @@ from pathlib import Path
 REPO = "yspeng0366/amos-review-deliveries"; REF = "refs/heads/master"
 HOME = Path(os.environ.get("WATCHER_HOME", Path.home()/"workspace/delivery-watcher"))
 CLONE = HOME/"clone"; DB = HOME/"ledger.sqlite"; BUNDLES = HOME/"bundles"
-REPORT_GLOBS = ["*DELIVERY_REPORT.md", "*TEST_REPORT*.md", "*EVIDENCE_INDEX*.md", "*SHA256SUMS*.txt"]
+REPORT_GLOBS = ["*DELIVERY_REPORT.md", "*TEST_REPORT*.md", "*EVIDENCE_INDEX*.md", "*SHA256SUMS*.txt", "P0B_*_REPORT.md"]
 def run(*a, cwd=None):
     r = subprocess.run(a, cwd=cwd, capture_output=True, text=True)
     return r
@@ -48,9 +48,18 @@ def main():
     last = row[0]
     # resume unfinished first
     pending = [r[0] for r in db.execute("SELECT sha FROM events WHERE status IN ('detected','collection_failed') ORDER BY detected_at")]
-    seq = git("rev-list", "--reverse", f"{last}..{head}").splitlines() if last != head else []
-    todo = pending + [s for s in seq if s not in pending]
+    recorded = {r[0] for r in db.execute("SELECT sha FROM events")}
+    if last == head:
+        seq = []
+    elif run("git", "merge-base", "--is-ancestor", last, head, cwd=CLONE).returncode == 0:
+        seq = git("rev-list", "--reverse", f"{last}..{head}").splitlines()
+    else:  # force-push / rewritten history: last_seen not ancestor; reconcile to head only
+        print(f"history_rewrite detected last_seen={last[:7]} head={head[:7]}; reconciling to head")
+        seq = [head]
+    todo = pending + [s for s in seq if s not in recorded]
     if not todo:
+        if last != head:
+            db.execute("UPDATE state SET v=? WHERE k='last_seen'", (head,)); db.commit()
         print(f"no new delivery ({head[:7]})"); return 0
     for sha in todo:
         db.execute("INSERT OR IGNORE INTO events VALUES(?,?,?,?)",

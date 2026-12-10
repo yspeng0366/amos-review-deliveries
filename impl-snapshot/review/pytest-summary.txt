@@ -1,0 +1,4 @@
+New tests (tests/test_storage_delete.py): 13 passed standalone.
+SQLite full: 267 passed, 15 skipped, 3 warnings (254 baseline + 13 new)
+PostgreSQL 16 full: 281 passed, 1 skipped, 3 warnings (268 baseline + 13 new)
+Real harness: gated, skipped. No real Silo/MinIO/Manus calls; fake credentials + MockTransport only.

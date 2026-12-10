@@ -1,0 +1,27 @@
+{
+  "verified_at": null,
+  "product_name": "Cue",
+  "product_version": null,
+  "protocol": "unknown",
+  "direction": "human_handoff",
+  "capabilities": {
+    "submit": "unknown",
+    "status": "unknown",
+    "result": "unknown",
+    "cancel": "unknown",
+    "continue": "unknown",
+    "stream": "unsupported",
+    "webhook": "unknown",
+    "manual_handoff": "supported"
+  },
+  "auth_method": "manual",
+  "scopes": [],
+  "rate_limits": "unknown",
+  "known_limits": [
+    "Reached through the Manus API v2: Agents are created in the Cue/Manus app first; the API cannot create Agents.",
+    "Dispatch consumes Manus credits; whether API dispatch also draws on the Cue app's weekly usage quota is undocumented.",
+    "AMOS-internal live run still pending: the API key must be present in the AMOS process environment (env:MANUS_API_KEY) before the registry status can move beyond unverified."
+  ],
+  "evidence_url": null,
+  "test_status": "unverified"
+}

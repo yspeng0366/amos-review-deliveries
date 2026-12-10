@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>AMOS Admin</title>
+<style>body{font-family:system-ui,sans-serif;margin:2em;max-width:1000px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:4px 8px;text-align:left}pre{background:#f4f4f4;padding:8px;overflow:auto}input,button,textarea{margin:2px}textarea{width:100%}</style></head>
+<body>
+<h1>AMOS / Relay Hub — Admin</h1>
+<p>Admin token: <input type="password" id="tok" size="40"> <button onclick="saveTok()">Save</button> <span id="tokState"></span></p>
+<h2>Agents</h2><div id="agents"></div>
+<h2>Blocked agents (official limits)</h2><div id="blocked"></div>
+<h2>New coordinated task</h2>
+<textarea id="objective" rows="2" placeholder="Objective"></textarea><br>
+Required agents (comma separated, optional): <input id="required" size="40">
+<button onclick="plan()">Plan</button> <button onclick="planAndRun()">Plan &amp; Run</button>
+<pre id="planOut"></pre>
+<h2>Tasks</h2><button onclick="loadTasks()">Refresh</button><div id="tasks"></div>
+<h2>Audit (latest)</h2><button onclick="loadAudit()">Refresh</button><div id="audit"></div>
+<script>
+const H=()=>({Authorization:"Bearer "+(sessionStorage.getItem("amos_tok")||"")});
+function saveTok(){sessionStorage.setItem("amos_tok",document.getElementById("tok").value);document.getElementById("tokState").textContent="saved";loadAll();}
+async function j(r){if(!r.ok)throw new Error(r.status+" "+(await r.text()));return r.json();}
+async function loadAgents(){const a=await j(await fetch("/agents",{headers:H()}));
+ document.getElementById("agents").innerHTML="<table><tr><th>id</th><th>name</th><th>adapter</th><th>status</th></tr>"+
+ a.map(x=>`<tr><td>${x.id}</td><td>${x.display_name}</td><td>${x.adapter_type}</td><td>${x.status}</td></tr>`).join("")+"</table>";}
+async function loadBlocked(){const b=await j(await fetch("/coordinator/blocked",{headers:H()}));
+ document.getElementById("blocked").innerHTML=Object.entries(b.blocked_agents).map(([k,v])=>`<p><b>${k}</b>: ${v}</p>`).join("");}
+async function plan(){const body={objective:document.getElementById("objective").value,
+ required_agents:document.getElementById("required").value.split(",").map(s=>s.trim()).filter(Boolean)};
+ const out=await j(await fetch("/coordinator/plan",{method:"POST",headers:{...H(),"Content-Type":"application/json"},body:JSON.stringify(body)}));
+ document.getElementById("planOut").textContent=JSON.stringify(out,null,2);loadTasks();return out;}
+async function planAndRun(){const p=await plan();if(p.parent_task_id&&p.status==="planned"){
+ const out=await j(await fetch("/coordinator/run/"+p.parent_task_id,{method:"POST",headers:H()}));
+ document.getElementById("planOut").textContent=JSON.stringify(out,null,2);loadTasks();loadAudit();}}
+async function loadTasks(){const t=await j(await fetch("/tasks",{headers:H()}));
+ document.getElementById("tasks").innerHTML="<table><tr><th>id</th><th>title</th><th>agent</th><th>status</th><th>actions</th></tr>"+
+ t.map(x=>`<tr><td>${x.id.slice(0,8)}</td><td>${x.title||""}</td><td>${x.agent_id||""}</td><td>${x.status}</td>
+ <td><button onclick="act('${x.id}','dispatch')">dispatch</button><button onclick="act('${x.id}','poll')">poll</button><button onclick="act('${x.id}','collect')">collect</button><button onclick="act('${x.id}','cancel')">cancel</button></td></tr>`).join("")+"</table>";}
+async function act(id,a){await j(await fetch(`/tasks/${id}/${a}`,{method:"POST",headers:H()}));loadTasks();loadAudit();}
+async function loadAudit(){const a=await j(await fetch("/audit",{headers:H()}));
+ document.getElementById("audit").innerHTML="<table><tr><th>agent</th><th>action</th><th>actor</th><th>at</th></tr>"+
+ a.slice(0,50).map(x=>`<tr><td>${x.agent_id||""}</td><td>${x.action}</td><td>${x.actor}</td><td>${x.at||""}</td></tr>`).join("")+"</table>";}
+function loadAll(){loadAgents().catch(e=>document.getElementById("agents").textContent=e.message);
+ loadBlocked().catch(()=>{});loadTasks().catch(()=>{});loadAudit().catch(()=>{});}
+if(sessionStorage.getItem("amos_tok"))loadAll();
+</script></body></html>

@@ -1,0 +1,147 @@
+# AMOS / Relay Hub — full stack.
+# postgres = source of truth; redis = wake/delivery only; minio = artifact
+# blobs; amos-api = FastAPI; worker = queue consumer; caddy = SSH-tunnel edge.
+# All secrets come from .env (never commit it). See docs/deployment.md.
+name: amos
+services:
+  postgres:
+    image: postgres:16.16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+    mem_limit: 384m
+    memswap_limit: 768m
+    restart: unless-stopped
+    # M2-1D-H: 2GB-host tuning - keep buffers well inside the cap.
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=50", "-c", "work_mem=4MB", "-c", "maintenance_work_mem=64MB", "-c", "effective_cache_size=256MB"]
+    environment:
+      POSTGRES_DB: amos
+      POSTGRES_USER: amos
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U amos -d amos"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [amos_internal]
+
+  redis:
+    image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    mem_limit: 128m
+    memswap_limit: 256m
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "80mb", "--maxmemory-policy", "noeviction", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD}"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [amos_internal]
+
+  minio:
+    # M2-1D-I: engine is Silo (pgsty/silo), the maintained MinIO fork.
+    # Service name, endpoint, MINIO_* env, command, healthcheck and the
+    # on-disk format are MinIO-compatible by design; see docs/m2-1d-i-object-storage.md.
+    image: pgsty/silo:RELEASE.2026-12-07T07-00-00Z@sha256:03a0c8c46c8d171499b7a7765aaea4e868b1efa6c2706b792f863ceffcf3a293
+    mem_limit: 256m
+    memswap_limit: 512m
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks: [amos_internal]
+
+  amos-api:
+    build: .
+    mem_limit: 256m
+    memswap_limit: 512m
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://amos:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/amos
+      ADMIN_BOOTSTRAP_TOKEN: ${ADMIN_BOOTSTRAP_TOKEN:?set ADMIN_BOOTSTRAP_TOKEN}
+      # Keep redis-py reads above the worker's 5s XREADGROUP block interval.
+      REDIS_URL: "redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379/0?socket_timeout=10"
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_BUCKET: amos-artifacts
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+      # The Manus key itself is injected here from the host environment /
+      # secret manager at deploy time; AMOS stores only the reference
+      # env:MANUS_API_KEY (see the cue registry entry).
+      MANUS_API_KEY: ${MANUS_API_KEY:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      minio: {condition: service_healthy}
+    networks: [amos_internal]
+
+  worker:
+    build: .
+    mem_limit: 256m
+    memswap_limit: 512m
+    restart: unless-stopped
+    command: ["python", "-m", "app.worker"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://amos:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/amos
+      # 10s client timeout avoids a false timeout on the 5s blocking XREADGROUP.
+      REDIS_URL: "redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379/0?socket_timeout=10"
+      # M2-1D-G fix: the worker collects results/artifacts, so it must select
+      # the same artifact storage as the API. Without MINIO_ENDPOINT the
+      # worker silently fell back to container-local disk while the API
+      # read from MinIO, splitting artifact storage across the two.
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_BUCKET: amos-artifacts
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+      MANUS_API_KEY: ${MANUS_API_KEY:-}
+      WORKER_ID: ${WORKER_ID:-worker-1}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, redis; assert b'app.worker' in open('/proc/1/cmdline','rb').read(); assert redis.Redis.from_url(os.environ['REDIS_URL']).ping()"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      minio: {condition: service_healthy}
+    networks: [amos_internal]
+
+  caddy:
+    image: caddy:2.11.9@sha256:05d7be1eb161002c57802c6e55758fb833decec4de0ad085a91306d42c7dba41
+    mem_limit: 64m
+    memswap_limit: 128m
+    restart: unless-stopped
+    ports:
+      # Loopback-only host binding; clients must enter through SSH forwarding.
+      - "127.0.0.1:8080:80/tcp"
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      amos-api:
+        condition: service_healthy
+    networks: [amos_internal]
+
+networks:
+  amos_internal:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  caddy_data:
+  caddy_config:
