@@ -1,7 +1,7 @@
 {
   "schema_version": "1.1",
   "task_id": "zero-cost-e2e-drill-r2-20261211",
-  "delivery_sha": "adf8f3bd5fd04496aae3a31b078a4ddc2e6145df",
+  "delivery_sha": "5f7265c6687c7b6ee663f2d7c2abff2fbfdb2d3f",
   "review_round": 1,
   "artifact_refs": [
     "parallel/ZERO_COST_E2E_REPORT.md",
