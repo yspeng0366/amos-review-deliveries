@@ -27,3 +27,4 @@ parallel/P2_BOUNDED_ORCHESTRATION_REPORT.md: OK
 evidence/p2_rev2_tests.txt: OK
 evidence/p2_rev2_red_on_old.txt: OK
 historical suites: not rerun in Stage 0 (no code change); counts are deliverer-reported with raw outputs in evidence/
+reconcile: 15 passed, 0 failed (SHA existence checks); historical test counts deliverer-reported, not rerun
