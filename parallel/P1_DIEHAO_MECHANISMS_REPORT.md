@@ -83,3 +83,14 @@
 - 新增 7 项回归测试（零字节、空 SQLite、3 类部分初始化参数化、路径不存在仍首次 full、operator discard 解锁）：旧代码 **5 failed, 2 passed**（红），修复后 **7 passed**；每类均断言 plan/deliver/mark_delivered fail-closed 且 send_fn 调用次数为 0。
 - orchestration **99 passed, 29 subtests**；channel+watcher+orchestration **380 passed, 1 skipped, 160 subtests，EXIT=0**。原始输出 `evidence/p1_diehao_rev3_orchestration_tests.txt`、`evidence/p1_diehao_rev3_full_tests.txt`，清单 `evidence/MANIFEST_P1_DIEHAO_REV3.sha256`。
 - 边界不变：Mock/离线，未接真实账号、未改生产、未注入密钥、零费用；P2 不在本轮。
+
+## Revision 4（2026-12-11，关闭复审 REVISE 6e5bd80 / P1-A schema 正向识别）
+
+### ledger schema allowlist 正向判定
+- `_read_state()` 不再做列子集检查：已存在账本必须被正向识别为受支持版本之一才允许 plan/send——legacy（7 列 deliveries、无 attempts）或 current（8 列 deliveries + 14 列 attempts）；签名含列名、列序、类型、NOT NULL、主键位置，任一偏差（含缺 `delivered_at`、多未知列、错主键、必填列可空、current 无 attempts、legacy 带 attempts、valid schema 旁有 foreign 表）一律 `HistoryIndeterminateError(reason="ledger_schema_missing")`，在任何 send_fn 调用之前 fail-closed，不靠自动补建 schema 后继续发送。
+- 保留行为：路径不存在首次 full、合法已初始化空账本（current/legacy 空表）首次 full、legacy migration、operator-confirmed discard 解锁空文件。
+
+### Rev4 实测
+- 新增 9 项回归（8 类不支持 schema 形态参数化 + 受支持 schema 仍接受）：旧代码 **8 failed, 1 passed**（红），修复后全过；每类断言 plan/deliver/mark_delivered fail-closed 且 send_fn 调用次数为 0。
+- orchestration **108 passed, 29 subtests**；channel+watcher+orchestration **389 passed, 1 skipped, 160 subtests，EXIT=0**。原始输出 `evidence/p1_diehao_rev4_orchestration_tests.txt`、`evidence/p1_diehao_rev4_full_tests.txt`，清单 `evidence/MANIFEST_P1_DIEHAO_REV4.sha256`。
+- 边界不变：Mock/离线，未接真实账号、未改生产、未注入密钥、零费用；P2 不在本轮。

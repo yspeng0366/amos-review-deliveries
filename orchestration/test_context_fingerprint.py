@@ -835,3 +835,91 @@ def test_operator_discard_unlocks_empty_existing_ledger(tmp_path):
     sent = []
     dec = d.deliver("task-1", "agent-a", bundle(), sent.append)
     assert dec.action == "full" and len(sent) == 1
+
+
+# -- Rev4 (review r3): positive schema allowlist identification -------
+
+_DELIVERIES_DDL = (
+    "CREATE TABLE context_deliveries ("
+    " task_id TEXT NOT NULL, agent_id TEXT NOT NULL,"
+    " context_revision TEXT NOT NULL, fingerprint TEXT NOT NULL,"
+    " section_hashes_json TEXT NOT NULL,"
+    " record_checksum TEXT NOT NULL, delivered_at TEXT NOT NULL,"
+    " idempotency_key TEXT,"
+    " PRIMARY KEY (task_id, agent_id, context_revision))")
+_ATTEMPTS_DDL = (
+    "CREATE TABLE context_delivery_attempts ("
+    " attempt_id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL,"
+    " attempt_no INTEGER NOT NULL, task_id TEXT NOT NULL,"
+    " agent_id TEXT NOT NULL, context_revision TEXT NOT NULL,"
+    " fingerprint TEXT NOT NULL, section_hashes_json TEXT NOT NULL,"
+    " action TEXT NOT NULL, previous_fingerprint TEXT,"
+    " state TEXT NOT NULL, detail TEXT, created_at TEXT NOT NULL,"
+    " updated_at TEXT NOT NULL)")
+
+
+@pytest.mark.parametrize("ddl", [
+    # Six currently-checked columns but no delivered_at: the exact
+    # r3 counterexample -- must fail closed BEFORE send_fn.
+    "CREATE TABLE context_deliveries ("
+    " task_id TEXT NOT NULL, agent_id TEXT NOT NULL,"
+    " context_revision TEXT NOT NULL, fingerprint TEXT NOT NULL,"
+    " section_hashes_json TEXT NOT NULL,"
+    " record_checksum TEXT NOT NULL,"
+    " PRIMARY KEY (task_id, agent_id, context_revision))",
+    # Full column set but wrong primary key.
+    "CREATE TABLE context_deliveries ("
+    " task_id TEXT NOT NULL, agent_id TEXT NOT NULL,"
+    " context_revision TEXT NOT NULL, fingerprint TEXT NOT NULL,"
+    " section_hashes_json TEXT NOT NULL,"
+    " record_checksum TEXT NOT NULL, delivered_at TEXT NOT NULL,"
+    " idempotency_key TEXT, PRIMARY KEY (task_id))",
+    # Extra unknown column: not a supported schema version.
+    _DELIVERIES_DDL.replace("idempotency_key TEXT,",
+                            "idempotency_key TEXT, surprise TEXT,"),
+    # Current (8-col) deliveries without attempts: interrupted init.
+    _DELIVERIES_DDL,
+    # Legacy (7-col) deliveries with attempts: never a real state.
+    _DELIVERIES_DDL.replace(" idempotency_key TEXT,", "")
+    + ";" + _ATTEMPTS_DDL,
+    # Attempts with an extra column.
+    _DELIVERIES_DDL + ";" + _ATTEMPTS_DDL.replace(
+        "updated_at TEXT NOT NULL)", "updated_at TEXT NOT NULL,"
+        " surprise TEXT)"),
+    # Valid schema plus a foreign table: not positively identified.
+    _DELIVERIES_DDL + ";" + _ATTEMPTS_DDL
+    + ";CREATE TABLE something_else (x TEXT)",
+    # Nullable required column.
+    _DELIVERIES_DDL.replace("fingerprint TEXT NOT NULL",
+                            "fingerprint TEXT") + ";" + _ATTEMPTS_DDL,
+])
+def test_unsupported_schema_shape_fail_closed(tmp_path, ddl):
+    path = tmp_path / "shape.sqlite3"
+    conn = sqlite3.connect(path)
+    conn.executescript(ddl)
+    conn.commit(); conn.close()
+    _assert_fail_closed_no_send(path)
+
+
+def test_supported_schemas_still_accepted(tmp_path):
+    # Current schema, empty: valid empty ledger -> first full.
+    cur = tmp_path / "current.sqlite3"
+    conn = sqlite3.connect(cur)
+    conn.executescript(_DELIVERIES_DDL + ";" + _ATTEMPTS_DDL)
+    conn.commit(); conn.close()
+    sent = []
+    dec = ContextDeduper(cur).deliver("task-1", "agent-a", bundle(),
+                                      sent.append)
+    assert dec.action == "full" and len(sent) == 1
+    # Legacy schema, empty: supported, migrates on first delivery.
+    leg = tmp_path / "legacy.sqlite3"
+    conn = sqlite3.connect(leg)
+    conn.executescript(_DELIVERIES_DDL.replace(
+        " idempotency_key TEXT,", ""))
+    conn.commit(); conn.close()
+    sent = []
+    dec = ContextDeduper(leg).deliver("task-1", "agent-a", bundle(),
+                                      sent.append)
+    assert dec.action == "full" and len(sent) == 1
+    assert ContextDeduper(leg).plan(
+        "task-1", "agent-a", bundle()).action == "reference"

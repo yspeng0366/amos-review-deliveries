@@ -533,30 +533,71 @@ class ContextDeduper:
                     " AND name NOT LIKE 'sqlite_%'")}
             except sqlite3.Error:
                 raise indeterminate("ledger_unreadable")
-            has_deliveries = "context_deliveries" in tables
-            has_attempts = "context_delivery_attempts" in tables
-            if not has_deliveries:
-                # Rev3 (P1-A-R2-1): the ledger path exists (absent
-                # path returned above) but carries no delivered-
-                # history table -- zero-byte/truncated file, empty
-                # SQLite database, foreign schema, or interrupted
-                # initialisation (attempts only). History may have
-                # existed and been lost, so this is indeterminate,
-                # never definite no-history. A valid empty ledger
-                # is one whose application schema is present with
-                # no rows; the only unlock here is operator-
-                # confirmed discard_untrusted_history.
-                raise indeterminate("ledger_schema_missing")
-            if has_attempts:
-                attempt_cols = {r[1] for r in conn.execute(
-                    "PRAGMA table_info(context_delivery_attempts)")}
-                required_attempt_cols = {
-                    "attempt_id", "idempotency_key", "attempt_no",
-                    "task_id", "agent_id", "context_revision",
-                    "fingerprint", "section_hashes_json", "action",
-                    "state"}
-                if not required_attempt_cols.issubset(attempt_cols):
+            # Rev3/Rev4 (P1-A-R2-1): the ledger path exists (absent
+            # path returned above), so its schema must be positively
+            # identified as a supported version before any planning
+            # or sending. Zero-byte/truncated files, empty SQLite,
+            # foreign/extra tables, partial initialisation and any
+            # column/type/NOT NULL/PK deviation are indeterminate --
+            # history may have existed and been lost -- never
+            # definite no-history. Supported shapes, exactly:
+            #   legacy:  7-col deliveries, no attempts table
+            #   current: 8-col deliveries + 14-col attempts
+            # Column order is part of the signature (positional
+            # INSERTs depend on it). The only unlock for an
+            # unidentified schema is operator-confirmed
+            # discard_untrusted_history.
+            def signature(table):
+                return tuple(
+                    (r[1], (r[2] or "").upper(), r[3], r[5])
+                    for r in conn.execute(
+                        f"PRAGMA table_info({table})"))
+
+            def cols(*spec):
+                # spec: (name, type, notnull, pk) per column
+                return tuple(spec)
+
+            legacy_deliveries = cols(
+                ("task_id", "TEXT", 1, 1), ("agent_id", "TEXT", 1, 2),
+                ("context_revision", "TEXT", 1, 3),
+                ("fingerprint", "TEXT", 1, 0),
+                ("section_hashes_json", "TEXT", 1, 0),
+                ("record_checksum", "TEXT", 1, 0),
+                ("delivered_at", "TEXT", 1, 0))
+            current_deliveries = legacy_deliveries + cols(
+                ("idempotency_key", "TEXT", 0, 0))
+            current_attempts = cols(
+                ("attempt_id", "TEXT", 0, 1),
+                ("idempotency_key", "TEXT", 1, 0),
+                ("attempt_no", "INTEGER", 1, 0),
+                ("task_id", "TEXT", 1, 0), ("agent_id", "TEXT", 1, 0),
+                ("context_revision", "TEXT", 1, 0),
+                ("fingerprint", "TEXT", 1, 0),
+                ("section_hashes_json", "TEXT", 1, 0),
+                ("action", "TEXT", 1, 0),
+                ("previous_fingerprint", "TEXT", 0, 0),
+                ("state", "TEXT", 1, 0), ("detail", "TEXT", 0, 0),
+                ("created_at", "TEXT", 1, 0),
+                ("updated_at", "TEXT", 1, 0))
+            try:
+                if tables == {"context_deliveries"}:
+                    if signature("context_deliveries") \
+                            != legacy_deliveries:
+                        raise indeterminate("ledger_schema_missing")
+                    has_attempts = False
+                elif tables == {"context_deliveries",
+                                "context_delivery_attempts"}:
+                    if signature("context_deliveries") \
+                            != current_deliveries or signature(
+                                "context_delivery_attempts") \
+                            != current_attempts:
+                        raise indeterminate("ledger_schema_missing")
+                    has_attempts = True
+                else:
                     raise indeterminate("ledger_schema_missing")
+            except sqlite3.Error:
+                raise indeterminate("ledger_unreadable")
+            has_deliveries = True
             prev = None
             pending = None
             try:
