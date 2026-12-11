@@ -58,3 +58,8 @@ Fail closed：畸形 plan/bundle/snapshot 全 run 原子 preflight 拒绝；过�
 - 回归测试 `PreloadedPackageTests.test_preloaded_tampered_package_rejected`：隔离子进程预加载篡改 __init__（sentinel 已运行，如实断言不声称防住该次执行），随后 import stage1_integration 被拒（preloaded orchestration failed pin verification）。冷启动 sentinel 测试保留。
 - 三份 raw 证据重跑：targeted 103 passed/28 subtests、orchestration 315 passed/145 subtests、combined 597 passed/276 subtests，exit 0（交付方实跑；以 evidence 文件为准）。
 - 注：combined 首跑 channel/tests/test_channel_rev2.py::test_concurrent_append_unique_chain 并发 flaky 1 failed（assert 15==16，与 Stage1 无关），重跑 597 passed exit 0，evidence 为重跑输出。
+
+## Revision 5（关 Rev4 REVISE `d930e40` S1-R4-R1）
+- 预加载信任规则：**拒绝一切 un-attested 预加载**。唯一接受的预加载须带 pre-import attestation：`stage1_attestation.attest(root)` 在 import orchestration 之前逐文件验 pin，成功才记录绑定 root+commit+五哈希的 attestation；stage1_integration 校验 attestation 与实际加载根一致才接受，post-import 磁盘哈希不再作信任依据。仓库根 `conftest.py` 在 pytest 收集前 attest，测试会话走 attested 路径；冷启动先 import stage1_integration 仍为完整验后执行路径。
+- 测试：un-attested 预加载（pin 即使匹配）子进程拒绝、attested 预加载子进程接受、篡改预加载拒绝、冷启动 sentinel 保留。
+- 三份 raw 证据重跑：targeted 105 passed/28 subtests、orchestration 317 passed/145 subtests、combined 599 passed/276 subtests，exit 0（交付方实跑）。

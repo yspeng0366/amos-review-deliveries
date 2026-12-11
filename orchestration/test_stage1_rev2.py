@@ -149,5 +149,39 @@ class PreloadedPackageTests(unittest.TestCase):
             # for that; supported API must reject the unverified state.
             self.assertTrue(sentinel.exists())
             self.assertNotEqual(proc.returncode, 0)
-            self.assertIn("preloaded orchestration failed pin verification",
+            self.assertIn("un-attested preloaded",
                           proc.stderr)
+
+
+class AttestationTests(unittest.TestCase):
+    """S1-R4-R1: un-attested preload rejected; attested path works."""
+
+    def _run(self, code, root, pkg):
+        import os
+        import subprocess
+        env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+        return subprocess.run(
+            [sys.executable, "-c", code, str(root), str(pkg)],
+            capture_output=True, text=True, env=env, timeout=60)
+
+    def test_unattested_preload_rejected_even_if_pins_match(self):
+        # Pins match on disk, but no attestation: still rejected.
+        proc = self._run(
+            "import sys; sys.path.insert(0, sys.argv[1]);"
+            "sys.path.insert(0, sys.argv[2]);"
+            "import orchestration; import stage1_integration",
+            DEPENDENCY_ROOT, DEPENDENCY_ROOT / "orchestration")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("un-attested preloaded", proc.stderr)
+
+    def test_attested_preload_accepted(self):
+        proc = self._run(
+            "import sys; sys.path.insert(0, sys.argv[1]);"
+            "sys.path.insert(0, sys.argv[2]);"
+            "import stage1_attestation;"
+            "stage1_attestation.attest(sys.argv[1]);"
+            "import orchestration; import stage1_integration;"
+            "print('ATTESTED_OK')",
+            DEPENDENCY_ROOT, DEPENDENCY_ROOT / "orchestration")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("ATTESTED_OK", proc.stdout)

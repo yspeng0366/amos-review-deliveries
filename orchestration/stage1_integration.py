@@ -134,30 +134,32 @@ def _bootstrap_orchestration():
     still match the pins or import of this module fails closed."""
     loaded = sys.modules.get("orchestration")
     if loaded is not None:
-        # S1-R3-R1 preloaded policy: the package __init__ already ran.
-        # Accept only if every pinned file on disk still hashes to the
-        # pin (so the executed package code is the pinned code, barring
-        # a post-import file swap, which is outside the supported
-        # contract) and every already-loaded submodule lives under that
-        # same root.  Any mismatch rejects: a tampered preloaded
-        # package is never treated as verified.  Cold start (import
-        # stage1_integration first) remains the fully verified path.
+        # S1-R4-R1: reject every un-attested preloaded package.  The only
+        # accepted preload carries a pre-import attestation (see
+        # stage1_attestation.attest / repo-root conftest) bound to the
+        # exact root and pinned hashes, created before package execution.
+        # A post-import disk hash alone is never treated as trust.
+        att = sys.modules.get("amos_stage1_attestation")
+        if att is None or getattr(att, "sha256", None) != DEPENDENCY_SHA256 \
+                or getattr(att, "commit", None) != DEPENDENCY_COMMIT:
+            raise ImportError(
+                "un-attested preloaded orchestration package rejected; "
+                "import stage1_integration first, or call "
+                "stage1_attestation.attest(root) before importing "
+                "orchestration")
         if not getattr(loaded, "__file__", None):
             raise ImportError(
                 "preloaded orchestration has no file provenance; refusing")
         root = Path(loaded.__file__).resolve().parent.parent
-        try:
-            verify_dependency_pins(root)
-        except ImportError as exc:
+        if str(root) != getattr(att, "root", None):
             raise ImportError(
-                "preloaded orchestration failed pin verification "
-                f"(already-executed code is not trusted): {exc}") from exc
+                "preloaded orchestration root != attested root; refusing")
         for name, mod in list(sys.modules.items()):
             if name.startswith("orchestration.") and getattr(
                     mod, "__file__", None):
                 if root not in Path(mod.__file__).resolve().parents:
                     raise ImportError(
-                        f"preloaded submodule {name} outside pinned root")
+                        f"preloaded submodule {name} outside attested root")
         return root
     candidates = []
     env = os.environ.get("AMOS_ORCHESTRATION_PARENT")
