@@ -23,6 +23,7 @@ from .principal_auth import authenticate, require_principal
 from .audit_outbox import enqueue
 from .lease import validate_lease, deny, aware
 from .artifacts import _default_storage
+from .storage import StorageDeadlineExceeded
 
 router = APIRouter()
 MAX_BYTES = 50 * 1024 * 1024
@@ -495,6 +496,89 @@ def _check_budget(proc_start):
     if time.monotonic() - proc_start > process_budget():
         raise _ProcessBudgetExceeded()
 
+def _call_storage(fn, *args, deadline=None):
+    """Pass absolute deadline when backend accepts it (test fakes may
+    not; route thread boundary below still hard-bounds those)."""
+    import inspect
+    params = inspect.signature(fn).parameters
+    if "deadline" in params or any(v.kind == inspect.Parameter.VAR_KEYWORD
+                                    for v in params.values()):
+        return fn(*args, deadline=deadline)
+    return fn(*args)
+
+def _put_bounded(storage, key, spool_path, size, sha, deadline):
+    """Hard boundary (C2-I1-R2): storage write runs in a daemon thread
+    with the absolute deadline propagated into every storage request;
+    route waits at most until deadline + 0.5s cleanup grace (multipart
+    abort). If the thread still has not settled, route returns 503 and
+    any late-completing object is unreferenced -> reclaim ledger."""
+    box = {}
+    def run():
+        try:
+            _call_storage(storage.put_stream, key, spool_path, size, sha,
+                          deadline=deadline)
+        except BaseException as e:
+            box["exc"] = e
+    th = threading.Thread(target=run, daemon=True, name="artifact-put")
+    th.start()
+    th.join(max(0.0, deadline - time.monotonic()) + 0.5)
+    if th.is_alive():
+        raise _ProcessBudgetExceeded()
+    exc = box.get("exc")
+    if isinstance(exc, StorageDeadlineExceeded):
+        raise _ProcessBudgetExceeded()
+    if exc is not None:
+        raise exc
+
+def _read_bounded(storage, key, deadline, out, h):
+    """Hard boundary for download verify read: producer thread feeds a
+    bounded queue; consumer waits only until the absolute deadline.
+    Read-only producer, so abandoning it has no side effects."""
+    import queue as _queue
+    q = _queue.Queue(maxsize=8); abandon = threading.Event()
+    def put(item):
+        while not abandon.is_set():
+            try:
+                q.put(item, timeout=0.1); return
+            except _queue.Full:
+                continue
+    def run():
+        try:
+            for chunk in _call_storage(storage.open_read, key, deadline=deadline):
+                put(("chunk", chunk))
+                if abandon.is_set(): return
+            put(("done", None))
+        except BaseException as e:
+            put(("exc", e))
+    th = threading.Thread(target=run, daemon=True, name="artifact-get")
+    th.start(); size = 0
+    try:
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise _ProcessBudgetExceeded()
+            try:
+                kind, val = q.get(timeout=remaining)
+            except _queue.Empty:
+                raise _ProcessBudgetExceeded()
+            if kind == "done":
+                return size
+            if kind == "exc":
+                if isinstance(val, StorageDeadlineExceeded):
+                    raise _ProcessBudgetExceeded()
+                raise val
+            size += len(val); h.update(val); out.write(val)
+            if size > MAX_BYTES:
+                raise HTTPException(503, detail={"code": "integrity_check_failed"})
+    finally:
+        abandon.set()
+
+def _delete_bounded(storage, key):
+    try:
+        _call_storage(storage.delete, key, deadline=time.monotonic() + 0.5)
+    except Exception:
+        pass  # orphan left for reclaim ledger
+
 def _bound_db_timeouts(db, proc_start):
     """Bound lock/statement waits by the remaining processing budget
     so the metadata+audit commit cannot run past it unbounded."""
@@ -546,7 +630,9 @@ async def upload_artifact(task_id: str, request: Request, db: Session = Depends(
         # test-only fault injection: slow processing stage (cf. barrier hooks)
         _delay = float(os.environ.get("AMOS_TEST_PROCESS_DELAY_S", "0") or 0)
         if _delay:
-            time.sleep(_delay)
+            _end = min(time.monotonic() + _delay, proc_start + process_budget())
+            while time.monotonic() < _end:
+                time.sleep(min(0.05, _end - time.monotonic()))
         try:
             ct = check_content(str(form["content_type"]), spool_path, size)
         except HTTPException:
@@ -571,11 +657,15 @@ async def upload_artifact(task_id: str, request: Request, db: Session = Depends(
             deny(db, ctx, "artifact.upload", task_id, 409, "idempotency_conflict")
         artifact_id = uuid.uuid4().hex
         key = f"{artifact_id}/{filename}"
+        stored_key = key  # cleanup target even if write times out
         try:
-            storage.put_stream(key, spool_path, size, sha)
-            stored_key = key
+            _put_bounded(storage, key, spool_path, size, sha,
+                         proc_start + process_budget())
+        except _ProcessBudgetExceeded:
+            raise
         except Exception:
             db.rollback()
+            _delete_bounded(storage, key); stored_key = None
             enqueue(db, ctx, "artifact.upload", "task", task_id, "failed", "storage_unavailable")
             db.commit()
             raise HTTPException(503, detail={"code": "storage_unavailable"})
@@ -600,8 +690,7 @@ async def upload_artifact(task_id: str, request: Request, db: Session = Depends(
             raise
         except IntegrityError:
             db.rollback()
-            try: storage.delete(key)
-            except Exception: pass
+            _delete_bounded(storage, key)
             stored_key = None
             winner = db.query(Artifact).filter_by(task_id=task_id, idempotency_key=idem).first()
             if winner is not None and winner.sha256 == sha:
@@ -609,8 +698,7 @@ async def upload_artifact(task_id: str, request: Request, db: Session = Depends(
             raise HTTPException(409, detail={"code": "idempotency_conflict"})
         except Exception:
             db.rollback()
-            try: storage.delete(key)
-            except Exception: pass
+            _delete_bounded(storage, key)
             stored_key = None
             raise HTTPException(503, detail={"code": "audit_unavailable"})
         stored_key = None  # committed: bytes belong to the metadata row
@@ -623,8 +711,7 @@ async def upload_artifact(task_id: str, request: Request, db: Session = Depends(
     except _ProcessBudgetExceeded:
         db.rollback()
         if stored_key:
-            try: storage.delete(stored_key)
-            except Exception: pass  # orphan left for reclaim ledger
+            _delete_bounded(storage, stored_key)
         try:
             enqueue(db, ctx, "artifact.upload", "task", task_id, "failed",
                     "process_budget_exceeded"); db.commit()
@@ -704,11 +791,8 @@ async def download_artifact(artifact_id: str, request: Request,
     size = 0; h = hashlib.sha256()
     try:
         with os.fdopen(fd, "wb") as out:
-            for chunk in storage.open_read(a.storage_key):
-                size += len(chunk); h.update(chunk); out.write(chunk)
-                if size > MAX_BYTES:
-                    raise HTTPException(503, detail={"code": "integrity_check_failed"})
-                _check_budget(proc_start)
+            size = _read_bounded(storage, a.storage_key,
+                                 proc_start + process_budget(), out, h)
         _check_budget(proc_start)
     except _ProcessBudgetExceeded:
         os.unlink(spool_path)

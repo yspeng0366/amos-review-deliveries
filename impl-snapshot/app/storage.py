@@ -7,7 +7,7 @@ Two implementations behind one interface:
   Credentials come from environment variables at construction time and are
   never logged or stored in the database (only backend name + key are).
 """
-import hashlib, hmac, os
+import hashlib, hmac, os, time
 from datetime import datetime, timezone
 from pathlib import Path
 import httpx
@@ -20,6 +20,25 @@ class StorageRetryableError(StorageError):
 
 class StorageConfigError(StorageError):
     """AccessDenied / missing bucket etc: not auto-recoverable."""
+
+class StorageDeadlineExceeded(StorageRetryableError):
+    """Absolute monotonic deadline (C2-I1-R2) reached during storage I/O."""
+
+def _remaining(deadline):
+    if deadline is None: return None
+    r = deadline - time.monotonic()
+    if r <= 0: raise StorageDeadlineExceeded("storage deadline exceeded")
+    return r
+
+def _sleep_bounded(seconds, deadline):
+    """Test delay hook that cannot sleep past the deadline."""
+    end = time.monotonic() + seconds
+    if deadline is not None: end = min(end, deadline)
+    while True:
+        left = end - time.monotonic()
+        if left <= 0: break
+        time.sleep(min(left, 0.05))
+    _remaining(deadline)
 
 class StorageEnumerationError(StorageError):
     """Malformed/incomplete S3 listing: caller must fail closed
@@ -51,38 +70,51 @@ class LocalStorage:
     def exists(self, key: str) -> bool:
         return self._path(key).exists()
 
-    def delete(self, key: str) -> None:
+    def delete(self, key: str, deadline=None) -> None:
+        _remaining(deadline)
         p = self._path(key)
         if p.exists():
             p.unlink()
 
     # --- P0-C2 streaming interface ---
-    def put_stream(self, key, spool_path, size_bytes, sha256):
-        import shutil, uuid as _uuid
+    def put_stream(self, key, spool_path, size_bytes, sha256, deadline=None):
+        import uuid as _uuid
         _delay = float(os.environ.get("AMOS_TEST_PUT_DELAY_S", "0") or 0)
         if _delay > 0:
-            import time as _t; _t.sleep(_delay)  # test-only slow-storage injection
+            _sleep_bounded(_delay, deadline)  # test-only slow-storage injection
+        _remaining(deadline)
         p = self._path(key); p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.parent / f".tmp-{_uuid.uuid4().hex}"
         try:
             with open(spool_path, "rb") as src, open(tmp, "wb") as dst:
-                shutil.copyfileobj(src, dst, 1024 * 1024)
+                while True:
+                    _remaining(deadline)
+                    chunk = src.read(1024 * 1024)
+                    if not chunk: break
+                    dst.write(chunk)
+                _remaining(deadline)
                 dst.flush(); os.fsync(dst.fileno())
+            _remaining(deadline)
             if tmp.stat().st_size != size_bytes:
                 raise StorageError("local put_stream size mismatch")
             os.replace(tmp, p)  # atomic; final key invisible before rename
         except BaseException:
             tmp.unlink(missing_ok=True); raise
 
-    def open_read(self, key):
+    def open_read(self, key, deadline=None):
         p = self._path(key)
         if not p.exists():
             raise StorageError(f"object not found: {key}")
         def gen():
+            _delay = float(os.environ.get("AMOS_TEST_GET_DELAY_S", "0") or 0)
+            if _delay > 0:
+                _sleep_bounded(_delay, deadline)
             with open(p, "rb") as f:
                 while True:
+                    _remaining(deadline)
                     chunk = f.read(1024 * 1024)
                     if not chunk: break
+                    _remaining(deadline)
                     yield chunk
         return gen()
 
@@ -104,7 +136,7 @@ class LocalStorage:
     def list_incomplete_multipart(self, prefix="", cursor=None, limit=500):
         return [], None  # no multipart concept locally; tmp files via TTL cleanup
 
-    def abort_multipart(self, key, upload_id):
+    def abort_multipart(self, key, upload_id, deadline=None):
         return "already_gone"
 
 def _sigv4_headers(method: str, host: str, canonical_uri: str, body: bytes,
@@ -176,7 +208,8 @@ class MinioStorage:
                    access_key=os.environ["MINIO_ACCESS_KEY"], secret_key=os.environ["MINIO_SECRET_KEY"],
                    transport=transport)
 
-    def _request(self, method: str, key: str, body: bytes = b"", query: dict | None = None) -> httpx.Response:
+    def _request(self, method: str, key: str, body: bytes = b"", query: dict | None = None,
+                 deadline=None) -> httpx.Response:
         from urllib.parse import urlparse, quote
         host = urlparse(self.endpoint).netloc
         uri = f"/{self.bucket}/{quote(key, safe='/')}" if key else f"/{self.bucket}"
@@ -184,9 +217,23 @@ class MinioStorage:
                       for k, v in sorted((query or {}).items()))
         headers = _sigv4_headers(method, host, uri, body, self._ak, self._sk, canonical_query=cq)
         url = f"{self.endpoint}{uri}" + (f"?{cq}" if cq else "")
+        remaining = _remaining(deadline)
+        t = min(self._timeout, remaining) if remaining is not None else self._timeout
+        # Every phase bounded by remaining budget at request start;
+        # multipart callers pass one shared absolute deadline, so no
+        # request gets a fresh allowance (C2-I1-R2).
+        timeout = httpx.Timeout(connect=t, read=t, write=t, pool=t)
         try:
-            with httpx.Client(transport=self._transport, timeout=self._timeout, follow_redirects=False) as c:
-                return c.request(method, url, content=body, headers=headers)
+            with httpx.Client(transport=self._transport, timeout=timeout, follow_redirects=False) as c:
+                resp = c.request(method, url, content=body, headers=headers)
+            _remaining(deadline)
+            return resp
+        except StorageDeadlineExceeded:
+            raise
+        except httpx.TimeoutException as e:
+            if deadline is not None and time.monotonic() >= deadline - 0.05:
+                raise StorageDeadlineExceeded(f"minio {method} deadline") from e
+            raise StorageRetryableError(f"minio {method} transport: {type(e).__name__}") from e
         except httpx.HTTPError as e:
             raise StorageRetryableError(f"minio {method} transport: {type(e).__name__}") from e
 
@@ -215,14 +262,14 @@ class MinioStorage:
         r = self._request("HEAD", key)
         return r.status_code == 200
 
-    def delete(self, key: str) -> None:
-        r = self._request("DELETE", key)
+    def delete(self, key: str, deadline=None) -> None:
+        r = self._request("DELETE", key, deadline=deadline)
         if r.status_code not in (200, 204, 404):
             self._classify(r, "DELETE")
 
     # --- P0-C2 streaming interface (S3 multipart, SigV4 REST) ---
-    def put_stream(self, key, spool_path, size_bytes, sha256):
-        r = self._request("POST", key, b"", {"uploads": ""})
+    def put_stream(self, key, spool_path, size_bytes, sha256, deadline=None):
+        r = self._request("POST", key, b"", {"uploads": ""}, deadline=deadline)
         if r.status_code != 200: self._classify(r, "create-multipart")
         upload_id = _child_text(_xml_root(r.content, "create-multipart"), "UploadId")
         if not upload_id: raise StorageError("minio create-multipart: no UploadId")
@@ -237,7 +284,8 @@ class MinioStorage:
                     if not buf: break
                     n += 1
                     pr = self._request("PUT", key, buf,
-                                       {"partNumber": str(n), "uploadId": upload_id})
+                                       {"partNumber": str(n), "uploadId": upload_id},
+                                       deadline=deadline)
                     if pr.status_code != 200: self._classify(pr, "upload-part")
                     etag = pr.headers.get("ETag", f'"{n}"')
                     parts.append((n, etag))
@@ -250,37 +298,55 @@ class MinioStorage:
             xml = ("<CompleteMultipartUpload>" + "".join(
                 f"<Part><PartNumber>{n}</PartNumber><ETag>{_xesc(e)}</ETag></Part>"
                 for n, e in parts) + "</CompleteMultipartUpload>").encode()
-            cr = self._request("POST", key, xml, {"uploadId": upload_id})
+            cr = self._request("POST", key, xml, {"uploadId": upload_id}, deadline=deadline)
             if cr.status_code != 200:
                 self._classify(cr, "complete-multipart")
             if cr.content.strip():
                 if _local(_xml_root(cr.content, "complete-multipart").tag) == "Error":
                     self._classify(cr, "complete-multipart")
         except BaseException:
-            try: self.abort_multipart(key, upload_id)
-            except Exception: pass  # recorded by caller; ledger reclaims
+            # Cleanup is itself hard-bounded (0.5s grace past deadline);
+            # if it cannot land, reclaim ledger aborts the multipart.
+            try: self.abort_multipart(key, upload_id, deadline=time.monotonic() + 0.5)
+            except Exception: pass
             raise
-        hr = self._request("HEAD", key)
+        try:
+            hr = self._request("HEAD", key, deadline=deadline)
+        except BaseException:
+            try: self.delete(key, deadline=time.monotonic() + 0.5)
+            except Exception: pass
+            raise
         if hr.status_code != 200 or int(hr.headers.get("Content-Length", -1)) != size_bytes:
-            try: self.delete(key)
+            try: self.delete(key, deadline=time.monotonic() + 0.5)
             except Exception: pass
             raise StorageError("minio put_stream size mismatch after complete")
 
-    def open_read(self, key):
+    def open_read(self, key, deadline=None):
         from urllib.parse import urlparse, quote
         host = urlparse(self.endpoint).netloc
         uri = f"/{self.bucket}/{quote(key, safe='/')}"
         headers = _sigv4_headers("GET", host, uri, b"", self._ak, self._sk)
         def gen():
+            remaining = _remaining(deadline)
+            t = min(self._timeout, remaining) if remaining is not None else self._timeout
+            timeout = httpx.Timeout(connect=t, read=t, write=t, pool=t)
             try:
-                with httpx.Client(transport=self._transport, timeout=self._timeout,
+                with httpx.Client(transport=self._transport, timeout=timeout,
                                   follow_redirects=False) as c:
                     with c.stream("GET", f"{self.endpoint}{uri}", headers=headers) as r:
                         if r.status_code == 404:
                             raise StorageError(f"object not found: {key}")
                         if r.status_code != 200:
                             r.read(); self._classify(r, "GET")
-                        yield from r.iter_bytes(1024 * 1024)
+                        for chunk in r.iter_bytes(1024 * 1024):
+                            _remaining(deadline)
+                            yield chunk
+            except StorageDeadlineExceeded:
+                raise
+            except httpx.TimeoutException as e:
+                if deadline is not None and time.monotonic() >= deadline - 0.05:
+                    raise StorageDeadlineExceeded("minio GET deadline") from e
+                raise StorageRetryableError(f"minio GET transport: {type(e).__name__}") from e
             except httpx.HTTPError as e:
                 raise StorageRetryableError(f"minio GET transport: {type(e).__name__}") from e
         return gen()
@@ -338,8 +404,8 @@ class MinioStorage:
                 "minio list-multipart: truncated without advancing markers")
         return items, (nk, nu)
 
-    def abort_multipart(self, key, upload_id):
-        r = self._request("DELETE", key, b"", {"uploadId": upload_id})
+    def abort_multipart(self, key, upload_id, deadline=None):
+        r = self._request("DELETE", key, b"", {"uploadId": upload_id}, deadline=deadline)
         if r.status_code in (200, 204): return "aborted"
         if r.status_code == 404 or b"NoSuchUpload" in r.content: return "already_gone"
         self._classify(r, "abort-multipart")

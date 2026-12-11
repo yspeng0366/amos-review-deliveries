@@ -1,0 +1,6 @@
+P0-C2 Revision 3 (C2-I1-R2) test summary
+impl HEAD d1cdf664f5c9157b8390dd4b424b14e85329800a
+matrix (rev3+rev2+artifacts): 48 passed (evidence/p0c2_rev3_matrix.txt)
+full suite excl test_postgres_integration: 324 passed, 6 skipped (evidence/p0c2_rev3_full_suite.txt)
+fault injection: real-HTTP S3-shaped stall server, tests/test_p0c2_rev3.py (3 tests)
+CI BLOCKED, PostgreSQL PARTIAL (unchanged, no new PG run), real MinIO Rev2 PASS stands
