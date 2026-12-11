@@ -1,0 +1,11 @@
+date: 2026-12-11T14:11:10Z
+python: Python 3.12.3
+pytest: pytest 9.2.0
+cmd: python -m pytest watcher/tests channel/tests channel/test_validate_pointer.py channel/test_validate_pointer_p2.py channel/test_validate_pointer_rev3.py channel/test_validate_pointer_rev4.py -q
+................................ [ 10%]
+........................................ [ 23%]
+.................................................................. [ 45%]
+......................................................................................................................................... [ 90%]
+..............................                                                               [100%]
+305 passed, 137 subtests passed in 48.73s
+EXIT=0

@@ -1,0 +1,87 @@
+date: 2026-12-11T14:11:04Z
+python: Python 3.12.3
+pytest: pytest 9.2.0
+cmd: python stage3/stage3_drill_harness.py --run-id stage3-fault-drill-20261211-r1
+1_runner_restart: PASS (3 tests)
+2_network_outage: PASS (3 tests)
+3_old_pointer_replay: PASS (2 tests)
+4_duplicate_delivery: PASS (2 tests)
+5_readback_timeout: PASS (5 tests)
+6_malformed_receipt: PASS (5 tests)
+7_commit_interruption: PASS (3 tests)
+{
+  "run_id": "stage3-fault-drill-20261211-r1",
+  "generated_at": "2026-12-11T14:11:05Z",
+  "scope": "offline deterministic drills; non-production; no network, no credentials, no production writes",
+  "drills": [
+    {
+      "drill": "1_runner_restart",
+      "expected": "restart never re-dispatches; crash mid-dispatch recovers with same run_id (idempotent) or parks needs_manual (non-idempotent)",
+      "actual": "PASS",
+      "tests_run": 3,
+      "failures": 0,
+      "errors": 0,
+      "side_effects": "asserted in-test (dispatch/commit counts)"
+    },
+    {
+      "drill": "2_network_outage",
+      "expected": "offline polls dispatch/lose nothing; recovery dispatches once; pointer advanced during outage is not re-submitted",
+      "actual": "PASS",
+      "tests_run": 3,
+      "failures": 0,
+      "errors": 0,
+      "side_effects": "asserted in-test (dispatch/commit counts)"
+    },
+    {
+      "drill": "3_old_pointer_replay",
+      "expected": "older review_round after newer claimed = SKIP_REPLAY, no dispatch",
+      "actual": "PASS",
+      "tests_run": 2,
+      "failures": 0,
+      "errors": 0,
+      "side_effects": "asserted in-test (dispatch/commit counts)"
+    },
+    {
+      "drill": "4_duplicate_delivery",
+      "expected": "same-batch duplicates and repeated polls dispatch exactly once",
+      "actual": "PASS",
+      "tests_run": 2,
+      "failures": 0,
+      "errors": 0,
+      "side_effects": "asserted in-test (dispatch/commit counts)"
+    },
+    {
+      "drill": "5_readback_timeout",
+      "expected": "real TimeoutError/TimeoutExpired -> pending_retry/NOT ACCEPTED, never inferred success, never a commit",
+      "actual": "PASS",
+      "tests_run": 5,
+      "failures": 0,
+      "errors": 0,
+      "side_effects": "asserted in-test (dispatch/commit counts)"
+    },
+    {
+      "drill": "6_malformed_receipt",
+      "expected": "syntax-damaged receipt = terminal result_mismatch, no commit",
+      "actual": "PASS",
+      "tests_run": 5,
+      "failures": 0,
+      "errors": 0,
+      "side_effects": "asserted in-test (dispatch/commit counts)"
+    },
+    {
+      "drill": "7_commit_interruption",
+      "expected": "committer crash = commit_error retryable; retry commits exactly once with exact identity; restart does not double-commit",
+      "actual": "PASS",
+      "tests_run": 3,
+      "failures": 0,
+      "errors": 0,
+      "side_effects": "asserted in-test (dispatch/commit counts)"
+    }
+  ],
+  "verdict": "PASS"
+}
+
+EXIT=0
+cmd: python -m pytest watcher/tests/test_stage3_drills.py -q (result line for gate)
+.......................                                            [100%]
+23 passed, 6 subtests passed in 0.22s

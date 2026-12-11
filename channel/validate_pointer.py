@@ -437,9 +437,21 @@ def decide_action(pointer, seen_keys):
     key = (task_id, delivery_sha, review_round)
     try:
         seen = key in seen_keys
+        # Stage3 stale-round pin: review_round is monotonic per task_id.
+        # A pending pointer from an older round than any round already
+        # claimed for the same task is a replay of superseded work, even
+        # if its exact (task_id, delivery_sha, review_round) key was
+        # never seen (e.g. r1 re-delivered after r2 completed, with a
+        # different delivery_sha). Fail closed as SKIP_REPLAY.
+        stale = any(
+            isinstance(k, tuple) and len(k) == 3 and k[0] == task_id
+            and isinstance(k[2], int) and not isinstance(k[2], bool)
+            and k[2] > review_round
+            for k in seen_keys
+        )
     except TypeError:
         return "SKIP_INVALID_OR_UNPROVEN"
-    if seen:
+    if seen or stale:
         return "SKIP_REPLAY"
     if pointer.get("status") != "pending":
         return "SKIP_NOT_PENDING"

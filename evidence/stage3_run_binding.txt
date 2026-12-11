@@ -1,0 +1,7 @@
+run_id: stage3-fault-drill-20261211-r1
+base_commit: 5762e7f03651eabbe0969147c3d2781692cc9a02
+manifest: evidence/MANIFEST_STAGE3.sha256 entries=24 sha256=613d262977afb8fb244257c82e2ac5f2cbacdf3465d8a11101f5736805417ed9
+delta: channel/validate_pointer.py (stale-round SKIP_REPLAY fix)
+delta: watcher/tests/test_stage3_drills.py (new, 23 tests)
+delta: stage3/stage3_drill_harness.py (new)
+scope: offline deterministic drills; non-production; no network/credentials/production writes

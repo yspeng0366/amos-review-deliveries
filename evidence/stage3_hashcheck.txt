@@ -1,0 +1,28 @@
+verified_at: 2026-12-11T14:12:21Z
+cmd: sha256sum -c evidence/MANIFEST_STAGE3.sha256
+channel/anchor.py: OK
+channel/executor.py: OK
+channel/ops_drill_sim.py: OK
+channel/protocol.py: OK
+channel/test_validate_pointer.py: OK
+channel/test_validate_pointer_p2.py: OK
+channel/test_validate_pointer_rev3.py: OK
+channel/test_validate_pointer_rev4.py: OK
+channel/validate_pointer.py: OK
+channel/watcher.py: OK
+stage3/stage3_drill_harness.py: OK
+watcher/commit_pointer.py: OK
+watcher/drill_network_sim.py: OK
+watcher/drill_restart.py: OK
+watcher/milestone_guard.py: OK
+watcher/probe.py: OK
+watcher/readback_auto.py: OK
+watcher/runner_p2.py: OK
+watcher/runner_state.py: OK
+watcher/send_pointer.py: OK
+watcher/tests/test_stage3_drills.py: OK
+watcher/watcher.py: OK
+watcher/watcher_auto.py: OK
+watcher/watcher_vps.py: OK
+EXIT=0
+23 passed, 6 subtests passed (drills, see stage3_fault_drills.txt)
