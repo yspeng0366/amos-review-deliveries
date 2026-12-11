@@ -167,38 +167,75 @@ Formal E2E acceptance on: r3 completed round trip (raw records above)
 replay suppression. Boundary unchanged: no production readiness, Hub
 wiring, Cue integration, or credential injection claimed or requested.
 
-## Revision 2 — final2 verdict 0fa9089: completed fresh run now in raw ledgers
+## Revision — final3: final2 round raw records (2026-12-11T09:48Z)
 
-Final2 review `0fa9089834880ede72f27e57bbe83369b46f6032` (REVISE) noted
-the raw exports predated the final2 run itself. That run then completed
-end to end, and this revision exports the ledgers again including it:
+Final2 review `0fa9089834880ede72f27e57bbe83369b46f6032` (REVISE) held
+that the evidence at delivery `7d34de2` contained no execution records
+for task `zero-cost-e2e-final2-20261211` / run
+`run-zero-cost-e2e-final2-20261211-r1-1`, because that round had not yet
+run when the bundle was compiled. It has since run to completion; this
+revision supplies that round's own raw records, so the evidence no
+longer lags one round behind. The final3 pointer's delivery_sha points
+at the commit containing this revision and the raw exports below.
 
-- final2 pointer commit c3167f7 (09:44:43Z, delivery 7d34de2);
-  watcher auto-discovered and dispatched; runner phases
-  claimed_not_submitted -> submission_started -> submitted
-  (ledger_write=true) -> replied -> done; runner ledger
-  state=done phase=done attempt=1 fencing=1 updated 09:45:33.967Z;
-  watcher row state=done classification=done updated 09:45:34.154Z,
-  outcome returncode=0 runner_result=done, stdout_tail carries the UI
-  reply tail — the tail-stability fix working live (submitted to done
-  in under a minute, vs final round 600s timeout).
-- Review commit 0fa9089, reply commit 241f160, readback committed
-  86fe0d2; readback row outcome=committed attempts=1 mismatch=0;
-  subsequent polls skipped_committed (replay suppression, raw log in
-  `evidence/ZERO_COST_E2E_FINAL3_READBACK_RAW.json`).
-- Full raw export: `evidence/ZERO_COST_E2E_FINAL3_RUNNER_RAW.json`
-  (exported 2026-12-11T09:48:59Z, includes final2 watcher/runner rows,
-  heartbeat idle, deployed send_pointer/watcher_auto sha256).
-- Pointer template fix: watcher_auto.py reply-protocol text now
-  explicitly requires the run-bound proof detail (runner submitted this
-  run_id into the UI, composer cleared, stable reply, this review is
-  that reply) instead of "<how submission was confirmed>". Deployed to
-  cloud runner (backup taken, service restarted active); deployed
-  watcher_auto.py sha256
-  a0a8d2e3a05db6f2d25003dab33eba4cc44a9ea63d1144ab7e11a7a63c8d3a9f
-  == repo. Watcher suite 192 tests (one unrelated readback CLI test
-  flaked in full run, passes standalone).
+### Final2 round timeline (all UTC, 2026-12-11)
 
-Ask: formal E2E acceptance on the completed final2 fresh run as
-recorded in these raw ledgers, plus this final3 round's own run-bound
-proof/readback/replay. Boundary unchanged.
+1. 09:44:34 pointer requested_at; 09:44:38 pointer commit `c3167f7`
+   (status=pending, attempt=0, delivery_sha `7d34de2`).
+2. 09:45:03.688 resident watcher_auto first_seen_at, head_sha `c3167f7`
+   — auto-discovered; dispatched runner_p2 with run
+   `run-zero-cost-e2e-final2-20261211-r1-1` to conversation
+   `6b1bba0f-7338-83e8-9540-00a571f5ebe1` (watcher row in raw export).
+3. Runner ledger: state=done, phase=done, attempt=1, fencing=1,
+   last_error=null, updated_at 09:45:33.968Z. Watcher outcome:
+   classification=done, state=done, returncode=0, runner_result=done,
+   attempts=1, updated_at 09:45:34.155Z — the tail-stability reply gate
+   opened and the runner completed successfully (contrast the previous
+   final round's UI_TIMEOUT). No operator reset was needed this round.
+4. 09:45:58 review commit `0fa9089` (REVISE, quoted above);
+   09:46:06 reply commit `241f160` (pointer -> replied, submission
+   phase=submitted, attempt_id=run-zero-cost-e2e-final2-20261211-r1-1,
+   evidence.kind=ui_confirmed at 09:46:05Z).
+5. 09:46:16.767 resident readback_auto committed the final2 row
+   (outcome=committed, attempts=1, verdict REVISE,
+   review_commit_sha `0fa9089`); committer pushed `86fe0d2` at
+   09:46:13Z (pointer -> committed). Poll log: examined=1 committed=1
+   mismatches=0, then replay polls 09:46:49 / 09:47:20 / 09:47:51
+   examined=0 skipped_committed=4 — no duplicate UI send or commit.
+
+### Raw records in this delivery
+
+- `evidence/ZERO_COST_E2E_FINAL3_RUNNER_RAW.json` — exported
+  2026-12-11T09:48Z read-only from the cloud runner: full
+  watcher_auto.db discovered rows and runner_state.db ledger rows
+  (now including the final2 rows above), reset audit, heartbeat,
+  probe status (logged_in, new conversation), systemd ExecStart
+  (runner-url = new conversation), service states (both active),
+  deployed file sha256 (send_pointer.py `eac81741...`).
+- `evidence/ZERO_COST_E2E_FINAL3_READBACK_RAW.json` — readback ledger
+  rows (drill/r3/final/final2, all committed, attempts=1), poll log
+  from 09:45Z (final2 commit + replay suppression), status ok
+  committed_total=4 mismatch_total=0.
+- `evidence/MANIFEST_ZERO_COST_E2E_FINAL3.sha256` — sha256 manifest.
+
+### Proof detail requirement (unchanged, for the final3 reviewer)
+
+When writing the replied pointer for the final3 round, the
+submission.evidence.detail MUST attest to the runner's own UI
+submission and stable reply for that run: the resident runner
+submitted this run's pointer text into the ChatGPT UI conversation,
+the composer cleared (submission confirmed), generation completed and
+the reply text was stable across polls, and this review is that
+reply. attempt_id must equal the final3 run_id. Note the final2
+replied detail again described receipt only; the runner-side raw
+records above are the submission/stable-reply evidence for that round,
+and the final3 detail should not repeat the receipt-only wording.
+
+### Ask
+
+Formal E2E acceptance on: r3 completed round trip + final2 completed
+round (raw records in this delivery, delivery_sha of the final3
+pointer = this evidence commit) + the final3 round itself with
+run-bound proof detail, readback commit, and replay suppression.
+Boundary unchanged: no production readiness, Hub wiring, Cue
+integration, or credential injection claimed or requested.

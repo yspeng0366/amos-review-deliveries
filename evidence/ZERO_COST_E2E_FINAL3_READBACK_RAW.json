@@ -1,4 +1,5 @@
 {
+ "exported_at": "2026-12-11T09:48:54.750186+00:00",
  "readback_rows": [
   {
    "task_id": "zero-cost-e2e-drill-20261211",
@@ -12,8 +13,7 @@
    "detail": "committed",
    "attempts": 1,
    "replied_at": null,
-   "at": "2026-12-11T08:48:58.067439+00:00",
-   "_table": "readbacks"
+   "at": "2026-12-11T08:48:58.067439+00:00"
   },
   {
    "task_id": "zero-cost-e2e-drill-r3-20261211",
@@ -27,8 +27,7 @@
    "detail": "committed",
    "attempts": 1,
    "replied_at": "2026-12-11T09:28:40Z",
-   "at": "2026-12-11T09:29:04.086853+00:00",
-   "_table": "readbacks"
+   "at": "2026-12-11T09:29:04.086853+00:00"
   },
   {
    "task_id": "zero-cost-e2e-final-20261211",
@@ -42,8 +41,7 @@
    "detail": "committed",
    "attempts": 1,
    "replied_at": "2026-12-11T09:31:57Z",
-   "at": "2026-12-11T09:32:20.914474+00:00",
-   "_table": "readbacks"
+   "at": "2026-12-11T09:32:20.914474+00:00"
   },
   {
    "task_id": "zero-cost-e2e-final2-20261211",
@@ -57,217 +55,10 @@
    "detail": "committed",
    "attempts": 1,
    "replied_at": "2026-12-11T09:46:05Z",
-   "at": "2026-12-11T09:46:16.766197+00:00",
-   "_table": "readbacks"
+   "at": "2026-12-11T09:46:16.766197+00:00"
   }
  ],
- "readback_status": {
-  "last_poll_at": "2026-12-11T09:48:54.330299+00:00",
-  "state": "ok",
-  "dry_run": false,
-  "committed_total": 4,
-  "mismatch_total": 0,
-  "validated_dry_run_total": 0,
-  "pending_retry_total": 0,
-  "oldest_replied_age_s": null,
-  "replied_over_24h": false,
-  "alert_24h": false,
-  "last_poll": {
-   "examined": 0,
-   "committed": 0,
-   "mismatches": 0,
-   "pending_retry": 0,
-   "commit_errors": 0,
-   "offline": false
-  }
- },
- "readback_log_polls_from_0944Z": [
-  {
-   "examined": 1,
-   "committed": 1,
-   "already_committed": 0,
-   "mismatches": 0,
-   "dry_run_validated": 0,
-   "pending_retry": 0,
-   "commit_errors": 0,
-   "skipped_committed": 0,
-   "skipped_terminal": 0,
-   "offline": false,
-   "details": [
-    {
-     "task_id": "zero-cost-e2e-drill-20261211",
-     "outcome": "committed",
-     "verdict": "REVISE",
-     "committer_result": "committed"
-    }
-   ],
-   "status": {
-    "last_poll_at": "2026-12-11T08:48:58.162689+00:00",
-    "state": "ok",
-    "dry_run": false,
-    "committed_total": 1,
-    "mismatch_total": 0,
-    "validated_dry_run_total": 0,
-    "pending_retry_total": 0,
-    "oldest_replied_age_s": null,
-    "replied_over_24h": false,
-    "alert_24h": false,
-    "last_poll": {
-     "examined": 1,
-     "committed": 1,
-     "mismatches": 0,
-     "pending_retry": 0,
-     "commit_errors": 0,
-     "offline": false
-    }
-   }
-  },
-  {
-   "examined": 1,
-   "committed": 1,
-   "already_committed": 0,
-   "mismatches": 0,
-   "dry_run_validated": 0,
-   "pending_retry": 0,
-   "commit_errors": 0,
-   "skipped_committed": 1,
-   "skipped_terminal": 0,
-   "offline": false,
-   "details": [
-    {
-     "task_id": "zero-cost-e2e-drill-r3-20261211",
-     "outcome": "committed",
-     "verdict": "REVISE",
-     "committer_result": "committed"
-    }
-   ],
-   "status": {
-    "last_poll_at": "2026-12-11T09:29:04.229806+00:00",
-    "state": "ok",
-    "dry_run": false,
-    "committed_total": 2,
-    "mismatch_total": 0,
-    "validated_dry_run_total": 0,
-    "pending_retry_total": 0,
-    "oldest_replied_age_s": null,
-    "replied_over_24h": false,
-    "alert_24h": false,
-    "last_poll": {
-     "examined": 1,
-     "committed": 1,
-     "mismatches": 0,
-     "pending_retry": 0,
-     "commit_errors": 0,
-     "offline": false
-    }
-   }
-  },
-  {
-   "examined": 1,
-   "committed": 1,
-   "already_committed": 0,
-   "mismatches": 0,
-   "dry_run_validated": 0,
-   "pending_retry": 0,
-   "commit_errors": 0,
-   "skipped_committed": 2,
-   "skipped_terminal": 0,
-   "offline": false,
-   "details": [
-    {
-     "task_id": "zero-cost-e2e-final-20261211",
-     "outcome": "committed",
-     "verdict": "REVISE",
-     "committer_result": "committed"
-    }
-   ],
-   "status": {
-    "last_poll_at": "2026-12-11T09:32:20.997259+00:00",
-    "state": "ok",
-    "dry_run": false,
-    "committed_total": 3,
-    "mismatch_total": 0,
-    "validated_dry_run_total": 0,
-    "pending_retry_total": 0,
-    "oldest_replied_age_s": null,
-    "replied_over_24h": false,
-    "alert_24h": false,
-    "last_poll": {
-     "examined": 1,
-     "committed": 1,
-     "mismatches": 0,
-     "pending_retry": 0,
-     "commit_errors": 0,
-     "offline": false
-    }
-   }
-  },
-  {
-   "examined": 0,
-   "committed": 0,
-   "already_committed": 0,
-   "mismatches": 0,
-   "dry_run_validated": 0,
-   "pending_retry": 0,
-   "commit_errors": 0,
-   "skipped_committed": 3,
-   "skipped_terminal": 0,
-   "offline": false,
-   "details": [],
-   "status": {
-    "last_poll_at": "2026-12-11T09:44:01.345464+00:00",
-    "state": "ok",
-    "dry_run": false,
-    "committed_total": 3,
-    "mismatch_total": 0,
-    "validated_dry_run_total": 0,
-    "pending_retry_total": 0,
-    "oldest_replied_age_s": null,
-    "replied_over_24h": false,
-    "alert_24h": false,
-    "last_poll": {
-     "examined": 0,
-     "committed": 0,
-     "mismatches": 0,
-     "pending_retry": 0,
-     "commit_errors": 0,
-     "offline": false
-    }
-   }
-  },
-  {
-   "examined": 0,
-   "committed": 0,
-   "already_committed": 0,
-   "mismatches": 0,
-   "dry_run_validated": 0,
-   "pending_retry": 0,
-   "commit_errors": 0,
-   "skipped_committed": 3,
-   "skipped_terminal": 0,
-   "offline": false,
-   "details": [],
-   "status": {
-    "last_poll_at": "2026-12-11T09:44:33.642281+00:00",
-    "state": "ok",
-    "dry_run": false,
-    "committed_total": 3,
-    "mismatch_total": 0,
-    "validated_dry_run_total": 0,
-    "pending_retry_total": 0,
-    "oldest_replied_age_s": null,
-    "replied_over_24h": false,
-    "alert_24h": false,
-    "last_poll": {
-     "examined": 0,
-     "committed": 0,
-     "mismatches": 0,
-     "pending_retry": 0,
-     "commit_errors": 0,
-     "offline": false
-    }
-   }
-  },
+ "poll_log_from_2026-12-11T09:45Z": [
   {
    "examined": 0,
    "committed": 0,
@@ -539,5 +330,25 @@
     }
    }
   }
- ]
+ ],
+ "status": {
+  "last_poll_at": "2026-12-11T09:48:54.330299+00:00",
+  "state": "ok",
+  "dry_run": false,
+  "committed_total": 4,
+  "mismatch_total": 0,
+  "validated_dry_run_total": 0,
+  "pending_retry_total": 0,
+  "oldest_replied_age_s": null,
+  "replied_over_24h": false,
+  "alert_24h": false,
+  "last_poll": {
+   "examined": 0,
+   "committed": 0,
+   "mismatches": 0,
+   "pending_retry": 0,
+   "commit_errors": 0,
+   "offline": false
+  }
+ }
 }
