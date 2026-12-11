@@ -187,3 +187,47 @@ class AttestationTests(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("preloaded orchestration package rejected",
                       proc.stderr)
+
+
+class ConftestBootstrapTests(unittest.TestCase):
+    """S1-R6-R1: fake preloaded stage1_integration cannot bypass."""
+
+    def test_fake_stage1_preload_still_verifies(self):
+        import os
+        import subprocess
+        env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+        code = ("import sys, types;"
+                "sys.modules['stage1_integration']=types.ModuleType('x');"
+                "import importlib.util;"
+                "spec=importlib.util.spec_from_file_location("
+                "'root_conftest', sys.argv[1]);"
+                "mod=importlib.util.module_from_spec(spec);"
+                "spec.loader.exec_module(mod);"
+                "import stage1_integration;"
+                "assert hasattr(stage1_integration,'Stage1Integration');"
+                "print('CONFTEST_OK')")
+        proc = subprocess.run(
+            [sys.executable, "-c", code,
+             str(DEPENDENCY_ROOT / "conftest.py")],
+            capture_output=True, text=True, env=env, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("CONFTEST_OK", proc.stdout)
+
+    def test_forged_orchestration_via_conftest_rejected(self):
+        import os
+        import subprocess
+        env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+        code = ("import sys; sys.path.insert(0, sys.argv[2]);"
+                "import orchestration;"
+                "import importlib.util;"
+                "spec=importlib.util.spec_from_file_location("
+                "'root_conftest', sys.argv[1]);"
+                "mod=importlib.util.module_from_spec(spec);"
+                "spec.loader.exec_module(mod)")
+        proc = subprocess.run(
+            [sys.executable, "-c", code,
+             str(DEPENDENCY_ROOT / "conftest.py"), str(DEPENDENCY_ROOT)],
+            capture_output=True, text=True, env=env, timeout=60)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("preloaded orchestration package rejected",
+                      proc.stderr)

@@ -68,3 +68,7 @@ Fail closed：畸形 plan/bundle/snapshot 全 run 原子 preflight 拒绝；过�
 - 取消 attestation 机制（删除 stage1_attestation.py）：进程内 marker 可伪造，不作信任依据。**拒绝一切预加载 orchestration**，无例外；支持契约仅冷启动先 import stage1_integration（验 pin 后才 import 依赖）。仓库根 conftest 改为收集前冷启动 import stage1_integration，pytest 会话由此走验后执行路径。
 - 测试：伪造 attestation marker + 预加载子进程拒绝；un-attested/篡改预加载拒绝；冷启动 sentinel 保留。
 - 三份 raw 证据重跑：targeted 105 passed/28 subtests、orchestration 317 passed/145 subtests、combined 599 passed/276 subtests，exit 0（交付方实跑）。
+
+## Revision 7（关 Rev6 REVISE `f3a05b7` S1-R6-R1/R2）
+- S1-R6-R1：conftest 改用 importlib 按文件直载 stage1_integration（唯一模块名 amos_stage1_bootstrap），绕过 sys.modules 预置假 stage1_integration，pin 验证必执行；预加载 orchestration 经 conftest 路径同样 fail closed。两项子进程回归测试覆盖。
+- S1-R6-R2：Rev6 combined 红跑（1 failed watcher 并发迁移 flaky、exit 1）保留为 `evidence/stage1_combined_rev6_red.txt`，Rev6 节 599/exit0 表述与该 raw 不符、特此更正以 raw 为准。Rev7 fresh combined 601 passed/276 subtests exit 0；targeted 107/28、orchestration 319/145（交付方实跑）。
