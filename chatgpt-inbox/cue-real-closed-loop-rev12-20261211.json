@@ -1,0 +1,22 @@
+{
+  "artifact_refs": [
+    "parallel/CUE_AUTHORIZATION_RECORD.md",
+    "REVIEWS/CUE_REAL_CLOSED_LOOP_AUTHORIZATION_SUPPLEMENT_20261211.md",
+    "parallel/CUE_REAL_CLOSED_LOOP_REPORT.md",
+    "evidence/cue_provider_cursor_chain.json",
+    "evidence/MANIFEST_CUE_CLOSED_LOOP.sha256"
+  ],
+  "attempt": 0,
+  "delivery_sha": "3b4f8d09c6f69dfe6650438d2be683f8e32e0400",
+  "last_error": null,
+  "requested_at": "2026-12-11T14:02:59Z",
+  "result_ref": null,
+  "review_commit_sha": null,
+  "review_round": 1,
+  "run_id": null,
+  "schema_version": "1.1",
+  "status": "pending",
+  "submission": null,
+  "task_id": "cue-real-closed-loop-rev12-20261211",
+  "updated_at": "2026-12-11T14:02:59Z"
+}
