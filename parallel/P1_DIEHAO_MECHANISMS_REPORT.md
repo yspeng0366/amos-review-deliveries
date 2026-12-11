@@ -48,3 +48,25 @@
 - `evidence/p1_diehao_mechanisms_orchestration_tests.txt`
 - `evidence/p1_diehao_mechanisms_full_tests.txt`
 - `evidence/MANIFEST_P1_DIEHAO_MECHANISMS.sha256`
+
+## Revision 2（2026-12-11，关闭复审 REVISE ff034bb）
+
+双车道并行（worktree 隔离）：车道A `agent/p1-rev2-a` c4144f1、车道B `agent/p1-rev2-b` 3a997b2，合并入 master。
+
+### P1-B P0 同 task_id 可审计重选
+- rate-limit/quota-exhausted/auth/forbidden/transient 家族失败后任务进 `failed_retryable`，同 task_id 再次 select 创建下一 attempt 换号；`AttemptRecord`+`task_attempt_history()` 全程审计（账号/错误/起止时间/选择与结果原因，JSON 可序列化）。
+- 此前失败账号对该任务永久剔除（previous_attempt_excluded，冷却过期/retry_after=0 也不选回）；completed、submission_unknown（含 unknown_error）、invalid_request（failed_terminal）绝不重选重发；pinned 无 fallback，peek 不建 attempt。
+
+### P1-A P0 send/落账重复注入窗口
+- intent 先行：send 前持久化 attempt/intent（synchronous=FULL）+稳定 idempotency key（链式派生，同逻辑投递重试同 key）；intent 写失败绝不调用 send_fn；delivered 与 attempt 状态同事务落账。
+- send 泛型异常/落账失败→持久化 `delivery_unknown` 阻断自动重发（残留 intent 同等阻断，覆盖崩溃窗口）；只有 reconcile(key,"not_sent") 解锁或 reconcile(key,"delivered") 补账；SendNotDeliveredError 为唯一确定未发送信号；idempotent_receiver=True 才允许同 key 自动重试。
+- 账本损坏区分确定无历史（full/no_history）与历史不可判定（HistoryIndeterminateError fail-closed，不自动 full resend）；mark_delivered 与 deliver/reconcile 共用线程锁+flock，契约写入 docstring。行为变更：plan() 在 pending unknown/不可判定历史时抛错。
+
+### P1-B P1 quota_unit 可比性 + 次要加固
+- 缺省 quota_unit 时数值池跨多已知单位拒绝选择（mixed_quota_units，须显式拆分）；未知单位不与已知比较；仅未知单位 ranking 不用 remaining 数值。
+- cooldown/retry_after finite 非负校验（拒 NaN/Inf/负/bool）；AccountQuota kind/source/last_error_class 与 record_outcome.error_class Enum 类型校验。
+
+### Rev2 实测
+- 新测试旧代码红：车道A 15 failed/21 passed；车道B 55 tests FAILED（failures=27, errors=15）。
+- 合并后 orchestration **92 passed, 29 subtests**；channel+watcher+orchestration **374 passed, 160 subtests，EXIT=0**。原始输出 `evidence/p1_diehao_rev2_orchestration_tests.txt`、`evidence/p1_diehao_rev2_full_tests.txt`，清单 `evidence/MANIFEST_P1_DIEHAO_REV2.sha256`。
+- 边界不变：Mock/离线，未接真实账号、未改生产、未注入密钥、零费用；P2 不在本轮。
