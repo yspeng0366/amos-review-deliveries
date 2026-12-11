@@ -57,3 +57,4 @@ Fail closed：畸形 plan/bundle/snapshot 全 run 原子 preflight 拒绝；过�
 - 预加载策略（明确 fail closed）：`orchestration` 已在 sys.modules 时，仅当五文件 on-disk 哈希全与 pin 一致（已执行代码即 pinned 代码；post-import 文件替换不在支持契约内）且所有已加载子模块均在同一根下才接受；任一失配抛 ImportError，篡改的预加载包永不视为已验证。无文件 provenance 直接拒绝。冷启动（先 import stage1_integration）仍为完整验后执行路径。
 - 回归测试 `PreloadedPackageTests.test_preloaded_tampered_package_rejected`：隔离子进程预加载篡改 __init__（sentinel 已运行，如实断言不声称防住该次执行），随后 import stage1_integration 被拒（preloaded orchestration failed pin verification）。冷启动 sentinel 测试保留。
 - 三份 raw 证据重跑：targeted 103 passed/28 subtests、orchestration 315 passed/145 subtests、combined 597 passed/276 subtests，exit 0（交付方实跑；以 evidence 文件为准）。
+- 注：combined 首跑 channel/tests/test_channel_rev2.py::test_concurrent_append_unique_chain 并发 flaky 1 failed（assert 15==16，与 Stage1 无关），重跑 597 passed exit 0，evidence 为重跑输出。
