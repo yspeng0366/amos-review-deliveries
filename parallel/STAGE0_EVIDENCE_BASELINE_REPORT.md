@@ -12,7 +12,7 @@
 | # | Claim | 交付 SHA | 复审 verdict | 实现 SHA | 证据路径 | 测试（交付方报告） | 环境 | 独立复跑 | 已接受范围 |
 |---|---|---|---|---|---|---|---|---|---|
 | 1 | PG 当前版补跑 PASS | 12fa767 | d3b910e PASS 限定 | 617368a | parallel/PG_RERUN_REPORT.md；evidence/pg_rerun_matrix.txt、pg_rerun_integration.txt；MANIFEST_PG_RERUN | 矩阵 27 passed + 集成链 PG 版 2 passed | PG 16.2（pgserver 0.1.4 隔离实例 127.0.0.1:54334） | 否 | PG 持久化当前版；lane 套件未在 PG 下重跑（已标注） |
-| 2 | 平台协议面 PASS / 原生 BLOCKED_BY_PLAN_FREE | 04e77f4 | 6a467fd 一带 PASS 限定 | 7bfcdce | parallel/PLATFORM_CONNECTIVITY_REPORT.md；evidence/platform_connectivity_tests.txt | 真实 TCP 全链 1 passed；Gateway+集成回归 66 passed | 本地 ASGI/TCP；官方文档当日抓取 | 否 | 我方协议面；平台原生 MCP 卡套餐，非协议缺口；端点暴露未实测 |
+| 2 | 平台协议面 PASS / 原生 BLOCKED_BY_PLAN_FREE | 04e77f4 | c2731f9 PASS 限定（CI 复审 6a467fd，见附录 A Rev3 补） | 7bfcdce | parallel/PLATFORM_CONNECTIVITY_REPORT.md；evidence/platform_connectivity_tests.txt | 真实 TCP 全链 1 passed；Gateway+集成回归 66 passed | 本地 ASGI/TCP；官方文档当日抓取 | 否 | 我方协议面；平台原生 MCP 卡套餐，非协议缺口；端点暴露未实测 |
 | 3 | Cue 前置核查 PASS（unverified 不变） | 87873ad | 95c77e7 PASS 限定 | 617368a | parallel/CUE_READINESS_REPORT.md；evidence/cue_readiness_tests.txt；lane-d/ 两脚本哈希锁定 | 130 passed / 1 skipped（真实 Manus harness 双门控跳过） | 本地/mock；未调用真实 API | 否 | Adapter+注入脚本 Rev6 复审 PASS；真实闭环未验，注入等单独授权 |
 | 4 | CI 核验替代路径 PASS 限定 | 261921c | PASS 限定 | 733effe（CI run 48720321263） | parallel/CI_VERIFICATION_REPORT.md；parallel/ci_verify.py | 437 passed / 1 skipped（REPORTED SUCCESS） | 私有仓 Actions 对复审方不可见 | 否（ci_verify 可一键复核哈希链） | 证据包支持的 REPORTED SUCCESS，不升级为独立核验 |
 | 5 | 小豆/Today/Hark 接入复核（官方口径 BLOCKED） | 4816a49 | b226f2b PASS 限定 | 7bfcdce | parallel/AGENT_ACCESS_RECHECK_REPORT.md；evidence/agent_access_recheck_tests.txt | 16 passed | 官方文档/条款当日实读 | 否 | 官方口径无 API；小豆/Hark 非官方协议路径见 #11，实验车道未开 |
@@ -91,3 +91,7 @@
 | P1 | evidence/MANIFEST_P1_DIEHAO_REV6.sha256 | — |
 | 叠号审计 | evidence/MANIFEST_DIEHAO_AUDIT.sha256 | — |
 | P2 | evidence/MANIFEST_P2_BOUNDED_REV2.sha256 | HEAD 全 OK |
+
+Rev3 补：platform review | amos-review-deliveries | `c2731f91ec8747238a772fec525203888a66ed3f` | Review platform connectivity: PASS limited to real-TCP protocol surface
+
+Rev3 补：ci review | amos-review-deliveries | `6a467fda01355b6d7ca7f463e60b580dbd5c3fa3` | Review CI verification alternative: PASS limited to offline evidence validation
