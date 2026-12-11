@@ -44,6 +44,16 @@ Bounds and failure semantics
   ``request.cancel_token``.
 * Cancellation: checked before a member starts (queued members never
   execute) and exposed to running members via the token.
+* No late starts: each slot has a pending/running/expired/cancelled
+  state guarded by its own lock.  The coordinator terminalising a
+  still-pending slot (overall timeout / cancellation) and the worker
+  transitioning into user code are mutually exclusive: the worker
+  re-checks slot state, the absolute run deadline and the cancel token
+  atomically after acquiring the semaphore and session lock,
+  immediately before invoking the member.  A member that was queued on
+  the semaphore or a session lock therefore never executes after its
+  run has already returned ``timed_out`` / ``cancelled``.  (A member
+  that had already started may still finish as a zombie; see above.)
 * Failure isolation: one member raising / timing out / being cancelled
   never cancels or corrupts the others.  Aggregate status is honest:
   all succeed -> ``succeeded``; some succeed and some do not (or the
@@ -105,6 +115,12 @@ _CREDENTIAL_KEY_RE = re.compile(
     r"private[_-]?key|authorization|credential|cookie|session[_-]?key)",
     re.IGNORECASE,
 )
+
+# Bounds for reviewer opinion fields (dataclass and mapping paths alike).
+_MAX_RECOMMENDATION_LEN = 256
+_MAX_COMMENTS_LEN = 10_000
+_MAX_FINDINGS = 100
+_MAX_FINDING_LEN = 2_000
 
 # Keys a reviewer may never use to rewrite the task or decide it.
 _REVIEW_FORBIDDEN_KEYS = frozenset({
@@ -478,7 +494,19 @@ class RelayResult(BoundedResult):
 # --------------------------------------------------------------------------
 
 class _Slot:
-    __slots__ = ("spec", "request", "future", "started_at", "outcome")
+    """One member unit with an atomic start/expiry state.
+
+    State transitions happen under ``_lock`` so the coordinator
+    terminalising a pending slot (overall timeout / cancellation) and
+    the worker transitioning into user code cannot race past each
+    other: whichever takes the lock first wins.  If the coordinator
+    wins, the worker later finds the slot expired/cancelled and never
+    invokes the member; if the worker wins (before the deadline), the
+    member legitimately started and may finish as a zombie.
+    """
+
+    __slots__ = ("spec", "request", "future", "started_at", "outcome",
+                 "_lock", "_state")
 
     def __init__(self, spec: MemberSpec, request: MemberRequest) -> None:
         self.spec = spec
@@ -486,6 +514,39 @@ class _Slot:
         self.future = None
         self.started_at: Optional[float] = None
         self.outcome: Optional[MemberOutcome] = None
+        self._lock = threading.Lock()
+        # pending -> running | expired | cancelled
+        self._state = "pending"
+
+    def try_start(self, deadline: Optional[float],
+                  token: CancelToken) -> Optional[str]:
+        """Atomically commit to starting; None if started, else reason.
+
+        Called by the worker after acquiring the semaphore and the
+        session lock, immediately before invoking the member.
+        """
+        with self._lock:
+            if self._state != "pending":
+                return self._state  # "expired" | "cancelled"
+            if token.is_cancelled:
+                self._state = "cancelled"
+                return "cancelled"
+            now = time.monotonic()
+            if deadline is not None and now >= deadline:
+                self._state = "expired"
+                return "expired"
+            self._state = "running"
+            self.started_at = now
+            return None
+
+    def terminalise_pending(self, terminal_state: str) -> bool:
+        """Expire/cancel iff still pending.  True if it will never run."""
+        assert terminal_state in ("expired", "cancelled")
+        with self._lock:
+            if self._state != "pending":
+                return False
+            self._state = terminal_state
+            return True
 
 
 class BoundedOrchestrator:
@@ -617,7 +678,14 @@ class BoundedOrchestrator:
             if not outcome.succeeded:
                 checked.append(outcome)
                 continue
-            opinion, violation = _parse_opinion(ctx, reviewer, outcome)
+            try:
+                opinion, violation = _parse_opinion(ctx, reviewer, outcome)
+            except Exception as exc:
+                # Failure isolation: no malformed reviewer output, however
+                # shaped, may escape review() as an exception.
+                opinion, violation = None, (
+                    f"reviewer {reviewer.member_id!r} returned a malformed "
+                    f"opinion ({type(exc).__name__}); review discarded")
             if violation is not None:
                 violations.append(violation)
                 checked.append(MemberOutcome(
@@ -868,7 +936,8 @@ class BoundedOrchestrator:
             thread_name_prefix="amos-bounded")
         try:
             for slot in slots:
-                slot.future = executor.submit(self._execute, ctx, slot)
+                slot.future = executor.submit(
+                    self._execute, ctx, slot, deadline)
             while True:
                 now = time.monotonic()
                 pending = False
@@ -880,6 +949,10 @@ class BoundedOrchestrator:
                         slot.outcome = slot.future.result()
                         continue
                     if ctx.token.is_cancelled:
+                        # Atomically bar a still-pending slot from ever
+                        # starting; a running slot is a zombie.  The
+                        # shared token is not touched per-slot.
+                        slot.terminalise_pending("cancelled")
                         slot.outcome = self._outcome(
                             ctx, slot.spec, slot.request.mode,
                             slot.request.phase, MemberStatus.CANCELLED,
@@ -888,6 +961,10 @@ class BoundedOrchestrator:
                             input_fingerprint=slot.request.input_fingerprint)
                         continue
                     if deadline is not None and now >= deadline:
+                        # Same atomic bar for overall timeout: a waiter
+                        # queued on the semaphore/session lock must not
+                        # execute after this run returns timed_out.
+                        slot.terminalise_pending("expired")
                         slot.outcome = self._outcome(
                             ctx, slot.spec, slot.request.mode,
                             slot.request.phase, MemberStatus.TIMED_OUT,
@@ -915,27 +992,36 @@ class BoundedOrchestrator:
             executor.shutdown(wait=False, cancel_futures=True)
         return [slot.outcome for slot in slots]  # type: ignore[misc]
 
-    def _execute(self, ctx, slot: _Slot) -> MemberOutcome:
+    def _execute(self, ctx, slot: _Slot,
+                 deadline: Optional[float]) -> MemberOutcome:
         spec, request = slot.spec, slot.request
 
-        def cancelled() -> MemberOutcome:
+        def not_started(reason: str) -> MemberOutcome:
+            if reason == "expired":
+                status, error = MemberStatus.TIMED_OUT, "overall_timeout"
+            else:
+                status, error = (MemberStatus.CANCELLED,
+                                 "cancelled before start")
             return self._outcome(
-                ctx, spec, request.mode, request.phase,
-                MemberStatus.CANCELLED, error="cancelled before start",
-                hop=request.hop,
+                ctx, spec, request.mode, request.phase, status,
+                error=error, hop=request.hop,
                 input_fingerprint=request.input_fingerprint)
 
         if ctx.token.is_cancelled:
-            return cancelled()
+            slot.terminalise_pending("cancelled")
+            return not_started("cancelled")
         # Semaphore before session lock: a session holder already owns a
         # parallel slot and will finish, so no lock-ordering deadlock.
         with self._semaphore:
-            if ctx.token.is_cancelled:
-                return cancelled()
             with self._session_lock(spec):
-                if ctx.token.is_cancelled:
-                    return cancelled()
-                slot.started_at = time.monotonic()
+                # Atomic start gate, after both waits and immediately
+                # before user code: if the run deadline elapsed or the
+                # coordinator already terminalised this slot while we
+                # queued, the member must not execute.
+                reason = slot.try_start(deadline, ctx.token)
+                if reason is not None:
+                    return not_started(reason)
+                assert slot.started_at is not None
                 try:
                     output = spec.execute(request)
                 except Exception as exc:  # failure isolation
@@ -1049,22 +1135,78 @@ def _aggregate(outcomes: Sequence[MemberOutcome], token: CancelToken,
     return RunStatus.FAILED, "no member succeeded"
 
 
+def _validate_opinion_fields(
+        recommendation: Any, comments: Any,
+        findings: Any) -> Tuple[Optional[Tuple[str, ...]], Optional[str]]:
+    """Validate recommendation/comments/findings types and bounds.
+
+    Returns ``(normalised_findings, None)`` or ``(None, field_name)``.
+    Findings must be a string or a bounded list/tuple of strings;
+    mappings, bytes and every other shape are rejected (never iterated
+    blindly, so malformed findings cannot raise out of ``review()``).
+    """
+    if not isinstance(recommendation, str) \
+            or not recommendation.strip() \
+            or len(recommendation) > _MAX_RECOMMENDATION_LEN:
+        return None, "recommendation"
+    if not isinstance(comments, str) or len(comments) > _MAX_COMMENTS_LEN:
+        return None, "comments"
+    if isinstance(findings, str):
+        findings = (findings,)
+    if not isinstance(findings, (list, tuple)) \
+            or len(findings) > _MAX_FINDINGS \
+            or not all(isinstance(f, str) and len(f) <= _MAX_FINDING_LEN
+                       for f in findings):
+        return None, "findings"
+    return tuple(findings), None
+
+
 def _parse_opinion(ctx, reviewer: MemberSpec,
                    outcome: MemberOutcome) -> Tuple[Optional[ReviewOpinion],
                                                      Optional[str]]:
     raw = outcome.output
-    if isinstance(raw, ReviewOpinion):
-        if raw.member_id != reviewer.member_id:
-            return None, (f"reviewer {reviewer.member_id!r} returned an "
-                          f"opinion attributed to {raw.member_id!r}")
-        return raw, None
-    if isinstance(raw, str):
+
+    def discard(field_name: str) -> Tuple[None, str]:
+        return None, (f"reviewer {reviewer.member_id!r} returned an "
+                      f"opinion with invalid/mismatched {field_name}; "
+                      "review discarded")
+
+    def build(recommendation: Any, comments: Any,
+              findings: Any) -> Tuple[Optional[ReviewOpinion],
+                                       Optional[str]]:
+        normalised, bad_field = _validate_opinion_fields(
+            recommendation, comments, findings)
+        if bad_field is not None:
+            return discard(bad_field)
+        # Always construct the opinion from the validated run context,
+        # never pass a reviewer-supplied object through unchanged.
         return ReviewOpinion(
             member_id=reviewer.member_id, session_id=reviewer.session_id,
             task_id=ctx.task_id, run_id=ctx.run_id,
             input_version=ctx.input_version,
             input_fingerprint=ctx.fingerprint,
-            recommendation="comment", comments=raw), None
+            recommendation=recommendation, comments=comments,
+            findings=normalised), None
+
+    if isinstance(raw, ReviewOpinion):
+        # Every identity/fingerprint field must match this reviewer and
+        # this run exactly (type included: equality against the expected
+        # string rejects non-strings); any forgery discards the opinion.
+        expected = {
+            "member_id": reviewer.member_id,
+            "session_id": reviewer.session_id,
+            "task_id": ctx.task_id,
+            "run_id": ctx.run_id,
+            "input_version": ctx.input_version,
+            "input_fingerprint": ctx.fingerprint,
+        }
+        for field_name, want in expected.items():
+            got = getattr(raw, field_name)
+            if not isinstance(got, str) or got != want:
+                return discard(field_name)
+        return build(raw.recommendation, raw.comments, raw.findings)
+    if isinstance(raw, str):
+        return build("comment", raw, ())
     if isinstance(raw, Mapping):
         forbidden = sorted(set(raw) & _REVIEW_FORBIDDEN_KEYS)
         if forbidden:
@@ -1074,20 +1216,8 @@ def _parse_opinion(ctx, reviewer: MemberSpec,
         recommendation = raw.get("recommendation",
                                  raw.get("suggested_verdict",
                                          raw.get("verdict_suggestion")))
-        if not isinstance(recommendation, str) or not recommendation:
-            return None, (f"reviewer {reviewer.member_id!r} returned no "
-                          "recommendation; review discarded")
-        findings = raw.get("findings", ())
-        if isinstance(findings, str):
-            findings = (findings,)
-        return ReviewOpinion(
-            member_id=reviewer.member_id, session_id=reviewer.session_id,
-            task_id=ctx.task_id, run_id=ctx.run_id,
-            input_version=ctx.input_version,
-            input_fingerprint=ctx.fingerprint,
-            recommendation=recommendation,
-            comments=str(raw.get("comments", "")),
-            findings=tuple(str(f) for f in findings)), None
+        return build(recommendation, raw.get("comments", ""),
+                     raw.get("findings", ()))
     return None, (f"reviewer {reviewer.member_id!r} returned unsupported "
                   f"opinion type {type(raw).__name__}; review discarded")
 

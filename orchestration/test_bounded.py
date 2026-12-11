@@ -27,6 +27,7 @@ from orchestration.bounded import (  # noqa: E402
     MemberSpec,
     MemberStatus,
     RelayStep,
+    ReviewOpinion,
     RunStatus,
     TaskContract,
     snapshot_fingerprint,
@@ -626,6 +627,263 @@ class RelayTests(unittest.TestCase):
             members=[member("a", wait_cancel), member("b", echo("b"))])
         self.assertEqual(cancelled.status, RunStatus.CANCELLED)
         self.assertEqual(cancelled.visited, ("a",))
+
+
+class TimeoutWaiterRegressionTests(unittest.TestCase):
+    """Rev2 P2-A: a queued waiter must not execute after timed_out."""
+
+    def test_session_lock_waiter_never_executes_after_overall_timeout(self):
+        holder_started = threading.Event()
+        release_holder = threading.Event()
+        waiter_calls = []
+
+        def holder(req):
+            holder_started.set()
+            release_holder.wait(5)
+            return "holder-done"
+
+        def waiter(req):
+            waiter_calls.append("waiter")
+            return "waiter-ran"
+
+        orch = BoundedOrchestrator(max_parallel=2)
+        box = {}
+        run_thread = threading.Thread(
+            target=lambda: box.setdefault("result", orch.parallel(
+                task_id="t", input_snapshot=SNAPSHOT,
+                member_timeout_s=None, overall_timeout_s=0.6,
+                members=[member("a", holder, session_id="same"),
+                         member("a", waiter, session_id="same")])),
+            daemon=True)
+        run_thread.start()
+        try:
+            self.assertTrue(holder_started.wait(2))
+            # Let the waiter reach (and block on) the session lock while
+            # the holder still owns it, well before the overall deadline.
+            time.sleep(0.2)
+            run_thread.join(3)
+            self.assertFalse(run_thread.is_alive())
+            result = box["result"]
+            self.assertEqual(result.status, RunStatus.TIMED_OUT)
+            self.assertTrue(all(o.status is MemberStatus.TIMED_OUT
+                                for o in result.outcomes))
+            self.assertEqual(waiter_calls, [])
+        finally:
+            # Holder releases only AFTER the waiting run has returned.
+            release_holder.set()
+        time.sleep(0.4)  # waiter now acquires the session lock
+        self.assertEqual(waiter_calls, [])
+
+    def test_cross_run_semaphore_waiter_never_executes_after_timeout(self):
+        holder_started = threading.Event()
+        release_holder = threading.Event()
+        waiter_calls = []
+
+        def holder(req):
+            holder_started.set()
+            release_holder.wait(5)
+            return "holder-done"
+
+        def waiter(req):
+            waiter_calls.append("waiter")
+            return "waiter-ran"
+
+        orch = BoundedOrchestrator(max_parallel=1)
+        holder_box = {}
+        holder_thread = threading.Thread(
+            target=lambda: holder_box.setdefault("result", orch.parallel(
+                task_id="t-holder", input_snapshot=SNAPSHOT,
+                members=[member("holder", holder)])),
+            daemon=True)
+        holder_thread.start()
+        try:
+            self.assertTrue(holder_started.wait(2))
+            waiter_box = {}
+            waiter_thread = threading.Thread(
+                target=lambda: waiter_box.setdefault("result", orch.parallel(
+                    task_id="t-waiter", input_snapshot=SNAPSHOT,
+                    member_timeout_s=None, overall_timeout_s=0.6,
+                    members=[member("waiter", waiter)])),
+                daemon=True)
+            waiter_thread.start()
+            # Let the waiter worker block on the shared semaphore.
+            time.sleep(0.2)
+            waiter_thread.join(3)
+            self.assertFalse(waiter_thread.is_alive())
+            result = waiter_box["result"]
+            self.assertEqual(result.status, RunStatus.TIMED_OUT)
+            self.assertEqual(result.outcomes[0].error, "overall_timeout")
+            self.assertEqual(waiter_calls, [])
+        finally:
+            # Holder releases only AFTER the waiting run has returned.
+            release_holder.set()
+        holder_thread.join(3)
+        time.sleep(0.4)  # waiter now acquires the semaphore + session lock
+        self.assertEqual(waiter_calls, [])
+        self.assertEqual(holder_box["result"].status, RunStatus.SUCCEEDED)
+
+
+def _opinion_from_req(req, **overrides):
+    fields = {
+        "member_id": req.member_id,
+        "session_id": req.session_id,
+        "task_id": req.task_id,
+        "run_id": req.run_id,
+        "input_version": req.input_version,
+        "input_fingerprint": req.input_fingerprint,
+        "recommendation": "approve",
+        "comments": "ok",
+        "findings": ("nit",),
+    }
+    fields.update(overrides)
+    return ReviewOpinion(**fields)
+
+
+class ReviewOpinionIdentityTests(unittest.TestCase):
+    """Rev2 P2-A: returned ReviewOpinion identity/fields fully validated."""
+
+    def run_with_rogue(self, rogue_fn):
+        seen = {}
+
+        def honest(req):
+            return {"recommendation": "approve", "comments": "honest"}
+
+        def summarizer(req):
+            seen["opinions"] = req.opinions
+            return {"verdict": "accepted", "rationale": "honest only"}
+
+        result = review_orch().review(
+            task_id="t", run_id="run-r", input_version="v3",
+            input_snapshot=SNAPSHOT, contract=CONTRACT,
+            author=member("author", lambda req: "draft"),
+            reviewers=[member("rogue", rogue_fn, session_id="rogue-s"),
+                       member("honest", honest)],
+            summarizer=summarizer)
+        return result, seen
+
+    def assert_rogue_discarded(self, result, seen, field_name):
+        self.assertEqual(result.status, RunStatus.PARTIAL)
+        self.assertEqual([o.member_id for o in result.opinions], ["honest"])
+        self.assertEqual([o.member_id for o in seen["opinions"]], ["honest"])
+        self.assertEqual(len(result.violations), 1)
+        self.assertIn(field_name, result.violations[0])
+        rogue = result.outcome_for("rogue")
+        self.assertEqual(rogue.status, MemberStatus.FAILED)
+        self.assertIn("PolicyViolationError", rogue.error)
+        self.assertEqual(result.final_verdict.verdict, "accepted")
+
+    def test_valid_review_opinion_accepted_and_normalized(self):
+        result, seen = self.run_with_rogue(
+            lambda req: _opinion_from_req(req, findings=["a", "b"]))
+        self.assertEqual(result.status, RunStatus.SUCCEEDED)
+        self.assertEqual(result.violations, ())
+        rogue_opinion = [o for o in result.opinions
+                         if o.member_id == "rogue"][0]
+        self.assertEqual(rogue_opinion.session_id, "rogue-s")
+        self.assertEqual(rogue_opinion.findings, ("a", "b"))
+
+    def test_each_forged_identity_field_discarded(self):
+        forged = {
+            "member_id": "someone-else",
+            "session_id": "other-session",
+            "task_id": "other-task",
+            "run_id": "other-run",
+            "input_version": "v999",
+            "input_fingerprint": "0" * 64,
+        }
+        for field_name, value in forged.items():
+            with self.subTest(field=field_name):
+                result, seen = self.run_with_rogue(
+                    lambda req, f=field_name, v=value:
+                    _opinion_from_req(req, **{f: v}))
+                self.assert_rogue_discarded(result, seen, field_name)
+
+    def test_forged_identity_field_types_discarded(self):
+        for field_name, value in (("task_id", 123), ("run_id", None),
+                                  ("input_version", 3),
+                                  ("input_fingerprint", b"x" * 64),
+                                  ("session_id", "")):
+            with self.subTest(field=field_name, value=repr(value)):
+                result, seen = self.run_with_rogue(
+                    lambda req, f=field_name, v=value:
+                    _opinion_from_req(req, **{f: v}))
+                self.assert_rogue_discarded(result, seen, field_name)
+
+    def test_opinion_field_types_and_bounds_discarded(self):
+        bad = {
+            "recommendation": ["", "   ", 123, None, "x" * 257],
+            "comments": [123, None, b"bytes", "x" * 10001],
+            "findings": [None, 123, {"a": "b"}, b"bytes",
+                         ["ok", 123], ["x" * 2001], ["x"] * 101],
+        }
+        for field_name, values in bad.items():
+            for value in values:
+                with self.subTest(field=field_name, value=repr(value)[:40]):
+                    result, seen = self.run_with_rogue(
+                        lambda req, f=field_name, v=value:
+                        _opinion_from_req(req, **{f: v}))
+                    self.assert_rogue_discarded(result, seen, field_name)
+
+
+class MalformedFindingsTests(unittest.TestCase):
+    """Rev2 P2-A: malformed mapping findings -> reviewer failure, no crash."""
+
+    def run_mapping_review(self, raw):
+        seen = {}
+
+        def summarizer(req):
+            seen["opinions"] = req.opinions
+            return {"verdict": "accepted", "rationale": "survivors"}
+
+        result = review_orch().review(
+            task_id="t", run_id="run-r", input_version="v3",
+            input_snapshot=SNAPSHOT, contract=CONTRACT,
+            author=member("author", lambda req: "draft"),
+            reviewers=[member("rogue", lambda req: raw),
+                       member("honest",
+                              lambda req: {"recommendation": "approve"})],
+            summarizer=summarizer)
+        return result, seen
+
+    def test_malformed_findings_become_reviewer_failure_partial(self):
+        for findings in (None, 123, {"a": "b"}, b"bytes", object(),
+                         ["ok", None], ["x"] * 101):
+            with self.subTest(findings=repr(findings)[:40]):
+                result, seen = self.run_mapping_review(
+                    {"recommendation": "approve", "findings": findings})
+                self.assertEqual(result.status, RunStatus.PARTIAL)
+                self.assertEqual([o.member_id for o in result.opinions],
+                                 ["honest"])
+                self.assertEqual([o.member_id for o in seen["opinions"]],
+                                 ["honest"])
+                self.assertEqual(len(result.violations), 1)
+                self.assertIn("findings", result.violations[0])
+                self.assertEqual(result.outcome_for("rogue").status,
+                                 MemberStatus.FAILED)
+
+    def test_malformed_comments_and_recommendation_discarded(self):
+        for raw, field_name in (
+                ({"recommendation": "approve", "comments": 123}, "comments"),
+                ({"recommendation": "approve", "comments": None}, "comments"),
+                ({"recommendation": "x" * 257}, "recommendation")):
+            with self.subTest(field=field_name):
+                result, seen = self.run_mapping_review(raw)
+                self.assertEqual(result.status, RunStatus.PARTIAL)
+                self.assertEqual([o.member_id for o in seen["opinions"]],
+                                 ["honest"])
+                self.assertIn(field_name, result.violations[0])
+
+    def test_valid_string_and_list_findings_accepted(self):
+        for findings, expected in (("one finding", ("one finding",)),
+                                   (["a", "b"], ("a", "b")),
+                                   ((), ())):
+            with self.subTest(findings=repr(findings)):
+                result, seen = self.run_mapping_review(
+                    {"recommendation": "approve", "findings": findings})
+                self.assertEqual(result.status, RunStatus.SUCCEEDED)
+                rogue_opinion = [o for o in result.opinions
+                                 if o.member_id == "rogue"][0]
+                self.assertEqual(rogue_opinion.findings, expected)
 
 
 class PackageExportTests(unittest.TestCase):

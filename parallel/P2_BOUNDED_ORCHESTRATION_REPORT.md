@@ -29,3 +29,15 @@
 ## 边界
 
 Mock/离线限定；生产接线、真实账号、真实 provider、Cue 注入均未授权未动。
+
+## Revision 2（复审 r1 REVISE 三项 P2-A 修复）
+
+复审：`REVIEWS/p2-bounded-orchestration-20261211-r1-run-p2-bounded-orchestration-20261211-r1-1.md`（delivery `e5b987f`）。仅改 `orchestration/bounded.py` + `orchestration/test_bounded.py`，边界不变（Mock/离线）。
+
+1. **超时后排队成员不得执行**：`_Slot` 增加 pending/running/expired/cancelled 状态机 + 自有锁。绝对 run deadline 传入 worker；worker 获信号量与 session 锁后、调 `spec.execute` 前原子 `try_start(deadline, token)` 检查 slot 状态/deadline/取消；协调器 overall timeout/取消时对仍 pending 的 slot 原子 `terminalise_pending`，与 worker 转入用户代码互斥（先拿锁者赢），不取消共享 token 误伤兄弟。已启动成员仍可作 zombie 完成（既有语义）。
+2. **ReviewOpinion 身份伪造**：dataclass 路径逐字段校验 member_id/session_id/task_id/run_id/input_version/input_fingerprint 与当前 reviewer + run context 全等（含类型，非 str 即拒）；recommendation/comments/findings 与 mapping 路径同等类型与 bounds 校验（recommendation 非空 ≤256、comments str ≤10000、findings str 或 ≤100 条 list/tuple、每条 str ≤2000）。意见一律由校验后 context 重构，不透传 reviewer 对象；任一不符意见丢弃 + violation 记录 + summarizer 不收到。
+3. **畸形 findings 不逃逸**：findings 只接受 str 或有界 list/tuple[str]，None/int/mapping/bytes/其他形状一律转 reviewer failure（partial）；comments 非 str 不再 `str()` 强转；`review()` 另对 `_parse_opinion` 做异常兜底转 violation，畸形输出不逃逸。
+
+回归测试（`test_bounded.py` 32 → 41 tests，+40 subtests）：同 session 锁等待 + 跨 run 信号量等待两条确定性用例（holder 在等待 run 返回 `timed_out` 后才释放，断言 waiter 回调 0 次）；六个身份字段逐字段伪造 + 字段类型伪造 + recommendation/comments/findings 类型与 bounds 逐项；mapping findings=None/int/mapping/bytes/object/混合类型转 partial、合法 string/list/tuple 接受。新测试在旧代码上红：`evidence/p2_rev2_red_on_old.txt`（40 failed / EXIT=1，两 waiter 均在 timed_out 后执行 `['waiter']`）。
+
+实测：`~/workspace/amos-hub-impl/.venv/bin/pytest channel watcher orchestration -q` → **494 passed, 248 subtests passed, EXIT=0**（52.24s），完整输出 `evidence/p2_rev2_tests.txt`。Manifest：`evidence/MANIFEST_P2_BOUNDED_REV2.sha256`（bounded/test_bounded/adapter_contract/test_adapter_contract/报告/两份 evidence）。

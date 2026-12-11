@@ -1,0 +1,1113 @@
+$ pytest orchestration/test_bounded.py -k "TimeoutWaiter or ReviewOpinionIdentity or MalformedFindings" -q (NEW tests on OLD bounded.py, before Rev2 fix)
+FF...F...                        [100%]
+=================================== FAILURES ===================================
+_ TimeoutWaiterRegressionTests.test_cross_run_semaphore_waiter_never_executes_after_timeout _
+
+self = <orchestration.test_bounded.TimeoutWaiterRegressionTests testMethod=test_cross_run_semaphore_waiter_never_executes_after_timeout>
+
+    def test_cross_run_semaphore_waiter_never_executes_after_timeout(self):
+        holder_started = threading.Event()
+        release_holder = threading.Event()
+        waiter_calls = []
+    
+        def holder(req):
+            holder_started.set()
+            release_holder.wait(5)
+            return "holder-done"
+    
+        def waiter(req):
+            waiter_calls.append("waiter")
+            return "waiter-ran"
+    
+        orch = BoundedOrchestrator(max_parallel=1)
+        holder_box = {}
+        holder_thread = threading.Thread(
+            target=lambda: holder_box.setdefault("result", orch.parallel(
+                task_id="t-holder", input_snapshot=SNAPSHOT,
+                members=[member("holder", holder)])),
+            daemon=True)
+        holder_thread.start()
+        try:
+            self.assertTrue(holder_started.wait(2))
+            waiter_box = {}
+            waiter_thread = threading.Thread(
+                target=lambda: waiter_box.setdefault("result", orch.parallel(
+                    task_id="t-waiter", input_snapshot=SNAPSHOT,
+                    member_timeout_s=None, overall_timeout_s=0.6,
+                    members=[member("waiter", waiter)])),
+                daemon=True)
+            waiter_thread.start()
+            # Let the waiter worker block on the shared semaphore.
+            time.sleep(0.2)
+            waiter_thread.join(3)
+            self.assertFalse(waiter_thread.is_alive())
+            result = waiter_box["result"]
+            self.assertEqual(result.status, RunStatus.TIMED_OUT)
+            self.assertEqual(result.outcomes[0].error, "overall_timeout")
+            self.assertEqual(waiter_calls, [])
+        finally:
+            # Holder releases only AFTER the waiting run has returned.
+            release_holder.set()
+        holder_thread.join(3)
+        time.sleep(0.4)  # waiter now acquires the semaphore + session lock
+>       self.assertEqual(waiter_calls, [])
+E       AssertionError: Lists differ: ['waiter'] != []
+E       
+E       First list contains 1 additional elements.
+E       First extra element 0:
+E       'waiter'
+E       
+E       - ['waiter']
+E       + []
+
+orchestration/test_bounded.py:722: AssertionError
+_ TimeoutWaiterRegressionTests.test_session_lock_waiter_never_executes_after_overall_timeout _
+
+self = <orchestration.test_bounded.TimeoutWaiterRegressionTests testMethod=test_session_lock_waiter_never_executes_after_overall_timeout>
+
+    def test_session_lock_waiter_never_executes_after_overall_timeout(self):
+        holder_started = threading.Event()
+        release_holder = threading.Event()
+        waiter_calls = []
+    
+        def holder(req):
+            holder_started.set()
+            release_holder.wait(5)
+            return "holder-done"
+    
+        def waiter(req):
+            waiter_calls.append("waiter")
+            return "waiter-ran"
+    
+        orch = BoundedOrchestrator(max_parallel=2)
+        box = {}
+        run_thread = threading.Thread(
+            target=lambda: box.setdefault("result", orch.parallel(
+                task_id="t", input_snapshot=SNAPSHOT,
+                member_timeout_s=None, overall_timeout_s=0.6,
+                members=[member("a", holder, session_id="same"),
+                         member("a", waiter, session_id="same")])),
+            daemon=True)
+        run_thread.start()
+        try:
+            self.assertTrue(holder_started.wait(2))
+            # Let the waiter reach (and block on) the session lock while
+            # the holder still owns it, well before the overall deadline.
+            time.sleep(0.2)
+            run_thread.join(3)
+            self.assertFalse(run_thread.is_alive())
+            result = box["result"]
+            self.assertEqual(result.status, RunStatus.TIMED_OUT)
+            self.assertTrue(all(o.status is MemberStatus.TIMED_OUT
+                                for o in result.outcomes))
+            self.assertEqual(waiter_calls, [])
+        finally:
+            # Holder releases only AFTER the waiting run has returned.
+            release_holder.set()
+        time.sleep(0.4)  # waiter now acquires the session lock
+>       self.assertEqual(waiter_calls, [])
+E       AssertionError: Lists differ: ['waiter'] != []
+E       
+E       First list contains 1 additional elements.
+E       First extra element 0:
+E       'waiter'
+E       
+E       - ['waiter']
+E       + []
+
+orchestration/test_bounded.py:675: AssertionError
+_ ReviewOpinionIdentityTests.test_each_forged_identity_field_discarded (field='member_id') _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_each_forged_identity_field_discarded>
+
+    def test_each_forged_identity_field_discarded(self):
+        forged = {
+            "member_id": "someone-else",
+            "session_id": "other-session",
+            "task_id": "other-task",
+            "run_id": "other-run",
+            "input_version": "v999",
+            "input_fingerprint": "0" * 64,
+        }
+        for field_name, value in forged.items():
+            with self.subTest(field=field_name):
+                result, seen = self.run_with_rogue(
+                    lambda req, f=field_name, v=value:
+                    _opinion_from_req(req, **{f: v}))
+>               self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:799: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:769: in assert_rogue_discarded
+    self.assertIn(field_name, result.violations[0])
+E   AssertionError: 'member_id' not found in "reviewer 'rogue' returned an opinion attributed to 'someone-else'"
+_ ReviewOpinionIdentityTests.test_each_forged_identity_field_discarded (field='session_id') _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_each_forged_identity_field_discarded>
+
+    def test_each_forged_identity_field_discarded(self):
+        forged = {
+            "member_id": "someone-else",
+            "session_id": "other-session",
+            "task_id": "other-task",
+            "run_id": "other-run",
+            "input_version": "v999",
+            "input_fingerprint": "0" * 64,
+        }
+        for field_name, value in forged.items():
+            with self.subTest(field=field_name):
+                result, seen = self.run_with_rogue(
+                    lambda req, f=field_name, v=value:
+                    _opinion_from_req(req, **{f: v}))
+>               self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:799: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:765: in assert_rogue_discarded
+    self.assertEqual(result.status, RunStatus.PARTIAL)
+E   AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+_ ReviewOpinionIdentityTests.test_each_forged_identity_field_discarded (field='task_id') _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_each_forged_identity_field_discarded>
+
+    def test_each_forged_identity_field_discarded(self):
+        forged = {
+            "member_id": "someone-else",
+            "session_id": "other-session",
+            "task_id": "other-task",
+            "run_id": "other-run",
+            "input_version": "v999",
+            "input_fingerprint": "0" * 64,
+        }
+        for field_name, value in forged.items():
+            with self.subTest(field=field_name):
+                result, seen = self.run_with_rogue(
+                    lambda req, f=field_name, v=value:
+                    _opinion_from_req(req, **{f: v}))
+>               self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:799: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:765: in assert_rogue_discarded
+    self.assertEqual(result.status, RunStatus.PARTIAL)
+E   AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+_ ReviewOpinionIdentityTests.test_each_forged_identity_field_discarded (field='run_id') _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_each_forged_identity_field_discarded>
+
+    def test_each_forged_identity_field_discarded(self):
+        forged = {
+            "member_id": "someone-else",
+            "session_id": "other-session",
+            "task_id": "other-task",
+            "run_id": "other-run",
+            "input_version": "v999",
+            "input_fingerprint": "0" * 64,
+        }
+        for field_name, value in forged.items():
+            with self.subTest(field=field_name):
+                result, seen = self.run_with_rogue(
+                    lambda req, f=field_name, v=value:
+                    _opinion_from_req(req, **{f: v}))
+>               self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:799: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:765: in assert_rogue_discarded
+    self.assertEqual(result.status, RunStatus.PARTIAL)
+E   AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+_ ReviewOpinionIdentityTests.test_each_forged_identity_field_discarded (field='input_version') _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_each_forged_identity_field_discarded>
+
+    def test_each_forged_identity_field_discarded(self):
+        forged = {
+            "member_id": "someone-else",
+            "session_id": "other-session",
+            "task_id": "other-task",
+            "run_id": "other-run",
+            "input_version": "v999",
+            "input_fingerprint": "0" * 64,
+        }
+        for field_name, value in forged.items():
+            with self.subTest(field=field_name):
+                result, seen = self.run_with_rogue(
+                    lambda req, f=field_name, v=value:
+                    _opinion_from_req(req, **{f: v}))
+>               self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:799: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:765: in assert_rogue_discarded
+    self.assertEqual(result.status, RunStatus.PARTIAL)
+E   AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+_ ReviewOpinionIdentityTests.test_each_forged_identity_field_discarded (field='input_fingerprint') _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_each_forged_identity_field_discarded>
+
+    def test_each_forged_identity_field_discarded(self):
+        forged = {
+            "member_id": "someone-else",
+            "session_id": "other-session",
+            "task_id": "other-task",
+            "run_id": "other-run",
+            "input_version": "v999",
+            "input_fingerprint": "0" * 64,
+        }
+        for field_name, value in forged.items():
+            with self.subTest(field=field_name):
+                result, seen = self.run_with_rogue(
+                    lambda req, f=field_name, v=value:
+                    _opinion_from_req(req, **{f: v}))
+>               self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:799: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:765: in assert_rogue_discarded
+    self.assertEqual(result.status, RunStatus.PARTIAL)
+E   AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+_ ReviewOpinionIdentityTests.test_forged_identity_field_types_discarded (field='task_id', value='123') _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_forged_identity_field_types_discarded>
+
+    def test_forged_identity_field_types_discarded(self):
+        for field_name, value in (("task_id", 123), ("run_id", None),
+                                  ("input_version", 3),
+                                  ("input_fingerprint", b"x" * 64),
+                                  ("session_id", "")):
+            with self.subTest(field=field_name, value=repr(value)):
+                result, seen = self.run_with_rogue(
+                    lambda req, f=field_name, v=value:
+                    _opinion_from_req(req, **{f: v}))
+>               self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:810: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:765: in assert_rogue_discarded
+    self.assertEqual(result.status, RunStatus.PARTIAL)
+E   AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+_ ReviewOpinionIdentityTests.test_forged_identity_field_types_discarded (field='run_id', value='None') _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_forged_identity_field_types_discarded>
+
+    def test_forged_identity_field_types_discarded(self):
+        for field_name, value in (("task_id", 123), ("run_id", None),
+                                  ("input_version", 3),
+                                  ("input_fingerprint", b"x" * 64),
+                                  ("session_id", "")):
+            with self.subTest(field=field_name, value=repr(value)):
+                result, seen = self.run_with_rogue(
+                    lambda req, f=field_name, v=value:
+                    _opinion_from_req(req, **{f: v}))
+>               self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:810: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:765: in assert_rogue_discarded
+    self.assertEqual(result.status, RunStatus.PARTIAL)
+E   AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+_ ReviewOpinionIdentityTests.test_forged_identity_field_types_discarded (field='input_version', value='3') _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_forged_identity_field_types_discarded>
+
+    def test_forged_identity_field_types_discarded(self):
+        for field_name, value in (("task_id", 123), ("run_id", None),
+                                  ("input_version", 3),
+                                  ("input_fingerprint", b"x" * 64),
+                                  ("session_id", "")):
+            with self.subTest(field=field_name, value=repr(value)):
+                result, seen = self.run_with_rogue(
+                    lambda req, f=field_name, v=value:
+                    _opinion_from_req(req, **{f: v}))
+>               self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:810: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:765: in assert_rogue_discarded
+    self.assertEqual(result.status, RunStatus.PARTIAL)
+E   AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+_ ReviewOpinionIdentityTests.test_forged_identity_field_types_discarded (field='input_fingerprint', value="b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'") _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_forged_identity_field_types_discarded>
+
+    def test_forged_identity_field_types_discarded(self):
+        for field_name, value in (("task_id", 123), ("run_id", None),
+                                  ("input_version", 3),
+                                  ("input_fingerprint", b"x" * 64),
+                                  ("session_id", "")):
+            with self.subTest(field=field_name, value=repr(value)):
+                result, seen = self.run_with_rogue(
+                    lambda req, f=field_name, v=value:
+                    _opinion_from_req(req, **{f: v}))
+>               self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:810: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:765: in assert_rogue_discarded
+    self.assertEqual(result.status, RunStatus.PARTIAL)
+E   AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+_ ReviewOpinionIdentityTests.test_forged_identity_field_types_discarded (field='session_id', value="''") _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_forged_identity_field_types_discarded>
+
+    def test_forged_identity_field_types_discarded(self):
+        for field_name, value in (("task_id", 123), ("run_id", None),
+                                  ("input_version", 3),
+                                  ("input_fingerprint", b"x" * 64),
+                                  ("session_id", "")):
+            with self.subTest(field=field_name, value=repr(value)):
+                result, seen = self.run_with_rogue(
+                    lambda req, f=field_name, v=value:
+                    _opinion_from_req(req, **{f: v}))
+>               self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:810: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:765: in assert_rogue_discarded
+    self.assertEqual(result.status, RunStatus.PARTIAL)
+E   AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+_ ReviewOpinionIdentityTests.test_opinion_field_types_and_bounds_discarded (field='recommendation', value="''") _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_opinion_field_types_and_bounds_discarded>
+
+    def test_opinion_field_types_and_bounds_discarded(self):
+        bad = {
+            "recommendation": ["", "   ", 123, None, "x" * 257],
+            "comments": [123, None, b"bytes", "x" * 10001],
+            "findings": [None, 123, {"a": "b"}, b"bytes",
+                         ["ok", 123], ["x" * 2001], ["x"] * 101],
+        }
+        for field_name, values in bad.items():
+            for value in values:
+                with self.subTest(field=field_name, value=repr(value)[:40]):
+                    result, seen = self.run_with_rogue(
+                        lambda req, f=field_name, v=value:
+                        _opinion_from_req(req, **{f: v}))
+>                   self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:825: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:765: in assert_rogue_discarded
+    self.assertEqual(result.status, RunStatus.PARTIAL)
+E   AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+_ ReviewOpinionIdentityTests.test_opinion_field_types_and_bounds_discarded (field='recommendation', value="'   '") _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_opinion_field_types_and_bounds_discarded>
+
+    def test_opinion_field_types_and_bounds_discarded(self):
+        bad = {
+            "recommendation": ["", "   ", 123, None, "x" * 257],
+            "comments": [123, None, b"bytes", "x" * 10001],
+            "findings": [None, 123, {"a": "b"}, b"bytes",
+                         ["ok", 123], ["x" * 2001], ["x"] * 101],
+        }
+        for field_name, values in bad.items():
+            for value in values:
+                with self.subTest(field=field_name, value=repr(value)[:40]):
+                    result, seen = self.run_with_rogue(
+                        lambda req, f=field_name, v=value:
+                        _opinion_from_req(req, **{f: v}))
+>                   self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:825: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:765: in assert_rogue_discarded
+    self.assertEqual(result.status, RunStatus.PARTIAL)
+E   AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+_ ReviewOpinionIdentityTests.test_opinion_field_types_and_bounds_discarded (field='recommendation', value='123') _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_opinion_field_types_and_bounds_discarded>
+
+    def test_opinion_field_types_and_bounds_discarded(self):
+        bad = {
+            "recommendation": ["", "   ", 123, None, "x" * 257],
+            "comments": [123, None, b"bytes", "x" * 10001],
+            "findings": [None, 123, {"a": "b"}, b"bytes",
+                         ["ok", 123], ["x" * 2001], ["x"] * 101],
+        }
+        for field_name, values in bad.items():
+            for value in values:
+                with self.subTest(field=field_name, value=repr(value)[:40]):
+                    result, seen = self.run_with_rogue(
+                        lambda req, f=field_name, v=value:
+                        _opinion_from_req(req, **{f: v}))
+>                   self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:825: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:765: in assert_rogue_discarded
+    self.assertEqual(result.status, RunStatus.PARTIAL)
+E   AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+_ ReviewOpinionIdentityTests.test_opinion_field_types_and_bounds_discarded (field='recommendation', value='None') _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_opinion_field_types_and_bounds_discarded>
+
+    def test_opinion_field_types_and_bounds_discarded(self):
+        bad = {
+            "recommendation": ["", "   ", 123, None, "x" * 257],
+            "comments": [123, None, b"bytes", "x" * 10001],
+            "findings": [None, 123, {"a": "b"}, b"bytes",
+                         ["ok", 123], ["x" * 2001], ["x"] * 101],
+        }
+        for field_name, values in bad.items():
+            for value in values:
+                with self.subTest(field=field_name, value=repr(value)[:40]):
+                    result, seen = self.run_with_rogue(
+                        lambda req, f=field_name, v=value:
+                        _opinion_from_req(req, **{f: v}))
+>                   self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:825: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:765: in assert_rogue_discarded
+    self.assertEqual(result.status, RunStatus.PARTIAL)
+E   AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+_ ReviewOpinionIdentityTests.test_opinion_field_types_and_bounds_discarded (field='recommendation', value="'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx") _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_opinion_field_types_and_bounds_discarded>
+
+    def test_opinion_field_types_and_bounds_discarded(self):
+        bad = {
+            "recommendation": ["", "   ", 123, None, "x" * 257],
+            "comments": [123, None, b"bytes", "x" * 10001],
+            "findings": [None, 123, {"a": "b"}, b"bytes",
+                         ["ok", 123], ["x" * 2001], ["x"] * 101],
+        }
+        for field_name, values in bad.items():
+            for value in values:
+                with self.subTest(field=field_name, value=repr(value)[:40]):
+                    result, seen = self.run_with_rogue(
+                        lambda req, f=field_name, v=value:
+                        _opinion_from_req(req, **{f: v}))
+>                   self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:825: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:765: in assert_rogue_discarded
+    self.assertEqual(result.status, RunStatus.PARTIAL)
+E   AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+_ ReviewOpinionIdentityTests.test_opinion_field_types_and_bounds_discarded (field='comments', value='123') _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_opinion_field_types_and_bounds_discarded>
+
+    def test_opinion_field_types_and_bounds_discarded(self):
+        bad = {
+            "recommendation": ["", "   ", 123, None, "x" * 257],
+            "comments": [123, None, b"bytes", "x" * 10001],
+            "findings": [None, 123, {"a": "b"}, b"bytes",
+                         ["ok", 123], ["x" * 2001], ["x"] * 101],
+        }
+        for field_name, values in bad.items():
+            for value in values:
+                with self.subTest(field=field_name, value=repr(value)[:40]):
+                    result, seen = self.run_with_rogue(
+                        lambda req, f=field_name, v=value:
+                        _opinion_from_req(req, **{f: v}))
+>                   self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:825: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:765: in assert_rogue_discarded
+    self.assertEqual(result.status, RunStatus.PARTIAL)
+E   AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+_ ReviewOpinionIdentityTests.test_opinion_field_types_and_bounds_discarded (field='comments', value='None') _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_opinion_field_types_and_bounds_discarded>
+
+    def test_opinion_field_types_and_bounds_discarded(self):
+        bad = {
+            "recommendation": ["", "   ", 123, None, "x" * 257],
+            "comments": [123, None, b"bytes", "x" * 10001],
+            "findings": [None, 123, {"a": "b"}, b"bytes",
+                         ["ok", 123], ["x" * 2001], ["x"] * 101],
+        }
+        for field_name, values in bad.items():
+            for value in values:
+                with self.subTest(field=field_name, value=repr(value)[:40]):
+                    result, seen = self.run_with_rogue(
+                        lambda req, f=field_name, v=value:
+                        _opinion_from_req(req, **{f: v}))
+>                   self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:825: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:765: in assert_rogue_discarded
+    self.assertEqual(result.status, RunStatus.PARTIAL)
+E   AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+_ ReviewOpinionIdentityTests.test_opinion_field_types_and_bounds_discarded (field='comments', value="b'bytes'") _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_opinion_field_types_and_bounds_discarded>
+
+    def test_opinion_field_types_and_bounds_discarded(self):
+        bad = {
+            "recommendation": ["", "   ", 123, None, "x" * 257],
+            "comments": [123, None, b"bytes", "x" * 10001],
+            "findings": [None, 123, {"a": "b"}, b"bytes",
+                         ["ok", 123], ["x" * 2001], ["x"] * 101],
+        }
+        for field_name, values in bad.items():
+            for value in values:
+                with self.subTest(field=field_name, value=repr(value)[:40]):
+                    result, seen = self.run_with_rogue(
+                        lambda req, f=field_name, v=value:
+                        _opinion_from_req(req, **{f: v}))
+>                   self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:825: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:765: in assert_rogue_discarded
+    self.assertEqual(result.status, RunStatus.PARTIAL)
+E   AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+_ ReviewOpinionIdentityTests.test_opinion_field_types_and_bounds_discarded (field='comments', value="'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx") _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_opinion_field_types_and_bounds_discarded>
+
+    def test_opinion_field_types_and_bounds_discarded(self):
+        bad = {
+            "recommendation": ["", "   ", 123, None, "x" * 257],
+            "comments": [123, None, b"bytes", "x" * 10001],
+            "findings": [None, 123, {"a": "b"}, b"bytes",
+                         ["ok", 123], ["x" * 2001], ["x"] * 101],
+        }
+        for field_name, values in bad.items():
+            for value in values:
+                with self.subTest(field=field_name, value=repr(value)[:40]):
+                    result, seen = self.run_with_rogue(
+                        lambda req, f=field_name, v=value:
+                        _opinion_from_req(req, **{f: v}))
+>                   self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:825: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:765: in assert_rogue_discarded
+    self.assertEqual(result.status, RunStatus.PARTIAL)
+E   AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+_ ReviewOpinionIdentityTests.test_opinion_field_types_and_bounds_discarded (field='findings', value='None') _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_opinion_field_types_and_bounds_discarded>
+
+    def test_opinion_field_types_and_bounds_discarded(self):
+        bad = {
+            "recommendation": ["", "   ", 123, None, "x" * 257],
+            "comments": [123, None, b"bytes", "x" * 10001],
+            "findings": [None, 123, {"a": "b"}, b"bytes",
+                         ["ok", 123], ["x" * 2001], ["x"] * 101],
+        }
+        for field_name, values in bad.items():
+            for value in values:
+                with self.subTest(field=field_name, value=repr(value)[:40]):
+                    result, seen = self.run_with_rogue(
+                        lambda req, f=field_name, v=value:
+                        _opinion_from_req(req, **{f: v}))
+>                   self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:825: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:765: in assert_rogue_discarded
+    self.assertEqual(result.status, RunStatus.PARTIAL)
+E   AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+_ ReviewOpinionIdentityTests.test_opinion_field_types_and_bounds_discarded (field='findings', value='123') _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_opinion_field_types_and_bounds_discarded>
+
+    def test_opinion_field_types_and_bounds_discarded(self):
+        bad = {
+            "recommendation": ["", "   ", 123, None, "x" * 257],
+            "comments": [123, None, b"bytes", "x" * 10001],
+            "findings": [None, 123, {"a": "b"}, b"bytes",
+                         ["ok", 123], ["x" * 2001], ["x"] * 101],
+        }
+        for field_name, values in bad.items():
+            for value in values:
+                with self.subTest(field=field_name, value=repr(value)[:40]):
+                    result, seen = self.run_with_rogue(
+                        lambda req, f=field_name, v=value:
+                        _opinion_from_req(req, **{f: v}))
+>                   self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:825: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:765: in assert_rogue_discarded
+    self.assertEqual(result.status, RunStatus.PARTIAL)
+E   AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+_ ReviewOpinionIdentityTests.test_opinion_field_types_and_bounds_discarded (field='findings', value="{'a': 'b'}") _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_opinion_field_types_and_bounds_discarded>
+
+    def test_opinion_field_types_and_bounds_discarded(self):
+        bad = {
+            "recommendation": ["", "   ", 123, None, "x" * 257],
+            "comments": [123, None, b"bytes", "x" * 10001],
+            "findings": [None, 123, {"a": "b"}, b"bytes",
+                         ["ok", 123], ["x" * 2001], ["x"] * 101],
+        }
+        for field_name, values in bad.items():
+            for value in values:
+                with self.subTest(field=field_name, value=repr(value)[:40]):
+                    result, seen = self.run_with_rogue(
+                        lambda req, f=field_name, v=value:
+                        _opinion_from_req(req, **{f: v}))
+>                   self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:825: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:765: in assert_rogue_discarded
+    self.assertEqual(result.status, RunStatus.PARTIAL)
+E   AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+_ ReviewOpinionIdentityTests.test_opinion_field_types_and_bounds_discarded (field='findings', value="b'bytes'") _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_opinion_field_types_and_bounds_discarded>
+
+    def test_opinion_field_types_and_bounds_discarded(self):
+        bad = {
+            "recommendation": ["", "   ", 123, None, "x" * 257],
+            "comments": [123, None, b"bytes", "x" * 10001],
+            "findings": [None, 123, {"a": "b"}, b"bytes",
+                         ["ok", 123], ["x" * 2001], ["x"] * 101],
+        }
+        for field_name, values in bad.items():
+            for value in values:
+                with self.subTest(field=field_name, value=repr(value)[:40]):
+                    result, seen = self.run_with_rogue(
+                        lambda req, f=field_name, v=value:
+                        _opinion_from_req(req, **{f: v}))
+>                   self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:825: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:765: in assert_rogue_discarded
+    self.assertEqual(result.status, RunStatus.PARTIAL)
+E   AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+_ ReviewOpinionIdentityTests.test_opinion_field_types_and_bounds_discarded (field='findings', value="['ok', 123]") _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_opinion_field_types_and_bounds_discarded>
+
+    def test_opinion_field_types_and_bounds_discarded(self):
+        bad = {
+            "recommendation": ["", "   ", 123, None, "x" * 257],
+            "comments": [123, None, b"bytes", "x" * 10001],
+            "findings": [None, 123, {"a": "b"}, b"bytes",
+                         ["ok", 123], ["x" * 2001], ["x"] * 101],
+        }
+        for field_name, values in bad.items():
+            for value in values:
+                with self.subTest(field=field_name, value=repr(value)[:40]):
+                    result, seen = self.run_with_rogue(
+                        lambda req, f=field_name, v=value:
+                        _opinion_from_req(req, **{f: v}))
+>                   self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:825: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:765: in assert_rogue_discarded
+    self.assertEqual(result.status, RunStatus.PARTIAL)
+E   AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+_ ReviewOpinionIdentityTests.test_opinion_field_types_and_bounds_discarded (field='findings', value="['xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx") _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_opinion_field_types_and_bounds_discarded>
+
+    def test_opinion_field_types_and_bounds_discarded(self):
+        bad = {
+            "recommendation": ["", "   ", 123, None, "x" * 257],
+            "comments": [123, None, b"bytes", "x" * 10001],
+            "findings": [None, 123, {"a": "b"}, b"bytes",
+                         ["ok", 123], ["x" * 2001], ["x"] * 101],
+        }
+        for field_name, values in bad.items():
+            for value in values:
+                with self.subTest(field=field_name, value=repr(value)[:40]):
+                    result, seen = self.run_with_rogue(
+                        lambda req, f=field_name, v=value:
+                        _opinion_from_req(req, **{f: v}))
+>                   self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:825: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:765: in assert_rogue_discarded
+    self.assertEqual(result.status, RunStatus.PARTIAL)
+E   AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+_ ReviewOpinionIdentityTests.test_opinion_field_types_and_bounds_discarded (field='findings', value="['x', 'x', 'x', 'x', 'x', 'x', 'x', 'x',") _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_opinion_field_types_and_bounds_discarded>
+
+    def test_opinion_field_types_and_bounds_discarded(self):
+        bad = {
+            "recommendation": ["", "   ", 123, None, "x" * 257],
+            "comments": [123, None, b"bytes", "x" * 10001],
+            "findings": [None, 123, {"a": "b"}, b"bytes",
+                         ["ok", 123], ["x" * 2001], ["x"] * 101],
+        }
+        for field_name, values in bad.items():
+            for value in values:
+                with self.subTest(field=field_name, value=repr(value)[:40]):
+                    result, seen = self.run_with_rogue(
+                        lambda req, f=field_name, v=value:
+                        _opinion_from_req(req, **{f: v}))
+>                   self.assert_rogue_discarded(result, seen, field_name)
+
+orchestration/test_bounded.py:825: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:765: in assert_rogue_discarded
+    self.assertEqual(result.status, RunStatus.PARTIAL)
+E   AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+_ ReviewOpinionIdentityTests.test_valid_review_opinion_accepted_and_normalized _
+
+self = <orchestration.test_bounded.ReviewOpinionIdentityTests testMethod=test_valid_review_opinion_accepted_and_normalized>
+
+    def test_valid_review_opinion_accepted_and_normalized(self):
+        result, seen = self.run_with_rogue(
+            lambda req: _opinion_from_req(req, findings=["a", "b"]))
+        self.assertEqual(result.status, RunStatus.SUCCEEDED)
+        self.assertEqual(result.violations, ())
+        rogue_opinion = [o for o in result.opinions
+                         if o.member_id == "rogue"][0]
+        self.assertEqual(rogue_opinion.session_id, "rogue-s")
+>       self.assertEqual(rogue_opinion.findings, ("a", "b"))
+E       AssertionError: ['a', 'b'] != ('a', 'b')
+
+orchestration/test_bounded.py:783: AssertionError
+_ MalformedFindingsTests.test_malformed_comments_and_recommendation_discarded (field='comments') _
+
+self = <orchestration.test_bounded.MalformedFindingsTests testMethod=test_malformed_comments_and_recommendation_discarded>
+
+    def test_malformed_comments_and_recommendation_discarded(self):
+        for raw, field_name in (
+                ({"recommendation": "approve", "comments": 123}, "comments"),
+                ({"recommendation": "approve", "comments": None}, "comments"),
+                ({"recommendation": "x" * 257}, "recommendation")):
+            with self.subTest(field=field_name):
+                result, seen = self.run_mapping_review(raw)
+>               self.assertEqual(result.status, RunStatus.PARTIAL)
+E               AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+
+orchestration/test_bounded.py:871: AssertionError
+_ MalformedFindingsTests.test_malformed_comments_and_recommendation_discarded (field='comments') _
+
+self = <orchestration.test_bounded.MalformedFindingsTests testMethod=test_malformed_comments_and_recommendation_discarded>
+
+    def test_malformed_comments_and_recommendation_discarded(self):
+        for raw, field_name in (
+                ({"recommendation": "approve", "comments": 123}, "comments"),
+                ({"recommendation": "approve", "comments": None}, "comments"),
+                ({"recommendation": "x" * 257}, "recommendation")):
+            with self.subTest(field=field_name):
+                result, seen = self.run_mapping_review(raw)
+>               self.assertEqual(result.status, RunStatus.PARTIAL)
+E               AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+
+orchestration/test_bounded.py:871: AssertionError
+_ MalformedFindingsTests.test_malformed_comments_and_recommendation_discarded (field='recommendation') _
+
+self = <orchestration.test_bounded.MalformedFindingsTests testMethod=test_malformed_comments_and_recommendation_discarded>
+
+    def test_malformed_comments_and_recommendation_discarded(self):
+        for raw, field_name in (
+                ({"recommendation": "approve", "comments": 123}, "comments"),
+                ({"recommendation": "approve", "comments": None}, "comments"),
+                ({"recommendation": "x" * 257}, "recommendation")):
+            with self.subTest(field=field_name):
+                result, seen = self.run_mapping_review(raw)
+>               self.assertEqual(result.status, RunStatus.PARTIAL)
+E               AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+
+orchestration/test_bounded.py:871: AssertionError
+_ MalformedFindingsTests.test_malformed_findings_become_reviewer_failure_partial (findings='None') _
+
+self = <orchestration.test_bounded.MalformedFindingsTests testMethod=test_malformed_findings_become_reviewer_failure_partial>
+
+    def test_malformed_findings_become_reviewer_failure_partial(self):
+        for findings in (None, 123, {"a": "b"}, b"bytes", object(),
+                         ["ok", None], ["x"] * 101):
+            with self.subTest(findings=repr(findings)[:40]):
+>               result, seen = self.run_mapping_review(
+                    {"recommendation": "approve", "findings": findings})
+
+orchestration/test_bounded.py:852: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:838: in run_mapping_review
+    result = review_orch().review(
+orchestration/bounded.py:620: in review
+    opinion, violation = _parse_opinion(ctx, reviewer, outcome)
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+ctx = _Context(task_id='t', run_id='run-r', input_version='v3', canonical={'goal': 'bounded', 'items': [1, 2, 3]}, fingerpri...c4446a8e50b452b8d12bb02d99704ac2b3421587bed55664d', token=<orchestration.bounded.CancelToken object at 0x7d0294cfa300>)
+reviewer = MemberSpec(member_id='rogue', session_id='s1', execute=<function MalformedFindingsTests.run_mapping_review.<locals>.<lambda> at 0x7d0294d35ee0>)
+outcome = MemberOutcome(member_id='rogue', session_id='s1', task_id='t', run_id='run-r', mode='review', phase='review', input_ve...ded'>, output={'recommendation': 'approve', 'findings': None}, error=None, hop=None, duration_s=1.8729997464106418e-06)
+
+    def _parse_opinion(ctx, reviewer: MemberSpec,
+                       outcome: MemberOutcome) -> Tuple[Optional[ReviewOpinion],
+                                                         Optional[str]]:
+        raw = outcome.output
+        if isinstance(raw, ReviewOpinion):
+            if raw.member_id != reviewer.member_id:
+                return None, (f"reviewer {reviewer.member_id!r} returned an "
+                              f"opinion attributed to {raw.member_id!r}")
+            return raw, None
+        if isinstance(raw, str):
+            return ReviewOpinion(
+                member_id=reviewer.member_id, session_id=reviewer.session_id,
+                task_id=ctx.task_id, run_id=ctx.run_id,
+                input_version=ctx.input_version,
+                input_fingerprint=ctx.fingerprint,
+                recommendation="comment", comments=raw), None
+        if isinstance(raw, Mapping):
+            forbidden = sorted(set(raw) & _REVIEW_FORBIDDEN_KEYS)
+            if forbidden:
+                return None, (f"reviewer {reviewer.member_id!r} attempted to "
+                              f"rewrite/decide via keys {forbidden}; review "
+                              "discarded, contract unchanged")
+            recommendation = raw.get("recommendation",
+                                     raw.get("suggested_verdict",
+                                             raw.get("verdict_suggestion")))
+            if not isinstance(recommendation, str) or not recommendation:
+                return None, (f"reviewer {reviewer.member_id!r} returned no "
+                              "recommendation; review discarded")
+            findings = raw.get("findings", ())
+            if isinstance(findings, str):
+                findings = (findings,)
+            return ReviewOpinion(
+                member_id=reviewer.member_id, session_id=reviewer.session_id,
+                task_id=ctx.task_id, run_id=ctx.run_id,
+                input_version=ctx.input_version,
+                input_fingerprint=ctx.fingerprint,
+                recommendation=recommendation,
+                comments=str(raw.get("comments", "")),
+>               findings=tuple(str(f) for f in findings)), None
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           TypeError: 'NoneType' object is not iterable
+
+orchestration/bounded.py:1090: TypeError
+_ MalformedFindingsTests.test_malformed_findings_become_reviewer_failure_partial (findings='123') _
+
+self = <orchestration.test_bounded.MalformedFindingsTests testMethod=test_malformed_findings_become_reviewer_failure_partial>
+
+    def test_malformed_findings_become_reviewer_failure_partial(self):
+        for findings in (None, 123, {"a": "b"}, b"bytes", object(),
+                         ["ok", None], ["x"] * 101):
+            with self.subTest(findings=repr(findings)[:40]):
+>               result, seen = self.run_mapping_review(
+                    {"recommendation": "approve", "findings": findings})
+
+orchestration/test_bounded.py:852: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:838: in run_mapping_review
+    result = review_orch().review(
+orchestration/bounded.py:620: in review
+    opinion, violation = _parse_opinion(ctx, reviewer, outcome)
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+ctx = _Context(task_id='t', run_id='run-r', input_version='v3', canonical={'goal': 'bounded', 'items': [1, 2, 3]}, fingerpri...c4446a8e50b452b8d12bb02d99704ac2b3421587bed55664d', token=<orchestration.bounded.CancelToken object at 0x7d0294cf8e30>)
+reviewer = MemberSpec(member_id='rogue', session_id='s1', execute=<function MalformedFindingsTests.run_mapping_review.<locals>.<lambda> at 0x7d0294d35f80>)
+outcome = MemberOutcome(member_id='rogue', session_id='s1', task_id='t', run_id='run-r', mode='review', phase='review', input_ve...eeded'>, output={'recommendation': 'approve', 'findings': 123}, error=None, hop=None, duration_s=2.373999450355768e-06)
+
+    def _parse_opinion(ctx, reviewer: MemberSpec,
+                       outcome: MemberOutcome) -> Tuple[Optional[ReviewOpinion],
+                                                         Optional[str]]:
+        raw = outcome.output
+        if isinstance(raw, ReviewOpinion):
+            if raw.member_id != reviewer.member_id:
+                return None, (f"reviewer {reviewer.member_id!r} returned an "
+                              f"opinion attributed to {raw.member_id!r}")
+            return raw, None
+        if isinstance(raw, str):
+            return ReviewOpinion(
+                member_id=reviewer.member_id, session_id=reviewer.session_id,
+                task_id=ctx.task_id, run_id=ctx.run_id,
+                input_version=ctx.input_version,
+                input_fingerprint=ctx.fingerprint,
+                recommendation="comment", comments=raw), None
+        if isinstance(raw, Mapping):
+            forbidden = sorted(set(raw) & _REVIEW_FORBIDDEN_KEYS)
+            if forbidden:
+                return None, (f"reviewer {reviewer.member_id!r} attempted to "
+                              f"rewrite/decide via keys {forbidden}; review "
+                              "discarded, contract unchanged")
+            recommendation = raw.get("recommendation",
+                                     raw.get("suggested_verdict",
+                                             raw.get("verdict_suggestion")))
+            if not isinstance(recommendation, str) or not recommendation:
+                return None, (f"reviewer {reviewer.member_id!r} returned no "
+                              "recommendation; review discarded")
+            findings = raw.get("findings", ())
+            if isinstance(findings, str):
+                findings = (findings,)
+            return ReviewOpinion(
+                member_id=reviewer.member_id, session_id=reviewer.session_id,
+                task_id=ctx.task_id, run_id=ctx.run_id,
+                input_version=ctx.input_version,
+                input_fingerprint=ctx.fingerprint,
+                recommendation=recommendation,
+                comments=str(raw.get("comments", "")),
+>               findings=tuple(str(f) for f in findings)), None
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           TypeError: 'int' object is not iterable
+
+orchestration/bounded.py:1090: TypeError
+_ MalformedFindingsTests.test_malformed_findings_become_reviewer_failure_partial (findings="{'a': 'b'}") _
+
+self = <orchestration.test_bounded.MalformedFindingsTests testMethod=test_malformed_findings_become_reviewer_failure_partial>
+
+    def test_malformed_findings_become_reviewer_failure_partial(self):
+        for findings in (None, 123, {"a": "b"}, b"bytes", object(),
+                         ["ok", None], ["x"] * 101):
+            with self.subTest(findings=repr(findings)[:40]):
+                result, seen = self.run_mapping_review(
+                    {"recommendation": "approve", "findings": findings})
+>               self.assertEqual(result.status, RunStatus.PARTIAL)
+E               AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+
+orchestration/test_bounded.py:854: AssertionError
+_ MalformedFindingsTests.test_malformed_findings_become_reviewer_failure_partial (findings="b'bytes'") _
+
+self = <orchestration.test_bounded.MalformedFindingsTests testMethod=test_malformed_findings_become_reviewer_failure_partial>
+
+    def test_malformed_findings_become_reviewer_failure_partial(self):
+        for findings in (None, 123, {"a": "b"}, b"bytes", object(),
+                         ["ok", None], ["x"] * 101):
+            with self.subTest(findings=repr(findings)[:40]):
+                result, seen = self.run_mapping_review(
+                    {"recommendation": "approve", "findings": findings})
+>               self.assertEqual(result.status, RunStatus.PARTIAL)
+E               AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+
+orchestration/test_bounded.py:854: AssertionError
+_ MalformedFindingsTests.test_malformed_findings_become_reviewer_failure_partial (findings='<object object at 0x7d02966f1e90>') _
+
+self = <orchestration.test_bounded.MalformedFindingsTests testMethod=test_malformed_findings_become_reviewer_failure_partial>
+
+    def test_malformed_findings_become_reviewer_failure_partial(self):
+        for findings in (None, 123, {"a": "b"}, b"bytes", object(),
+                         ["ok", None], ["x"] * 101):
+            with self.subTest(findings=repr(findings)[:40]):
+>               result, seen = self.run_mapping_review(
+                    {"recommendation": "approve", "findings": findings})
+
+orchestration/test_bounded.py:852: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+orchestration/test_bounded.py:838: in run_mapping_review
+    result = review_orch().review(
+orchestration/bounded.py:620: in review
+    opinion, violation = _parse_opinion(ctx, reviewer, outcome)
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+ctx = _Context(task_id='t', run_id='run-r', input_version='v3', canonical={'goal': 'bounded', 'items': [1, 2, 3]}, fingerpri...c4446a8e50b452b8d12bb02d99704ac2b3421587bed55664d', token=<orchestration.bounded.CancelToken object at 0x7d029500a840>)
+reviewer = MemberSpec(member_id='rogue', session_id='s1', execute=<function MalformedFindingsTests.run_mapping_review.<locals>.<lambda> at 0x7d029509c680>)
+outcome = MemberOutcome(member_id='rogue', session_id='s1', task_id='t', run_id='run-r', mode='review', phase='review', input_ve...on': 'approve', 'findings': <object object at 0x7d02966f1e90>}, error=None, hop=None, duration_s=2.194000444433186e-06)
+
+    def _parse_opinion(ctx, reviewer: MemberSpec,
+                       outcome: MemberOutcome) -> Tuple[Optional[ReviewOpinion],
+                                                         Optional[str]]:
+        raw = outcome.output
+        if isinstance(raw, ReviewOpinion):
+            if raw.member_id != reviewer.member_id:
+                return None, (f"reviewer {reviewer.member_id!r} returned an "
+                              f"opinion attributed to {raw.member_id!r}")
+            return raw, None
+        if isinstance(raw, str):
+            return ReviewOpinion(
+                member_id=reviewer.member_id, session_id=reviewer.session_id,
+                task_id=ctx.task_id, run_id=ctx.run_id,
+                input_version=ctx.input_version,
+                input_fingerprint=ctx.fingerprint,
+                recommendation="comment", comments=raw), None
+        if isinstance(raw, Mapping):
+            forbidden = sorted(set(raw) & _REVIEW_FORBIDDEN_KEYS)
+            if forbidden:
+                return None, (f"reviewer {reviewer.member_id!r} attempted to "
+                              f"rewrite/decide via keys {forbidden}; review "
+                              "discarded, contract unchanged")
+            recommendation = raw.get("recommendation",
+                                     raw.get("suggested_verdict",
+                                             raw.get("verdict_suggestion")))
+            if not isinstance(recommendation, str) or not recommendation:
+                return None, (f"reviewer {reviewer.member_id!r} returned no "
+                              "recommendation; review discarded")
+            findings = raw.get("findings", ())
+            if isinstance(findings, str):
+                findings = (findings,)
+            return ReviewOpinion(
+                member_id=reviewer.member_id, session_id=reviewer.session_id,
+                task_id=ctx.task_id, run_id=ctx.run_id,
+                input_version=ctx.input_version,
+                input_fingerprint=ctx.fingerprint,
+                recommendation=recommendation,
+                comments=str(raw.get("comments", "")),
+>               findings=tuple(str(f) for f in findings)), None
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           TypeError: 'object' object is not iterable
+
+orchestration/bounded.py:1090: TypeError
+_ MalformedFindingsTests.test_malformed_findings_become_reviewer_failure_partial (findings="['ok', None]") _
+
+self = <orchestration.test_bounded.MalformedFindingsTests testMethod=test_malformed_findings_become_reviewer_failure_partial>
+
+    def test_malformed_findings_become_reviewer_failure_partial(self):
+        for findings in (None, 123, {"a": "b"}, b"bytes", object(),
+                         ["ok", None], ["x"] * 101):
+            with self.subTest(findings=repr(findings)[:40]):
+                result, seen = self.run_mapping_review(
+                    {"recommendation": "approve", "findings": findings})
+>               self.assertEqual(result.status, RunStatus.PARTIAL)
+E               AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+
+orchestration/test_bounded.py:854: AssertionError
+_ MalformedFindingsTests.test_malformed_findings_become_reviewer_failure_partial (findings="['x', 'x', 'x', 'x', 'x', 'x', 'x', 'x',") _
+
+self = <orchestration.test_bounded.MalformedFindingsTests testMethod=test_malformed_findings_become_reviewer_failure_partial>
+
+    def test_malformed_findings_become_reviewer_failure_partial(self):
+        for findings in (None, 123, {"a": "b"}, b"bytes", object(),
+                         ["ok", None], ["x"] * 101):
+            with self.subTest(findings=repr(findings)[:40]):
+                result, seen = self.run_mapping_review(
+                    {"recommendation": "approve", "findings": findings})
+>               self.assertEqual(result.status, RunStatus.PARTIAL)
+E               AssertionError: <RunStatus.SUCCEEDED: 'succeeded'> != <RunStatus.PARTIAL: 'partial'>
+
+orchestration/test_bounded.py:854: AssertionError
+=========================== short test summary info ============================
+FAILED orchestration/test_bounded.py::TimeoutWaiterRegressionTests::test_cross_run_semaphore_waiter_never_executes_after_timeout
+FAILED orchestration/test_bounded.py::TimeoutWaiterRegressionTests::test_session_lock_waiter_never_executes_after_overall_timeout
+SUBFAILED(field='member_id') orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_each_forged_identity_field_discarded
+SUBFAILED(field='session_id') orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_each_forged_identity_field_discarded
+SUBFAILED(field='task_id') orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_each_forged_identity_field_discarded
+SUBFAILED(field='run_id') orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_each_forged_identity_field_discarded
+SUBFAILED(field='input_version') orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_each_forged_identity_field_discarded
+SUBFAILED(field='input_fingerprint') orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_each_forged_identity_field_discarded
+SUBFAILED(field='task_id', value='123') orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_forged_identity_field_types_discarded
+SUBFAILED(field='run_id', value='None') orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_forged_identity_field_types_discarded
+SUBFAILED(field='input_version', value='3') orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_forged_identity_field_types_discarded
+SUBFAILED(field='input_fingerprint', value="b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'") orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_forged_identity_field_types_discarded
+SUBFAILED(field='session_id', value="''") orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_forged_identity_field_types_discarded
+SUBFAILED(field='recommendation', value="''") orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_opinion_field_types_and_bounds_discarded
+SUBFAILED(field='recommendation', value="'   '") orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_opinion_field_types_and_bounds_discarded
+SUBFAILED(field='recommendation', value='123') orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_opinion_field_types_and_bounds_discarded
+SUBFAILED(field='recommendation', value='None') orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_opinion_field_types_and_bounds_discarded
+SUBFAILED(field='recommendation', value="'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx") orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_opinion_field_types_and_bounds_discarded
+SUBFAILED(field='comments', value='123') orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_opinion_field_types_and_bounds_discarded
+SUBFAILED(field='comments', value='None') orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_opinion_field_types_and_bounds_discarded
+SUBFAILED(field='comments', value="b'bytes'") orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_opinion_field_types_and_bounds_discarded
+SUBFAILED(field='comments', value="'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx") orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_opinion_field_types_and_bounds_discarded
+SUBFAILED(field='findings', value='None') orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_opinion_field_types_and_bounds_discarded
+SUBFAILED(field='findings', value='123') orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_opinion_field_types_and_bounds_discarded
+SUBFAILED(field='findings', value="{'a': 'b'}") orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_opinion_field_types_and_bounds_discarded
+SUBFAILED(field='findings', value="b'bytes'") orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_opinion_field_types_and_bounds_discarded
+SUBFAILED(field='findings', value="['ok', 123]") orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_opinion_field_types_and_bounds_discarded
+SUBFAILED(field='findings', value="['xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx") orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_opinion_field_types_and_bounds_discarded
+SUBFAILED(field='findings', value="['x', 'x', 'x', 'x', 'x', 'x', 'x', 'x',") orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_opinion_field_types_and_bounds_discarded
+FAILED orchestration/test_bounded.py::ReviewOpinionIdentityTests::test_valid_review_opinion_accepted_and_normalized
+SUBFAILED(field='comments') orchestration/test_bounded.py::MalformedFindingsTests::test_malformed_comments_and_recommendation_discarded
+SUBFAILED(field='comments') orchestration/test_bounded.py::MalformedFindingsTests::test_malformed_comments_and_recommendation_discarded
+SUBFAILED(field='recommendation') orchestration/test_bounded.py::MalformedFindingsTests::test_malformed_comments_and_recommendation_discarded
+SUBFAILED(findings='None') orchestration/test_bounded.py::MalformedFindingsTests::test_malformed_findings_become_reviewer_failure_partial
+SUBFAILED(findings='123') orchestration/test_bounded.py::MalformedFindingsTests::test_malformed_findings_become_reviewer_failure_partial
+SUBFAILED(findings="{'a': 'b'}") orchestration/test_bounded.py::MalformedFindingsTests::test_malformed_findings_become_reviewer_failure_partial
+SUBFAILED(findings="b'bytes'") orchestration/test_bounded.py::MalformedFindingsTests::test_malformed_findings_become_reviewer_failure_partial
+SUBFAILED(findings='<object object at 0x7d02966f1e90>') orchestration/test_bounded.py::MalformedFindingsTests::test_malformed_findings_become_reviewer_failure_partial
+SUBFAILED(findings="['ok', None]") orchestration/test_bounded.py::MalformedFindingsTests::test_malformed_findings_become_reviewer_failure_partial
+SUBFAILED(findings="['x', 'x', 'x', 'x', 'x', 'x', 'x', 'x',") orchestration/test_bounded.py::MalformedFindingsTests::test_malformed_findings_become_reviewer_failure_partial
+40 failed, 6 passed, 32 deselected, 3 subtests passed in 3.29s
+EXIT=1
