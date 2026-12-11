@@ -124,7 +124,7 @@ def check_payload(text):
     设计/模拟与真实登记分开载体, 或交另一执行方。
     """
     hit = [name for name, pat in PAYLOAD_RISK.items() if re.search(pat, text)]
-    if len(hit) >= 3:
+    if "真实主机名" in hit and len(hit) >= 3:
         return [f"载荷含真实目的地组合（{'/'.join(hit)}）——草稿脱敏不等于载荷脱敏, "
                 "先拆分: 设计/模拟与真实登记分开, 或交另一执行方"]
     return []

@@ -1,29 +1,48 @@
 #!/usr/bin/env python3
-"""Cross-field validator for Hark Stage A evidence records.
-Enforces what JSON Schema alone cannot: 180s deadline, <=15s poll
-interval, reply==marker, chronology, succeeded requires visible
-submit, exactly one screenshot per role, baseline hash consistency."""
+"""Single-entrypoint validator for Hark Stage A evidence records.
+Usage: hark_stageA_evidence_validator.py <record.json> [schema.json]
+Runs JSON Schema validation (with format checker) first, then
+cross-field rules. Fails closed: any malformed shape/type or
+exception yields controlled FAIL with nonzero exit."""
 import json, sys
 from datetime import datetime
 
+def parse_ts(x, errs, field):
+    try:
+        dt = datetime.fromisoformat(x)
+    except Exception:
+        errs.append(f"{field} not ISO8601"); return None
+    if dt.tzinfo is None:
+        errs.append(f"{field} timezone-naive"); return None
+    return dt
+
 def validate(s):
     errs = []
-    t = lambda x: datetime.fromisoformat(x)
-    if s.get("reply_text") != s.get("marker"):
-        errs.append("reply_text != marker")
-    if not (t(s["marker_generated_at"]) < t(s["submitted_at"]) < t(s["reply_at"])):
-        errs.append("chronology violated")
-    if (t(s["reply_at"]) - t(s["submitted_at"])).total_seconds() > 180:
-        errs.append("reply after 180s deadline")
-    polls = [t(p["at"]) for p in s["poll_timeline"]]
-    if len(polls) > 12:
-        errs.append("poll count > 12")
-    prev = t(s["submitted_at"])
-    for at in polls:
-        if (at - prev).total_seconds() > 15 or at <= prev:
-            errs.append("poll interval not in (0,15]s")
-            break
+    gen = parse_ts(s["marker_generated_at"], errs, "marker_generated_at")
+    base_at = parse_ts(s["baseline"]["checked_at"], errs, "baseline.checked_at")
+    id_at = parse_ts(s["identity_check"]["checked_at"], errs, "identity_check.checked_at")
+    sub = parse_ts(s["submitted_at"], errs, "submitted_at")
+    rep = parse_ts(s["reply_at"], errs, "reply_at")
+    if errs: return errs
+    if s["reply_text"] != s["marker"]: errs.append("reply_text != marker")
+    if not (gen < base_at <= sub and gen < id_at <= sub):
+        errs.append("baseline/identity not between marker generation and submission")
+    if not (sub < rep): errs.append("reply not after submission")
+    if (rep - sub).total_seconds() > 180: errs.append("reply after 180s deadline")
+    polls = s["poll_timeline"]
+    if len(polls) > 12: errs.append("poll count > 12")
+    times = [parse_ts(p["at"], errs, "poll.at") for p in polls]
+    if errs: return errs
+    prev = sub
+    for at in times:
+        if not (0 < (at - prev).total_seconds() <= 15):
+            errs.append("poll interval not in (0,15]s"); break
         prev = at
+    if any(at > rep for at in times): errs.append("poll event after reply_at")
+    seen = [p for p in polls if p["result"] == "reply_seen"]
+    if not seen: errs.append("no reply_seen poll event")
+    elif parse_ts(seen[-1]["at"], [], "x") != rep:
+        errs.append("reply_seen poll time != reply_at (observation contract)")
     if s["verdict"] == "succeeded" and s["submit_state"] != "visible_in_thread":
         errs.append("succeeded with submit_state != visible_in_thread")
     roles = [x["role"] for x in s["screenshots"]]
@@ -37,8 +56,19 @@ def validate(s):
         errs.append("baseline marker_absent != true")
     return errs
 
-if __name__ == "__main__":
-    rec = json.load(open(sys.argv[1]))
-    errs = validate(rec)
+def main(argv):
+    try:
+        rec = json.load(open(argv[1]))
+        schema_path = argv[2] if len(argv) > 2 else "evidence/hark_stageA_evidence_schema.json"
+        schema = json.load(open(schema_path))
+        import jsonschema
+        jsonschema.validate(rec, schema, format_checker=jsonschema.FormatChecker())
+        errs = validate(rec)
+    except Exception as e:
+        print(f"FAIL: {type(e).__name__}: {str(e).splitlines()[0]}")
+        return 1
     print("PASS" if not errs else "FAIL: " + "; ".join(errs))
-    sys.exit(0 if not errs else 1)
+    return 0 if not errs else 1
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
