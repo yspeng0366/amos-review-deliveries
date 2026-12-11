@@ -24,6 +24,37 @@ COMPOSER = ("div[contenteditable=true][aria-label=\"Ask ChatGPT\"], "
             "#prompt-textarea")
 
 
+class ReplyStability:
+    """Stable-reply判定 on the page-text TAIL, not total length.
+
+    The conversation list is virtualized: body length can shrink while
+    a reply renders (observed 2026-12-11 final round: reply completed
+    and committed, but len(body) never exceeded the pre-send length,
+    so the old length gate timed out after 600s). A reply counts as
+    stable when the tail differs from the pre-send tail, no
+    generation marker is present, and the tail is unchanged across
+    `needed` consecutive polls."""
+
+    def __init__(self, before_tail, needed=3):
+        self.before_tail = before_tail
+        self.needed = needed
+        self.last = None
+        self.stable = 0
+
+    def feed(self, body_text):
+        if "Stop generating" in body_text or "停止生成" in body_text:
+            self.last, self.stable = None, 0
+            return False
+        tail = body_text[-4000:]
+        if tail == self.before_tail:
+            return False
+        if tail == self.last:
+            self.stable += 1
+        else:
+            self.last, self.stable = tail, 1
+        return self.stable >= self.needed
+
+
 class SubmissionUnconfirmed(RuntimeError):
     """Enter was pressed but the composer never cleared: the message may
     or may not have been submitted. Caller must fail closed
@@ -47,7 +78,7 @@ def send_and_wait(url, text, *, on_submitted=None, reply_timeout=600,
         def body():
             return page.evaluate("document.body.innerText")
 
-        before_len = len(body())
+        before_tail = body()[-4000:]
         comp.first.click()
         comp.first.fill(text)
         page.wait_for_timeout(800)
@@ -72,18 +103,13 @@ def send_and_wait(url, text, *, on_submitted=None, reply_timeout=600,
         if on_submitted is not None:
             on_submitted()
         deadline = time.time() + reply_timeout
-        last, stable = "", 0
+        tracker = ReplyStability(before_tail)
+        last = ""
         while time.time() < deadline:
             page.wait_for_timeout(3000)
-            cur = body()
-            if len(cur) > before_len and "Stop generating" not in cur \
-                    and "停止生成" not in cur:
-                if cur == last:
-                    stable += 1
-                    if stable >= 2:
-                        return cur[before_len:][-8000:]
-                else:
-                    stable, last = 0, cur
+            last = body()
+            if tracker.feed(last):
+                return last[-8000:]
         raise TimeoutError(f"reply timeout; last tail: {last[-2000:]}")
 
 

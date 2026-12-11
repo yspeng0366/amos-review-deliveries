@@ -1,0 +1,44 @@
+{
+ "at": "2026-12-11T09:27:47Z",
+ "task_id": "zero-cost-e2e-drill-r3-20261211",
+ "delivery_sha": "5f7265c6687c7b6ee663f2d7c2abff2fbfdb2d3f",
+ "review_round": 1,
+ "proof": "old conversation 6b1ba009 composer held full r3 pointer draft (1799 chars pre-restart, 1780 after chrome restart), Context window full banner present; draft cleared to empty 2026-12-11; therefore submission provably never occurred",
+ "old_url": "https://chatgpt.com/c/6b1ba009-ab54-83e8-b80a-f8b86a76bf45",
+ "new_url": "https://chatgpt.com/c/6b1bba0f-7338-83e8-9540-00a571f5ebe1",
+ "/opt/chatgpt-runner/watcher_auto.db_backup": "/opt/chatgpt-runner/watcher_auto.db.bak-r3fix-20261211092747",
+ "/opt/chatgpt-runner/runner_state.db_backup": "/opt/chatgpt-runner/runner_state.db.bak-r3fix-20261211092747",
+ "watcher_before": {
+  "state": "needs_manual",
+  "classification": "submission_unknown",
+  "recovery_owner": "operator",
+  "attempts": 1,
+  "run_id": "run-zero-cost-e2e-drill-r3-20261211-r1-1"
+ },
+ "watcher_after": {
+  "state": "retryable",
+  "classification": "operator_reset_not_submitted_proven",
+  "recovery_owner": "watcher",
+  "attempts": 1,
+  "run_id": "run-zero-cost-e2e-drill-r3-20261211-r1-1"
+ },
+ "runner_before": {
+  "state": "failed",
+  "phase": "submission_unknown",
+  "error_code": "SUBMISSION_UNKNOWN",
+  "retryable": 0,
+  "attempt": 1,
+  "fencing": 1,
+  "run_id": "run-zero-cost-e2e-drill-r3-20261211-r1-1"
+ },
+ "runner_after": {
+  "state": "failed",
+  "phase": "claimed_not_submitted",
+  "error_code": "OPERATOR_RESET_NOT_SUBMITTED",
+  "retryable": 1,
+  "attempt": 1,
+  "fencing": 1,
+  "run_id": "run-zero-cost-e2e-drill-r3-20261211-r1-1",
+  "next_retry_at": null
+ }
+}

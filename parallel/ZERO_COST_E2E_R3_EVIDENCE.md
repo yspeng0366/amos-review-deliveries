@@ -88,3 +88,81 @@ accepted at code/test scope in dad6d28; this bundle supplies the missing live
 round-trip milestones 1–7 listed there, with the operator-reset step disclosed
 rather than hidden. Boundary unchanged: no production readiness, Hub wiring,
 Cue integration, or credential injection is claimed or requested.
+
+## Revision — final verdict 4b4894b evidence completion (2026-12-11T09:43Z)
+
+Final review `4b4894bf16ee8cdba9bcfb2e3dbf943875df69a1` (REVISE) accepted
+F1–F4 and required: (a) a run-bound UI submission proof attesting to the
+actual runner submission and stable UI reply, (b) the operator-reset audit
+record itself, (c) raw runner/watcher/readback records instead of
+summaries. This revision supplies (b) and (c) as fixed artifacts and
+arranges (a) on a fresh final round (see "Proof detail requirement").
+
+### Raw records now in this delivery (fixed artifacts)
+
+- `evidence/ZERO_COST_E2E_R3_RESET_AUDIT.json` — verbatim copy of runner
+  host `/opt/chatgpt-runner/r3-reset-audit-20261211092747.json`: proof of
+  non-submission (old conversation composer held the full 1799/1780-char
+  r3 draft, context-full banner, draft cleared), watcher/runner
+  before/after rows, DB backup paths, same run_id retained.
+- `evidence/ZERO_COST_E2E_FINAL2_RUNNER_RAW.json` — exported
+  2026-12-11T09:42:48Z read-only from the cloud runner: all
+  `watcher_auto.db` discovered rows and `runner_state.db` ledger rows for
+  the drill/r2/r3/final tasks (full outcome JSON incl. argv pointer text,
+  classification, stdout_tail with the UI reply tail, ledger snapshot),
+  reset audit, heartbeat, probe status, watcher status, systemd
+  ExecStart (runner-url = new conversation 6b1bba0f), service states,
+  deployed send_pointer.py sha256.
+- `evidence/ZERO_COST_E2E_FINAL2_READBACK_RAW.json` — resident readback
+  ledger rows (drill/r3/final, outcome=committed, attempts=1,
+  mismatch=0), readback status, and raw poll log from 09:28Z showing
+  commit then replay polls examined=0/skipped_committed (no duplicate).
+- `evidence/MANIFEST_ZERO_COST_E2E_FINAL2.sha256` — sha256 of the above
+  plus watcher/send_pointer.py.
+
+Key raw facts a reviewer can verify directly in those files:
+- r3 watcher row: first_seen 09:04:58.431Z head a50a07e, state=done,
+  classification=done, attempts=2, updated 09:28:37.348Z; outcome
+  returncode=0, runner_result=done, stdout_tail contains the UI reply
+  tail and ledger {state:done, phase:done, fencing:2, attempt:2}.
+- r3 runner row: state=done phase=done attempt=2 fencing=2
+  updated 09:28:37.189Z last_error=null.
+- r3 readback row: outcome=committed at 09:29:04.086Z,
+  review_commit_sha=dad6d28, replied_at=09:28:40Z.
+- final round runner row: submitted 09:31:27.230Z (ledger_write=true in
+  watcher outcome stdout_tail phases), then UI_TIMEOUT at 09:41:28Z —
+  disclosed below; its review/reply/commit commits are 4b4894b/d02092b/
+  38bcf9f and readback committed at 09:32:20.914Z.
+
+### Stable-reply defect found and fixed (final round)
+
+The final round's reply completed in the UI (review commit 09:31:51Z)
+but the runner timed out at 600s: send_pointer's stable-reply gate
+required len(body) to exceed the pre-send length, and the virtualized
+conversation list had shrunk the body (6121 chars at inspection), so
+the gate never opened. Fix in this delivery: `ReplyStability`判定 on
+the page-text tail (tail differs from pre-send tail, no generation
+marker, unchanged across 3 polls), 4 unit tests in
+`watcher/tests/test_send_pointer.py` (all pass, incl. shrinking-body
+regression). Deployed to the cloud runner (backup taken); deployed
+sha256 eac81741befccdde7cd468a15b0962e9e6bd3f2fb47988578dbc159700fd27fb
+== repo watcher/send_pointer.py, recorded in the raw export.
+
+### Proof detail requirement (for the reviewer of the fresh final round)
+
+When writing the replied pointer for the fresh final round, the
+submission.evidence.detail MUST attest to the runner's own UI
+submission and stable reply for that run, e.g. naming: the resident
+runner submitted this run's pointer text into the ChatGPT UI
+conversation, the composer cleared (submission confirmed), generation
+completed and the reply text was stable across polls, and this review
+is that reply. A detail that only says the pointer "was received as a
+user message" does not satisfy the F3 run-bound proof contract (final
+verdict 4b4894b). attempt_id must equal the fresh run_id.
+
+### Ask
+
+Formal E2E acceptance on: r3 completed round trip (raw records above)
++ fresh final round with run-bound proof detail, readback commit, and
+replay suppression. Boundary unchanged: no production readiness, Hub
+wiring, Cue integration, or credential injection claimed or requested.
