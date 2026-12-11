@@ -1,32 +1,31 @@
 {
-  "schema_version": "1.1",
-  "task_id": "hark-live-verify-plan-20261212",
-  "delivery_sha": "4b04a42e6066f0d28ef59081ef7b8878ae09be39",
-  "review_round": 7,
-  "artifact_refs": [
-    "parallel/HARK_LIVE_VERIFY_PLAN_REV7_20261212.md",
-    "evidence/MANIFEST_HARK_LIVE_VERIFY_PLAN_REV7_20261212.sha256",
-    "evidence/hark_live_verify_plan_rev7_20261212_hashcheck.txt",
-    "evidence/hark_plan_rev7_dispatch_input.md",
-    "evidence/hark_plan_rev7_dispatch_gate.txt",
-    "evidence/dispatch_gate_script_snapshot.py",
-    "evidence/hark_stageA_evidence_validator.py",
-    "evidence/hark_stageA_evidence_validation.txt",
-    "evidence/hark_stageA_evidence_schema.json",
-    "evidence/hark_stageA_evidence_sample.json"
-  ],
-  "requested_at": "2026-12-11T19:45:41Z",
-  "status": "replied",
-  "attempt": 1,
-  "run_id": "run-hark-live-verify-plan-20261212-r7-review-1",
-  "result_ref": "REVIEWS/hark-live-verify-plan-20261212-r7-run-hark-live-verify-plan-20261212-r7-review-1.md",
-  "review_commit_sha": "8be6060914629a820a18e53f4bb198d62e60b58c",
-  "submission": {
-    "evidence": {
-      "kind": "chat_message",
-      "detail": "The user submitted the Rev7 review pointer in this ChatGPT UI conversation; no resident-runner UI submission receipt was present in the pending inbox."
-    }
-  },
-  "last_error": null,
-  "updated_at": "2026-12-11T19:47:18.316Z"
+ "schema_version": "1.1",
+ "task_id": "hark-live-verify-plan-20261212",
+ "delivery_sha": "f39362e939e3f5a621a8ceca36b59d5cea96e233",
+ "review_round": 8,
+ "artifact_refs": [
+  "parallel/HARK_LIVE_VERIFY_PLAN_REV8_20261212.md",
+  "evidence/MANIFEST_HARK_LIVE_VERIFY_PLAN_REV8_20261212.sha256",
+  "evidence/hark_live_verify_plan_rev8_20261212_hashcheck.txt",
+  "evidence/hark_plan_rev8_dispatch_input.md",
+  "evidence/hark_plan_rev8_dispatch_gate.txt",
+  "evidence/dispatch_gate_script_snapshot.py",
+  "evidence/hark_stageA_evidence_validator.py",
+  "evidence/hark_stageA_evidence_test_runner.py",
+  "evidence/hark_stageA_evidence_validation.txt",
+  "evidence/hark_stageA_evidence_schema.json",
+  "evidence/hark_stageA_evidence_sample.json",
+  "evidence/sample_artifacts/baseline.png",
+  "evidence/sample_artifacts/submit.png",
+  "evidence/sample_artifacts/end.png"
+ ],
+ "requested_at": "2026-12-11T19:49:00Z",
+ "status": "pending",
+ "attempt": 0,
+ "run_id": null,
+ "result_ref": null,
+ "review_commit_sha": null,
+ "submission": null,
+ "last_error": null,
+ "updated_at": "2026-12-11T19:49:00Z"
 }
