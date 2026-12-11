@@ -1,0 +1,14 @@
+PostgreSQL 16 local isolated (socket /tmp/pgtest port 54329, pg_guard ephemeral DB, non-production)
+$ AMOS_ALLOW_DESTRUCTIVE_TEST_DB=1 AMOS_PG_ADMIN_URL=postgresql+psycopg://postgres@/postgres?host=/tmp/pgtest&port=54329 pytest tests/test_lane_d_rev6_legacy_interleave.py::test_true_legacy_no_revision_vs_cas_pg16 tests/test_lane_d_rev5_registry_cas.py::test_dual_process_legacy_stale_vs_cas_pg16 -v
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/hatch/workspace/amos-hub-impl/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /tmp/lane-d-rev6
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collecting ... collected 2 items
+
+tests/test_lane_d_rev6_legacy_interleave.py::test_true_legacy_no_revision_vs_cas_pg16 PASSED [ 50%]
+tests/test_lane_d_rev5_registry_cas.py::test_dual_process_legacy_stale_vs_cas_pg16 PASSED [100%]
+
+========================= 2 passed in 67.61s (0:01:07) =========================
