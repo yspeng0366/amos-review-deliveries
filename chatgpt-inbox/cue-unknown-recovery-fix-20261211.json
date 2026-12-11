@@ -5,17 +5,25 @@
     "evidence/cue_unknown_recovery_hashcheck.txt",
     "evidence/cue_unknown_recovery_log_binding.txt"
   ],
-  "attempt": 0,
+  "attempt": 1,
   "delivery_sha": "ef947acb104d3aefec8aaa4dcaa65f2c51b1e384",
   "last_error": null,
   "requested_at": "2026-12-11T16:07:50Z",
-  "result_ref": null,
-  "review_commit_sha": null,
+  "result_ref": "REVIEWS/cue-unknown-recovery-fix-20261211-r2-run-cue-unknown-recovery-fix-20261211-r2-1.md",
+  "review_commit_sha": "1a56d427594db8510351f8af0e2b8139abf923b1",
   "review_round": 2,
-  "run_id": null,
+  "run_id": "run-cue-unknown-recovery-fix-20261211-r2-1",
   "schema_version": "1.1",
-  "status": "pending",
-  "submission": null,
+  "status": "replied",
+  "submission": {
+    "phase": "submitted",
+    "attempt_id": "run-cue-unknown-recovery-fix-20261211-r2-1",
+    "evidence": {
+      "kind": "ui_confirmed",
+      "at": "2026-12-11T16:25:04.178Z",
+      "detail": "The resident AMOS runner submitted this run_id pointer text into this ChatGPT UI conversation; the composer cleared confirming submission, generation completed with a stable reply, and this review is that reply."
+    }
+  },
   "task_id": "cue-unknown-recovery-fix-20261211",
-  "updated_at": "2026-12-11T16:07:50Z"
+  "updated_at": "2026-12-11T16:25:04.178Z"
 }
