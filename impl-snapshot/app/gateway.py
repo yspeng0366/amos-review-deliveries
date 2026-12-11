@@ -1,4 +1,4 @@
-"""Lane A Revision2: MCP Gateway + OAuth 2.1 (non-production, isolated).
+"""Lane A Revision3: MCP Gateway + OAuth 2.1 (non-production, isolated).
 
 Rev2 closure vs Lane A review section 3:
 - Durable OAuth state in SQLite (codes/access/refresh/revocation/consent
@@ -38,6 +38,27 @@ TOOLS = {
  "amos_cancel_task": ("POST", "/chatgpt/v1/tasks/{task_id}/cancel", 10, ["task_id"]),
 }
 SCOPES = "tasks:create tasks:read-own tasks:cancel-own artifacts:read-own"
+# Rev3 A-REV2-1: required OAuth scope per tool, enforced before dispatch.
+TOOL_SCOPES = {"amos_create_task": "tasks:create",
+ "amos_get_task": "tasks:read-own", "amos_get_task_events": "tasks:read-own",
+ "amos_get_task_result": "tasks:read-own",
+ "amos_list_task_artifacts": "artifacts:read-own",
+ "amos_download_artifact": "artifacts:read-own",
+ "amos_cancel_task": "tasks:cancel-own"}
+# Rev3 schema tightening: strict per-tool argument allowlist + JSON types.
+# Mirrors Hub CreateTask (extra=forbid); anything else is rejected at the
+# gateway, never forwarded on the hope Hub rejects it.
+TOOL_ARGS = {
+ "amos_create_task": {"objective": str, "task_type": str, "title": str,
+   "required_agents": list, "payload": dict, "idempotency_key": str,
+   "deadline_seconds": int},
+ "amos_get_task": {"task_id": str},
+ "amos_get_task_events": {"task_id": str, "limit": int, "cursor": str},
+ "amos_get_task_result": {"task_id": str},
+ "amos_list_task_artifacts": {"task_id": str, "limit": int, "cursor": str},
+ "amos_download_artifact": {"artifact_id": str},
+ "amos_cancel_task": {"task_id": str, "reason": str},
+}
 # Caller-controlled identity material: stripped from tool args, never forwarded.
 FORBIDDEN_ARGS = {"owner", "owner_principal_id", "effective_owner", "principal",
                   "principal_id", "subject", "token", "access_token", "authorization",
@@ -52,8 +73,13 @@ class OAuthStore:
     """Durable OAuth state. Only hashes of secrets are persisted."""
     def __init__(self, path=":memory:"):
         self._lock = threading.Lock()
-        self.db = sqlite3.connect(path, check_same_thread=False)
+        # isolation_level=None: explicit transaction control so consume /
+        # rotate can run under BEGIN IMMEDIATE (cross-process write lock).
+        self.db = sqlite3.connect(path, check_same_thread=False,
+                                  timeout=30, isolation_level=None)
         self.db.row_factory = sqlite3.Row
+        self.db.execute("PRAGMA busy_timeout=10000")
+        self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript("""
         CREATE TABLE IF NOT EXISTS codes(hash TEXT PRIMARY KEY, client_id TEXT,
           redirect_uri TEXT, challenge TEXT, resource TEXT, subject TEXT,
@@ -82,11 +108,25 @@ class OAuthStore:
                 (_h(code), kw["client_id"], kw["redirect_uri"], kw["challenge"],
                  kw["resource"], kw["subject"], kw["scope"], kw["exp"]))
 
-    def pop_code(self, code):
+    def _atomic(self, fn):
+        """Run fn() inside BEGIN IMMEDIATE: serializes writers across
+        processes/connections on the same SQLite file (busy_timeout waits).
+        Rev3 A-REV2-3: single-use consume and refresh CAS are atomic."""
         with self._lock:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                out = fn(); self.db.execute("COMMIT"); return out
+            except BaseException:
+                self.db.execute("ROLLBACK"); raise
+
+    def pop_code(self, code):
+        def fn():
             row = self.db.execute("SELECT * FROM codes WHERE hash=?", (_h(code),)).fetchone()
-            if row: self.db.execute("DELETE FROM codes WHERE hash=?", (_h(code),)); self.db.commit()
-        return dict(row) if row else None
+            if row:
+                cur = self.db.execute("DELETE FROM codes WHERE hash=?", (_h(code),))
+                assert cur.rowcount == 1
+            return dict(row) if row else None
+        return self._atomic(fn)
 
     def put_tokens(self, access, refresh, subject, client_id, aud, scope, family, aexp, rexp):
         self._x("INSERT INTO access VALUES (?,?,?,?,?,?,?,0)",
@@ -100,17 +140,27 @@ class OAuthStore:
         return dict(row) if row else None
 
     def rotate_refresh(self, refresh):
-        """Returns row on first use; on reuse revokes the whole family."""
-        with self._lock:
+        """Returns row on first use; on reuse revokes the whole family.
+        Atomic compare-and-set under BEGIN IMMEDIATE (cross-process)."""
+        def fn():
             row = self.db.execute("SELECT * FROM refresh WHERE hash=?", (_h(refresh),)).fetchone()
             if not row: return None
             row = dict(row)
             if row["used"] or row["revoked"]:
                 self.db.execute("UPDATE refresh SET revoked=1 WHERE family=?", (row["family"],))
                 self.db.execute("UPDATE access SET revoked=1 WHERE family=?", (row["family"],))
-                self.db.commit(); return {"reuse": True}
-            self.db.execute("UPDATE refresh SET used=1 WHERE hash=?", (_h(refresh),))
-            self.db.commit(); return row
+                return {"reuse": True}
+            cur = self.db.execute(
+                "UPDATE refresh SET used=1 WHERE hash=? AND used=0 AND revoked=0",
+                (_h(refresh),))
+            assert cur.rowcount == 1
+            return row
+        return self._atomic(fn)
+
+    def peek_refresh(self, refresh):
+        with self._lock:
+            row = self.db.execute("SELECT * FROM refresh WHERE hash=?", (_h(refresh),)).fetchone()
+        return dict(row) if row else None
 
     def revoke(self, tok):
         self._x("UPDATE access SET revoked=1 WHERE hash=?", (_h(tok),))
@@ -121,10 +171,13 @@ class OAuthStore:
                 (_h(nonce), json.dumps(params), subject, exp))
 
     def pop_consent(self, nonce):
-        with self._lock:
+        def fn():
             row = self.db.execute("SELECT * FROM consent WHERE hash=?", (_h(nonce),)).fetchone()
-            if row: self.db.execute("DELETE FROM consent WHERE hash=?", (_h(nonce),)); self.db.commit()
-        return dict(row) if row else None
+            if row:
+                cur = self.db.execute("DELETE FROM consent WHERE hash=?", (_h(nonce),))
+                assert cur.rowcount == 1
+            return dict(row) if row else None
+        return self._atomic(fn)
 
 class Gateway:
     def __init__(self, hub_base="http://127.0.0.1:8080", hub_token="", resource="https://gateway.invalid/mcp",
@@ -163,18 +216,26 @@ class Gateway:
                 "expires_in": 3600, "scope": scope}
 
     def exchange(self, code, verifier, redirect_uri, resource, client_id=None):
+        # Rev3 A-REV2-2: client_id is mandatory and exact-matched; omission
+        # is rejected before consuming the code (no silent optional binding).
+        if not client_id: raise ValueError("invalid_client")
         c = self.store.pop_code(code)  # single-use even on failure
         if not c or c["exp"] < time.time() or c["redirect_uri"] != redirect_uri \
-           or resource != c["resource"] or (client_id and client_id != c["client_id"]):
+           or resource != c["resource"] or client_id != c["client_id"]:
             raise ValueError("invalid_grant")
         digest = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
         if not secrets.compare_digest(digest, c["challenge"]): raise ValueError("invalid_grant")
         return self._mint(c["subject"], c["client_id"], c["scope"])
 
     def refresh(self, refresh_token, client_id=None):
+        if not client_id: raise ValueError("invalid_client")
+        # Bind client before consuming: a wrong-client presentation must
+        # not burn the legitimate token; rotate below stays atomic CAS.
+        peek = self.store.peek_refresh(refresh_token)
+        if not peek or client_id != peek["client_id"]:
+            raise ValueError("invalid_grant")
         row = self.store.rotate_refresh(refresh_token)
-        if not row or row.get("reuse") or row["exp"] < time.time() \
-           or (client_id and client_id != row["client_id"]):
+        if not row or row.get("reuse") or row["exp"] < time.time():
             raise ValueError("invalid_grant")
         return self._mint(row["subject"], row["client_id"], row["scope"], family=row["family"])
 
@@ -183,6 +244,11 @@ class Gateway:
         if not t or t["revoked"] or t["exp"] < time.time() or t["aud"] != self.resource:
             return None
         return {"principal": t["subject"], "subject": t["subject"], "scope": t["scope"]}
+
+    def peek_refresh(self, refresh):
+        with self._lock:
+            row = self.db.execute("SELECT * FROM refresh WHERE hash=?", (_h(refresh),)).fetchone()
+        return dict(row) if row else None
 
     def revoke(self, tok): self.store.revoke(tok)
 
@@ -193,10 +259,20 @@ class Gateway:
         q.append(now); return True
 
     # ---- tool forwarding ----
-    async def call_tool(self, name, args, principal):
+    async def call_tool(self, name, args, principal, scope=""):
         if name not in TOOLS: return 404, {"error": "tool_not_found"}
+        # Rev3 A-REV2-1: consented scope is an authorization boundary.
+        if TOOL_SCOPES[name] not in (scope or "").split():
+            return 403, {"error": "insufficient_scope", "required": TOOL_SCOPES[name]}
         if not isinstance(args, dict): return 422, {"error": "invalid_arguments"}
         args = {k: v for k, v in args.items() if k.lower() not in FORBIDDEN_ARGS}
+        # Rev3: strict allowlist + types; unknown keys rejected, not forwarded.
+        spec = TOOL_ARGS[name]
+        for k, v in args.items():
+            if k not in spec: return 422, {"error": "unexpected_argument", "field": k}
+            if v is not None and (not isinstance(v, spec[k])
+                                  or (spec[k] is int and isinstance(v, bool))):
+                return 422, {"error": "invalid_argument_type", "field": k}
         method, path, timeout, required = TOOLS[name]
         if any(not args.get(k) for k in required): return 422, {"error": "missing_required"}
         for k in ("task_id", "artifact_id"):
@@ -325,18 +401,22 @@ class Gateway:
             def result(r): return {"jsonrpc": "2.0", "id": mid, "result": r}
             if method == "initialize":
                 return result({"protocolVersion": "2025-03-26", "capabilities": {"tools": {}},
-                               "serverInfo": {"name": "amos-gateway", "version": "0.2.0"}})
+                               "serverInfo": {"name": "amos-gateway", "version": "0.3.0"}})
             if method == "notifications/initialized":
                 return JSONResponse({}, 202)
             if method == "ping": return result({})
             if method == "tools/list":
                 return result({"tools": [{"name": n, "description": n,
-                    "inputSchema": {"type": "object", "required": req_, "additionalProperties": True}}
+                    "inputSchema": {"type": "object", "required": req_,
+                      "additionalProperties": False,
+                      "properties": {k: {"type": {str: "string", int: "integer",
+                        list: "array", dict: "object"}[t]}
+                        for k, t in TOOL_ARGS[n].items()}}}
                     for n, (_, _, _, req_) in TOOLS.items()]})
             if method == "tools/call":
                 p = msg.get("params") or {}
                 status, payload = await self.call_tool(p.get("name", ""), p.get("arguments") or {},
-                                                       ident["principal"])
+                                                       ident["principal"], ident["scope"])
                 return result({"isError": status >= 400, "status": status,
                                "content": [{"type": "text", "text": json.dumps(payload)}],
                                "structuredContent": payload})

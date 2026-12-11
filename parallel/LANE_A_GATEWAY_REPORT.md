@@ -47,3 +47,41 @@ Closes review section 3 items in isolated non-production code:
 - Still open (not claimed): real ChatGPT platform connection/G0,
   MCP Inspector/streaming SSE long connection, Tunnel, real identity
   issuance, CI BLOCKED, PG PARTIAL. No production change.
+
+## Revision 3 (2026-12-11, impl ade38df1c3c854838df9d752b38646fa97809557)
+
+Closes Rev2 review blockers A-REV2-1..3 + schema tightening:
+- A-REV2-1 scope enforcement: TOOL_SCOPES maps each of the 7 tools to its
+  required OAuth scope (create=tasks:create, get/events/result=
+  tasks:read-own, list/download artifacts=artifacts:read-own,
+  cancel=tasks:cancel-own); /mcp tools/call checks the access token's
+  consented scope before dispatch, 403 insufficient_scope, nothing
+  reaches Hub. Tests: read-only token cannot create/cancel/download,
+  cancel-only cannot read artifacts/tasks, create+artifacts token
+  cannot cancel.
+- A-REV2-2 client_id mandatory: exchange() and refresh() reject missing
+  client_id with invalid_client before consuming code/token, and
+  exact-match otherwise; wrong-client refresh presentation does not burn
+  the legitimate token (peek-then-CAS). Negative tests for missing and
+  mismatched client_id on both grants. Rev1/Rev2 tests updated to the
+  new contract.
+- A-REV2-3 cross-process atomicity: OAuthStore uses explicit transaction
+  control (isolation_level=None, busy_timeout=10000, WAL); pop_code,
+  pop_consent and rotate_refresh run under BEGIN IMMEDIATE with
+  conditional UPDATE + rowcount assert, serializing writers across
+  processes/connections on the same SQLite file. Concurrency tests:
+  8 forked processes racing the same code / consent nonce / refresh
+  token against one file, exactly one winner each.
+- Schema tightening: tools/list advertises additionalProperties:false
+  with per-tool property types; call_tool enforces a strict per-tool
+  argument allowlist mirroring Hub CreateTask (extra=forbid) with type
+  checks (bool is not int); unknown keys 422 unexpected_argument, never
+  forwarded.
+- Evidence: evidence/lane_a_rev3_tests.txt 19 passed (3 Rev1 + 9 Rev2 +
+  7 Rev3), manifest evidence/MANIFEST_LANE_A_REV3.sha256, snapshot
+  impl-snapshot/app/gateway.py + three test files byte-identical to impl
+  ade38df.
+- Still open (not claimed): MCP Streamable HTTP GET/SSE + Inspector /
+  real client session, ChatGPT platform G0/Tunnel, production OAuth
+  store path/permissions/backup, real subject-provider integration,
+  CI BLOCKED, PG PARTIAL. No production change.

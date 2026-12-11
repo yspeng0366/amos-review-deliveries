@@ -15,7 +15,7 @@ def token(g):
     v="verifier-1234567890"
     ch=base64.urlsafe_b64encode(hashlib.sha256(v.encode()).digest()).rstrip(b"=").decode()
     code=g.issue_code("c1","https://cb.example/cb",ch,g.resource)
-    return g.exchange(code,v,"https://cb.example/cb",g.resource)["access_token"]
+    return g.exchange(code,v,"https://cb.example/cb",g.resource,"c1")["access_token"]
 
 def rpc(c,tok,method,params=None):
     return c.post("/mcp",headers={"Authorization":f"Bearer {tok}"},

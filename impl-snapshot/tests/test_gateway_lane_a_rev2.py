@@ -111,7 +111,8 @@ def test_refresh_rotation_and_reuse_revokes_family(tmp_path):
     assert tok2["refresh_token"] != tok["refresh_token"]
     # replay old refresh -> family revoked, newest access dies too
     assert c.post("/token", data={"grant_type": "refresh_token",
-                  "refresh_token": tok["refresh_token"]}).status_code == 400
+                  "refresh_token": tok["refresh_token"],
+                  "client_id": "chatgpt"}).status_code == 400
     assert g.validate(tok2["access_token"]) is None
 
 def test_persistence_across_restart_and_hash_at_rest(tmp_path):
@@ -131,9 +132,9 @@ def test_code_single_use_and_pkce_failure_burns_code():
     g, c, _, _ = make()
     code = g.issue_code("chatgpt", "https://cb.example/cb", CHALLENGE, g.resource, "alice")
     with pytest.raises(ValueError):
-        g.exchange(code, "wrong-verifier", "https://cb.example/cb", g.resource)
+        g.exchange(code, "wrong-verifier", "https://cb.example/cb", g.resource, "chatgpt")
     with pytest.raises(ValueError):  # burned even though verifier now right
-        g.exchange(code, VERIFIER, "https://cb.example/cb", g.resource)
+        g.exchange(code, VERIFIER, "https://cb.example/cb", g.resource, "chatgpt")
 
 def test_mcp_adversarial():
     g, c, seen, _ = make(rate=3)
