@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""AMOS Cue single-account real verification, run ON the VPS host. R3.
+"""AMOS Cue single-account real verification, run ON the VPS host.
+R10.3 Fix3, Lane D Revision 2.
 
 State machine (persisted atomically, 600, parent-dir fsync, flock):
   intent -> provisional -> submitting -> planned -> done|failed
@@ -12,6 +13,15 @@ State machine (persisted atomically, 600, parent-dir fsync, flock):
   delivered turn + 1 completed dispatch + result marker).
 Formal healthy/verified only after all evidence passes; terminal
 failure reverts registry (revert failure is reported, never faked).
+Registry invariant (Rev2): submit.verified=true ONLY in the final
+healthy transition after result marker + DB evidence; provisional/
+configured always carries verified=false (machine-readable, not just
+prose). Registry updates are separate PUT/POST requests (no atomic
+Hub operation exists), so ordering keeps every intermediate state
+safe: downgrades write verified=false FIRST, promotion writes
+verified=true LAST (status first, capability flag is the commit
+point). Any partial failure therefore leaves verified=false, and
+re-running set_registry (fresh read, idempotent) recovers.
 Exit: 0 pass, 2 key missing, 3 failed, 4 waiting/timeout/locked,
 5 outcome_unknown.
 """
@@ -108,7 +118,15 @@ def registry(token):
     return cue
 
 def set_registry(token, verified, status, note):
+    # Hard invariant, enforced here not by caller discipline:
+    # verified=true is representable ONLY as the final healthy state.
+    if verified and status != "healthy":
+        raise Failed(f"refusing submit.verified=true with status={status!r}; "
+                     "verified is reserved for final healthy promotion")
+    if status == "healthy" and not verified:
+        raise Failed("refusing status=healthy with submit.verified=false")
     cue = registry(token)
+    prev_status = cue.get("status")
     caps = []
     for c in cue.get("capabilities", []):
         c = {k: c.get(k) for k in ("name", "direction", "verified",
@@ -118,12 +136,45 @@ def set_registry(token, verified, status, note):
         if c["name"] == "submit":
             c["verified"] = verified; c["notes"] = note
         caps.append(c)
-    code, _ = api("PUT", "/agents/cue/capabilities", token, caps)
-    if code != 200:
-        raise Failed(f"PUT capabilities -> {code}")
-    code, _ = api("POST", "/agents/cue/status", token, {"status": status})
-    if code != 200:
-        raise Failed(f"POST status {status} -> {code}")
+
+    def put_caps():
+        code, _ = api("PUT", "/agents/cue/capabilities", token, caps)
+        if code != 200:
+            raise Failed(f"PUT capabilities -> {code}")
+
+    def post_status(s):
+        code, _ = api("POST", "/agents/cue/status", token, {"status": s})
+        if code != 200:
+            raise Failed(f"POST status {s} -> {code}")
+
+    if verified:
+        # Promotion: status first, verified=true LAST (commit point).
+        # Failure anywhere before the PUT leaves verified=false.
+        post_status(status)
+        try:
+            put_caps()
+        except Exception:
+            # Best-effort compensation: status back to previous value
+            # so healthy+unverified does not linger. verified is
+            # already false; compensation failure is reported, and a
+            # rerun (verified_ready resume) re-asserts idempotently.
+            try:
+                if prev_status and prev_status != status:
+                    post_status(prev_status)
+                    print(f"registry promotion failed; status compensated "
+                          f"back to {prev_status}, submit.verified=false")
+            except Exception as ce:
+                print(f"REGISTRY COMPENSATION FAILED ({ce}); status may "
+                      f"be {status} with submit.verified=false, rerun "
+                      "resumes verified_ready and re-asserts")
+            raise
+    else:
+        # Provisional/revert: verified=false FIRST, then status.
+        # Failure after the PUT leaves verified=false with the old
+        # status -- safe for any consumer gating on the flag; rerun
+        # re-asserts the same transition idempotently.
+        put_caps()
+        post_status(status)
     cue = registry(token)
     got = {c["name"]: c.get("verified") for c in cue.get("capabilities", [])}
     if cue.get("status") != status or got.get("submit") is not verified:
@@ -310,13 +361,16 @@ def run_inner(token, preflight_only=False):
 
     if phase == "intent":
         # Detect pre-existing PROVISIONAL from a crashed earlier run:
-        # registry already configured+verified with our marker absent
-        # from notes still counts as provisional-in-progress; we simply
-        # re-run binding proof and re-assert provisional, same marker.
+        # registry already configured (verified=false) still counts as
+        # provisional-in-progress; we simply re-run binding proof and
+        # re-assert provisional, same marker. A stale verified=true
+        # from pre-Rev2 runs is corrected to false by this re-assert.
         if not binding_proof():
             print("FAILED: binding proof; registry untouched, no task.")
             return finalize_failure(token, state, "binding proof failed")
-        set_registry(token, True, "configured",
+        # PROVISIONAL: verified stays False (machine-readable) until
+        # result marker + DB evidence pass in the final transition.
+        set_registry(token, False, "configured",
             "PROVISIONAL: binding proof passed, real dispatch "
             f"verification in progress marker {state['marker']}; "
             "not formally verified yet.")

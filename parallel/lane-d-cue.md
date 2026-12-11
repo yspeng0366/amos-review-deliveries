@@ -24,3 +24,11 @@
 - 原始输出 `evidence/lane_d_adapter_tests.txt`：Python 3.12.3 / pytest 9.2.0，50 passed 重跑。
 - 清单 `lane-d/MANIFEST_LANE_D_REV1.sha256`。
 - 状态不变：未注入 Key、未调用真实 Manus、未改生产；脚本独立复审+生产注入授权仍为阻塞。
+
+## Revision 2（2026-12-11，Rev1 REVISE 三阻塞修复）
+- **D-REV1-1 provisional verified**：provisional/configured 改 `submit.verified=false`（机器可读）；`set_registry` 硬守卫：verified=true 只许 final healthy、healthy 只许 verified=true，调用方纪律不再是唯一防线。回归测试断言全流程每个中间注册表快照 verified 恒 false、仅最后 (healthy,true)。
+- **D-REV1-3 注册表非原子**：Hub 无原子操作，改安全顺序——降级/provisional 先 PUT verified=false 再 POST status；升级先 POST status、verified=true 最后写（commit point），PUT 失败自动补偿 status 回原值。任一请求失败中间态恒 verified=false，rerun 幂等重断言恢复（verified_ready resume）。逐请求失败注入测试覆盖。
+- **D-REV1-2 脚本行为测试**：新增 `lane-d/tests/test_lane_d_verify.py` + `test_lane_d_inject.py` 共 **28 passed**（原始输出 `evidence/lane_d_rev2_script_tests.txt`）。verify：内存假 Hub+失败注入（provisional/promotion/revert 各步失败、outcome_unknown/malformed 永不重 POST、planned/verified_ready 恢复、终局失败 revert、DB 证据失败阻断升级、状态原子落盘 600+崩溃保旧、非法 child id 不进 subprocess、Key 不进日志）。inject：临时目录+stub docker/curl/sleep/date/verify（Key 只走 stdin、不进子进程 argv/env/日志、symlink/重复定义/弱 Key 拒绝、备份碰撞不覆盖、compose/健康超时/verify exit3 回滚、exit4/5 保配置、--rollback+symlink 源拒绝、不可写目录 replace 前失败保原件）。
+- inject 为隔离测试参数化路径/owner（环境变量，默认即生产路径 /opt/amos、root、127.0.0.1:8080，生产调用不得设置）；备份同秒碰撞改唯一后缀不覆盖；writer mkstemp 失败归入 exit11 原件不变。两脚本头标统一 R10.3 Fix3 Rev2。
+- Adapter 50 passed 重跑（`evidence/lane_d_rev2_adapter_tests.txt`），快照与实现仓 cmp 一致。清单 `lane-d/MANIFEST_LANE_D_REV2.sha256`。
+- 状态不变：未注入 Key、未调用真实 Manus、未改生产；Cue unverified、L1 FAILED、L2–L5 UNVERIFIED。脚本复审 PASS + 用户单独授权前不注入。
