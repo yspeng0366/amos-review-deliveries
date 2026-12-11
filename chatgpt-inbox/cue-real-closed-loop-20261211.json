@@ -1,0 +1,20 @@
+{
+  "artifact_refs": [
+    "parallel/CUE_REAL_CLOSED_LOOP_REPORT.md",
+    "evidence/cue_closed_loop_tests.txt",
+    "evidence/MANIFEST_CUE_CLOSED_LOOP.sha256"
+  ],
+  "attempt": 0,
+  "delivery_sha": "aa174821d385e13ae2a2ecd80f08506f1d2a2e26",
+  "last_error": null,
+  "requested_at": "2026-12-11T12:43:02Z",
+  "result_ref": null,
+  "review_commit_sha": null,
+  "review_round": 1,
+  "run_id": null,
+  "schema_version": "1.1",
+  "status": "pending",
+  "submission": null,
+  "task_id": "cue-real-closed-loop-20261211",
+  "updated_at": "2026-12-11T12:43:02Z"
+}
