@@ -1,0 +1,12 @@
+dispatch-gate draft (Rev12):
+目标：batch4剩余6计划Rev12送审，用户02:44代发授权已确认，PASS后派发task3-8零人工对账送审
+只读步：读r11 REVISE、编排器源码索引与派发调用上下文
+执行步：gate绑定Rev12、编排器全源码快照入仓、commit r12指针push，PASS后新段派发6任务
+边界：计划PASS前不派；Cue单账号本次最多6项整批累计硬顶8；零人工；异常停批
+证据：gate完整输入输出哈希、编排器快照哈希、manifest hashcheck、派发ledger三路对账
+
+gate run:
+PASS  /tmp/gate-plan12.md（sha256:58aa8864c211，五段齐全、无凭据形态、只读/执行已分开）
+dispatch-gate: PASS，可以发送/落盘
+draft sha256:
+58aa8864c2113619a5c09b4748669c8786fb99bc0c433b9ab19f642641e10616  /tmp/gate-plan12.md
