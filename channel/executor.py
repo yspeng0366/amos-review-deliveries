@@ -12,6 +12,7 @@ crash=before_commit|after_commit simulates process death at that window.
 import json,os,sqlite3,sys
 
 class StaleFencing(Exception): pass
+class IdempotencyConflict(Exception): pass
 
 class DurableExecutor:
     def __init__(self,db):
@@ -23,9 +24,15 @@ class DurableExecutor:
         self.db.execute("""CREATE TABLE IF NOT EXISTS effects(
             idem TEXT PRIMARY KEY,detail TEXT)""")
     def execute(self,key,fencing=1,detail="done",crash_at=None):
+        if isinstance(fencing,bool) or not isinstance(fencing,int) or fencing<1:
+            raise ValueError("fencing must be a positive integer")
         self.db.execute("BEGIN IMMEDIATE")
         try:
             row=self.db.execute("SELECT fencing,result FROM executions WHERE idem=?",(key,)).fetchone()
+            if row and row[1]!=detail:
+                self.db.execute("ROLLBACK")
+                raise IdempotencyConflict(
+                    "idempotency_key reuse with different effect detail")
             if row:
                 if fencing<row[0]:
                     self.db.execute("ROLLBACK"); raise StaleFencing(f"fencing {fencing}<{row[0]}")
@@ -47,7 +54,7 @@ class DurableExecutor:
             if crash_at=="before_commit":
                 os._exit(70)  # process death: txn uncommitted -> rolled back
             self.db.execute("COMMIT")
-        except StaleFencing: raise
+        except (StaleFencing,IdempotencyConflict): raise
         except Exception:
             try: self.db.execute("ROLLBACK")
             except Exception: pass

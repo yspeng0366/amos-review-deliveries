@@ -1,0 +1,27 @@
+commit b04f9c504ad74ffcfe17384302312449afec9471
+Author: MM <pengys0366@gmail.com>
+Date:   Fri Dec 11 07:44:47 2026 +0000
+
+    Zero-cost P1 CI: least-privilege permissions, cancel superseded runs, 20m job timeout (non-prod)
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 93f5410..76bdd4d 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -1,8 +1,16 @@
+ name: ci
+ on: [push, pull_request]
++# Zero-cost P1: least-privilege token, cancel superseded runs (saves free
++# minutes), hard job timeout so a hung run cannot burn the quota.
++permissions:
++  contents: read
++concurrency:
++  group: ci-${{ github.ref }}
++  cancel-in-progress: true
+ jobs:
+   test:
+     runs-on: ubuntu-latest
++    timeout-minutes: 20
+     services:
+       postgres:
+         image: postgres:16

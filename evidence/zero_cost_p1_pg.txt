@@ -1,0 +1,10 @@
+impl_sha=766a598cc3c3027ad414552d191ba9decf5f680e
+2026-12-11T07:42:17+00:00
+Python 3.12.3
+pytest 9.2.0
+PG isolated 127.0.0.1:54334 db=amos_zero_c_test (own db created for this lane, trust local, no real credential)
+note: first attempt errored 14x database-does-not-exist (setup, db must pre-exist); created db, rerun below
+cmd: pytest -q tests/test_postgres_integration.py tests/test_p0c_postgres.py tests/test_p0c2_postgres.py tests/test_pg12_crash_recovery.py
+.......................                                                  [100%]
+23 passed in 146.95s (0:02:26)
+EXIT=0

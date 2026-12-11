@@ -1,0 +1,16 @@
+2026-12-11T07:45:02+00:00
+gh api run 48734004693:
+{"conclusion":"success","created_at":"2026-12-11T07:09:24Z","event":"push","head_sha":"766a598cc3c3027ad414552d191ba9decf5f680e","id":48734004693,"status":"completed"}
+workflows:
+{"name":"ci","path":".github/workflows/ci.yml","state":"active"}
+actions permissions:
+{"enabled":true,"allowed_actions":"all","sha_pinning_required":false}
+billing actions (quota):
+{
+  "message": "Not Found",
+  "documentation_url": "https://docs.github.com/rest",
+  "status": "404"
+}gh: Not Found (HTTP 404)
+
+token scopes: codespace,gist,read:org,repo (NO workflow scope)
+workflow push attempt: remote rejected - refusing to allow an OAuth App to create or update workflow without workflow scope; impl master unchanged 766a598
