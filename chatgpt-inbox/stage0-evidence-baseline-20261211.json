@@ -1,0 +1,19 @@
+{
+  "artifact_refs": [
+    "parallel/STAGE0_EVIDENCE_BASELINE_REPORT.md",
+    "evidence/stage0_reconcile.txt"
+  ],
+  "attempt": 0,
+  "delivery_sha": "e2fcb1ec5d526d5329c317379e7c81c8039de03b",
+  "last_error": null,
+  "requested_at": "2026-12-11T11:00:05Z",
+  "result_ref": null,
+  "review_commit_sha": null,
+  "review_round": 1,
+  "run_id": "run-stage0-evidence-baseline-20261211-r1-1",
+  "schema_version": "1.1",
+  "status": "pending",
+  "submission": null,
+  "task_id": "stage0-evidence-baseline-20261211",
+  "updated_at": "2026-12-11T11:00:05Z"
+}
