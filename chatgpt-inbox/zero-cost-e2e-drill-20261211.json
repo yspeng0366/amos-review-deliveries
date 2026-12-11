@@ -11,12 +11,20 @@
     "watcher/runner_p2.py"
   ],
   "requested_at": "2026-12-11T08:44:19Z",
-  "updated_at": "2026-12-11T08:44:19Z",
-  "status": "pending",
-  "run_id": null,
-  "result_ref": null,
-  "review_commit_sha": null,
-  "attempt": 0,
-  "submission": null,
+  "updated_at": "2026-12-11T08:48:13Z",
+  "status": "replied",
+  "run_id": "run-zero-cost-e2e-drill-20261211-r1-1",
+  "result_ref": "REVIEWS/zero-cost-e2e-drill-20261211-r1-run-zero-cost-e2e-drill-20261211-r1-1.md",
+  "review_commit_sha": "dac96a118bb6cc90bb42346d5a273ebd84879e16",
+  "attempt": 1,
+  "submission": {
+    "phase": "submitted",
+    "attempt_id": "run-zero-cost-e2e-drill-20261211-r1-1",
+    "evidence": {
+      "kind": "ui_confirmed",
+      "at": "2026-12-11T08:48:13Z",
+      "detail": "The review pointer was received as a visible user message in this ChatGPT UI conversation; the fixed-SHA review was completed and its result commit was confirmed."
+    }
+  },
   "last_error": null
 }
