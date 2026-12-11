@@ -27,7 +27,7 @@ def test_discovery_and_pkce():
     asm=c.get("/.well-known/oauth-authorization-server").json()
     assert asm["code_challenge_methods_supported"]==["S256"]
     tok=token(g); assert g.validate(tok)["principal"]=="chatgpt-1"
-    g.revoke(tok); assert g.validate(tok) is None
+    g.revoke(tok, "c1"); assert g.validate(tok) is None
     with pytest.raises(ValueError): g.issue_code("c","https://cb","x","https://wrong/mcp")
 
 def test_seven_tools_only_and_admin_rejected():

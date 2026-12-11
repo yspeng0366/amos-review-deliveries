@@ -124,7 +124,7 @@ def test_persistence_across_restart_and_hash_at_rest(tmp_path):
     assert tok["refresh_token"].encode() not in raw
     g2, c2, _, _ = make(store=OAuthStore(path))  # restart: same store file
     assert g2.validate(tok["access_token"])["subject"] == "alice"
-    g2.revoke(tok["access_token"])
+    g2.revoke(tok["access_token"], "chatgpt")
     g3, _, _, _ = make(store=OAuthStore(path))
     assert g3.validate(tok["access_token"]) is None  # revocation durable
 

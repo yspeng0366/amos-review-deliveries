@@ -23,7 +23,7 @@ behind their approval gates; nothing here is production-deployed.
 """
 import asyncio, base64, hashlib, html, json, re, secrets, sqlite3, threading, time, uuid
 from collections import defaultdict, deque
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, unquote_plus, urlencode
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
@@ -244,8 +244,22 @@ class Gateway:
         self.hub_base, self.resource, self.issuer = hub_base, resource, issuer
         self.transport, self.rate = transport, rate_per_min
         self.store = store or OAuthStore()
-        # clients: {client_id: {"redirect_uris": [...]}}
+        # clients: {client_id: {"redirect_uris": [...],
+        #   "type": "public"|"confidential",
+        #   "client_secret_hash": sha256-hex (confidential only)}}
+        # Lane G Rev2 (A-REV4-1): type defaults to public for back-compat;
+        # a configured secret hash implies confidential. Misconfiguration
+        # fails closed at construction, never silently downgrades.
         self.clients = clients or {}
+        for cid, cfg in self.clients.items():
+            ctype = cfg.get("type") or ("confidential" if cfg.get("client_secret_hash") else "public")
+            if ctype not in ("public", "confidential"):
+                raise ValueError(f"invalid client type for {cid}")
+            if ctype == "confidential":
+                h = cfg.get("client_secret_hash") or ""
+                if not re.fullmatch(r"[0-9a-f]{64}", h):
+                    raise ValueError(f"confidential client {cid} needs sha256 client_secret_hash")
+            cfg["type"] = ctype
         # subject_map: {oauth_subject: {"hub_principal_id":..., "hub_token":...}}
         self.subject_map = subject_map or {}
         if hub_token and not self.subject_map:
@@ -360,6 +374,41 @@ class Gateway:
         return r.status_code, {"content_base64": base64.b64encode(r.content).decode(),
                                 "sha256": hashlib.sha256(r.content).hexdigest()}
 
+    def _authenticate_client(self, req, form_client_id):
+        """Lane G Rev2: resolve the calling client identity for /token and
+        /revoke. Returns (client_id, error_response).
+        - HTTP Basic (client_secret_basic): verified against the registry's
+          sha256 secret hash (constant-time); identity comes ONLY from the
+          verified credentials. A form client_id that disagrees is rejected.
+        - No Basic: form client_id identifies a PUBLIC client only. A
+          confidential client without credentials is 401, never trusted
+          on its (forgeable) form field. Unknown form ids pass through as
+          public identifiers so revoke stays a no-leak no-op."""
+        auth = req.headers.get("authorization", "")
+        if auth[:6].lower() == "basic ":
+            try:
+                raw = base64.b64decode(auth[6:], validate=True).decode()
+                cid, _, secret = raw.partition(":")
+                cid, secret = unquote_plus(cid), unquote_plus(secret)
+            except Exception:
+                cid, secret = "", ""
+            cfg = self.clients.get(cid)
+            ok = bool(cfg and cfg.get("type") == "confidential" and secret
+                      and secrets.compare_digest(_h(secret), cfg["client_secret_hash"]))
+            if not ok:
+                return None, JSONResponse({"error": "invalid_client"}, 401,
+                    headers={"WWW-Authenticate": 'Basic realm="amos-gateway"'})
+            if form_client_id and form_client_id != cid:
+                return None, JSONResponse({"error": "invalid_client"}, 400)
+            return cid, None
+        if not form_client_id:
+            return None, JSONResponse({"error": "invalid_client"}, 400)
+        cfg = self.clients.get(form_client_id)
+        if cfg and cfg.get("type") == "confidential":
+            return None, JSONResponse({"error": "invalid_client"}, 401,
+                headers={"WWW-Authenticate": 'Basic realm="amos-gateway"'})
+        return form_client_id, None
+
     def _authorize_params(self, q):
         client = self.clients.get(q.get("client_id", ""))
         if not client: return "invalid_client"
@@ -425,7 +474,9 @@ class Gateway:
             "token_endpoint": self.issuer + "/token", "revocation_endpoint": self.issuer + "/revoke",
             "code_challenge_methods_supported": ["S256"],
             "grant_types_supported": ["authorization_code", "refresh_token"],
-            "response_types_supported": ["code"], "scopes_supported": SCOPES.split()}
+            "response_types_supported": ["code"], "scopes_supported": SCOPES.split(),
+            "token_endpoint_auth_methods_supported": ["client_secret_basic", "none"],
+            "revocation_endpoint_auth_methods_supported": ["client_secret_basic", "none"]}
 
         @app.get("/authorize")
         async def authorize(req: Request):
@@ -473,19 +524,23 @@ class Gateway:
         @app.post("/token")
         async def token(req: Request):
             f = await req.form()
+            cid, err = self._authenticate_client(req, f.get("client_id"))
+            if err: return err
             try:
                 if f.get("grant_type") == "refresh_token":
-                    return self.refresh(f.get("refresh_token", ""), f.get("client_id"))
+                    return self.refresh(f.get("refresh_token", ""), cid)
                 return self.exchange(f.get("code", ""), f.get("code_verifier", ""),
-                                     f.get("redirect_uri", ""), f.get("resource", ""),
-                                     f.get("client_id"))
+                                     f.get("redirect_uri", ""), f.get("resource", ""), cid)
             except ValueError as e: return JSONResponse({"error": str(e)}, 400)
         @app.post("/revoke")
         async def revoke(req: Request):
             f = await req.form()
-            if not f.get("client_id"):
-                return JSONResponse({"error": "invalid_client"}, 400)
-            self.revoke(f.get("token", ""), f.get("client_id")); return {}
+            # Lane G Rev2: confidential identity only from verified Basic
+            # credentials; public identity from form client_id. Store still
+            # atomically binds token-row client_id (no-leak no-op on mismatch).
+            cid, err = self._authenticate_client(req, f.get("client_id"))
+            if err: return err
+            self.revoke(f.get("token", ""), cid); return {}
         @app.post("/mcp")
         async def mcp(req: Request):
             if not self._origin_ok(req):
