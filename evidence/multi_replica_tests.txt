@@ -1,0 +1,50 @@
+impl_sha=58b47789fbe34b536f812333fb79c63a50c20337
+date=2026-12-11T06:10:14+00:00
+PG: PostgreSQL 16.2 isolated 127.0.0.1:54334 db=amos_h3_test
+cmd: AMOS_PG_TEST_URL=postgresql+psycopg://postgres@127.0.0.1:54334/amos_h3_test pytest tests/test_multi_replica.py -v
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/hatch/workspace/amos-hub-impl/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/hatch/workspace/amos-mr-wt
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collecting ... collected 2 items
+
+tests/test_multi_replica.py::test_two_replicas_one_gateway PASSED        [ 50%]
+tests/test_multi_replica.py::test_limiter_concurrent_exact PASSED        [100%]
+
+============================== 2 passed in 3.46s ===============================
+EXIT=0
+--- gateway regression ---
+..................................................................       [100%]
+=============================== warnings summary ===============================
+../amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+app/api.py:30
+  /home/hatch/workspace/amos-mr-wt/tests/../app/api.py:30: DeprecationWarning: 
+          on_event is deprecated, use lifespan dependencies instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Dependencies](https://fastapi.tiangolo.com/advanced/lifespan/).
+          
+    @app.on_event("startup")
+
+../amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/applications.py:5036
+  /home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/applications.py:5036: DeprecationWarning: 
+          on_event is deprecated, use lifespan dependencies instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Dependencies](https://fastapi.tiangolo.com/advanced/lifespan/).
+          
+    return self.router.on_event(event_type)  # ty: ignore[deprecated]
+
+tests/test_gateway_audit_fixes.py::test_prefork_children_cannot_inherit_lock_or_serve
+tests/test_gateway_audit_fixes.py::test_prefork_children_cannot_inherit_lock_or_serve
+  /home/hatch/workspace/amos-mr-wt/tests/test_gateway_audit_fixes.py:261: DeprecationWarning: This process (pid=24481) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    pid = os.fork()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+66 passed, 5 warnings in 16.49s
+EXIT=0

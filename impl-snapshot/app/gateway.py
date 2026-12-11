@@ -315,10 +315,18 @@ class Gateway:
                  issuer="https://gateway.invalid", transport=None, rate_per_min=120,
                  store=None, clients=None, subject_map=None, subject_provider=None, allowed_origins=None,
                  oauth_rate_per_min=60, stateless_compat=False,
-                 heartbeat_seconds=15, rate_max_keys=4096, workers=None, lock_path=None):
+                 heartbeat_seconds=15, rate_max_keys=4096, workers=None, lock_path=None,
+                 shared_backend=None):
         self.hub_base, self.resource, self.issuer = hub_base, resource, issuer
         self.transport, self.rate = transport, rate_per_min
-        self.store = store or OAuthStore()
+        # Multi-replica: shared_backend (app.gateway_shared.PgBackend)
+        # moves OAuth/limiter/session state to shared PostgreSQL; each
+        # replica process still runs workers=1, but N replicas on
+        # different hosts behave as one. Default None = single-process
+        # state + singleton flock, unchanged.
+        self.shared = shared_backend
+        self.store = store or (shared_backend.oauth_store()
+                               if shared_backend else OAuthStore())
         # clients: {client_id: {"redirect_uris": [...],
         #   "type": "public"|"confidential",
         #   "client_secret_hash": sha256-hex (confidential only)}}
@@ -360,8 +368,10 @@ class Gateway:
         #    (tests/reload) reuses the held lock;
         # 3. app.gateway_main is the only supported entrypoint and
         #    hard-codes uvicorn workers=1 with no override.
-        # Cross-host replicas are NOT covered by the flock: deploy
-        # exactly one replica until a shared limiter/session backend.
+        # Cross-host replicas are NOT covered by the flock: without
+        # shared_backend deploy exactly one replica; with it (shared
+        # PG OAuth/limiter/session state) replicas may scale out,
+        # each process still workers=1.
         if workers is None:
             declared = os.environ.get("AMOS_GATEWAY_WORKERS")
             if declared is None or declared.strip() == "":
@@ -378,12 +388,27 @@ class Gateway:
                 "gateway rate limiting is single-process: workers must be 1 "
                 f"(got {workers}); multi-worker needs a shared limiter backend")
         self.workers = workers
-        self._acquire_singleton_lock(lock_path)
-        self._limiter = BoundedSlidingWindow(rate_per_min, rate_max_keys)
-        self._oauth_limiter = BoundedSlidingWindow(oauth_rate_per_min, rate_max_keys)
+        if self.shared:
+            # State is shared, so the singleton flock would wrongly
+            # refuse replica #2. Fork guard still applies: a forked
+            # child must not serve (its subscriber registry is a copy).
+            self.lock_path = None
+            self._lock_owner_pid = os.getpid()
+            self._limiter = self.shared.limiter(rate_per_min, rate_max_keys,
+                                                namespace="tool")
+            self._oauth_limiter = self.shared.limiter(
+                oauth_rate_per_min, rate_max_keys, namespace="oauth")
+            self._shared_sessions = self.shared.sessions()
+        else:
+            self._acquire_singleton_lock(lock_path)
+            self._limiter = BoundedSlidingWindow(rate_per_min, rate_max_keys)
+            self._oauth_limiter = BoundedSlidingWindow(oauth_rate_per_min, rate_max_keys)
+            self._shared_sessions = None
         self.oauth_rate = oauth_rate_per_min
         # Lane F sessions: sid -> {principal, protocol, seq,
         #   events: deque[(id, payload)], subscribers: set[(loop, Queue)]}
+        # Shared mode: authoritative copy in PG; self.sessions holds
+        # only this process's live SSE subscribers per sid.
         self.sessions = {}
         # Rev2 F-1: stateless legacy behaviour is opt-in only; the default
         # Streamable HTTP path enforces session id + negotiated version.
@@ -623,15 +648,29 @@ class Gateway:
         sid = req.headers.get("mcp-session-id")
         if create:
             sid = uuid.uuid4().hex
+            if self._shared_sessions:
+                self._shared_sessions.create(sid, ident["principal"],
+                                             DEFAULT_PROTOCOL)
             self.sessions[sid] = {"principal": ident["principal"],
                                   "protocol": DEFAULT_PROTOCOL, "seq": 0,
                                   "events": deque(maxlen=100),
-                                  "subscribers": set()}
+                                  "subscribers": set(), "_sid": sid}
             return sid, self.sessions[sid], None
         if sid is None:
             if self.stateless_compat: return None, None, None
             return None, None, JSONResponse({"error": "missing_session_id"}, 400)
-        sess = self.sessions.get(sid)
+        if self._shared_sessions:
+            # Authoritative session may live on another replica.
+            row = self._shared_sessions.get(sid)
+            if row is None:
+                sess = None
+            else:
+                local = self.sessions.setdefault(
+                    sid, {"subscribers": set(), "_sid": sid})
+                sess = {**row, "events": deque(row["events"], maxlen=100),
+                        "subscribers": local["subscribers"], "_sid": sid}
+        else:
+            sess = self.sessions.get(sid)
         if not sess or sess["principal"] != ident["principal"]:
             return None, None, JSONResponse({"error": "session_not_found"}, 404)
         proto = req.headers.get("mcp-protocol-version")
@@ -652,8 +691,14 @@ class Gateway:
         """Append a session event and fan out to live GET subscribers.
 
         Rev2 F-2: subscriber queues are bounded (100); a slow consumer
-        drops its oldest queued event instead of growing memory."""
-        sess["seq"] += 1; seq = sess["seq"]
+        drops its oldest queued event instead of growing memory.
+        Shared mode: seq is allocated atomically in PG and the event
+        is persisted before fan-out, so other replicas replay/poll it."""
+        if self._shared_sessions:
+            seq = self._shared_sessions.emit(sess["_sid"], payload)
+            sess["seq"] = seq
+        else:
+            sess["seq"] += 1; seq = sess["seq"]
         sess["events"].append((seq, payload))
         for loop, q in list(sess["subscribers"]):
             # notify() may run on a non-event-loop thread (sync worker)
@@ -673,6 +718,14 @@ class Gateway:
         """Server-initiated session event (delivered live to an open GET
         stream and buffered for Last-Event-ID replay). No Hub event
         source is wired to this yet."""
+        if self._shared_sessions:
+            row = self._shared_sessions.get(sid)
+            if row is None: raise KeyError(sid)
+            local = self.sessions.setdefault(
+                sid, {"subscribers": set(), "_sid": sid})
+            sess = {**row, "events": deque(row["events"], maxlen=100),
+                    "subscribers": local["subscribers"], "_sid": sid}
+            return self._emit(sess, payload)
         sess = self.sessions.get(sid)
         if sess is None: raise KeyError(sid)
         return self._emit(sess, payload)
@@ -823,7 +876,10 @@ class Gateway:
             if method == "initialize":
                 want = (msg.get("params") or {}).get("protocolVersion")
                 ver = want if want in SUPPORTED_PROTOCOLS else DEFAULT_PROTOCOL
-                if sess is not None: sess["protocol"] = ver
+                if sess is not None:
+                    sess["protocol"] = ver
+                    if self._shared_sessions:
+                        self._shared_sessions.set_protocol(sid, ver)
                 return result({"protocolVersion": ver,
                                "capabilities": {"tools": {"listChanged": False}},
                                "serverInfo": {"name": "amos-gateway", "version": "0.4.0"},
@@ -881,16 +937,36 @@ class Gateway:
                     for i, pl in replay:
                         yield f"id: {i}\nevent: message\ndata: {json.dumps(pl)}\n\n"
                     sent = last_sent
+                    idle = 0.0
                     while True:
+                        # Shared mode polls the PG event table so events
+                        # emitted on another replica reach this stream;
+                        # local queue still delivers same-replica events
+                        # immediately (dedup by seq).
+                        wait = 0.25 if self._shared_sessions \
+                            else self.heartbeat_seconds
                         try:
-                            item = await asyncio.wait_for(
-                                queue.get(), self.heartbeat_seconds)
+                            item = await asyncio.wait_for(queue.get(), wait)
                         except asyncio.TimeoutError:
-                            yield ": heartbeat\n\n"; continue
+                            if self._shared_sessions:
+                                rows = await asyncio.to_thread(
+                                    self._shared_sessions.events_after,
+                                    sid, sent)
+                                if rows is None: break  # deleted anywhere
+                                for i, pl in rows:
+                                    sent = i
+                                    yield (f"id: {i}\nevent: message\n"
+                                           f"data: {json.dumps(pl)}\n\n")
+                                if rows: idle = 0.0; continue
+                            idle += wait
+                            if idle >= self.heartbeat_seconds:
+                                idle = 0.0
+                                yield ": heartbeat\n\n"
+                            continue
                         if item is None: break  # session terminated
                         i, pl = item
                         if i <= sent: continue  # already replayed
-                        sent = i
+                        sent = i; idle = 0.0
                         yield f"id: {i}\nevent: message\ndata: {json.dumps(pl)}\n\n"
                 finally:
                     sess["subscribers"].discard(sub)
@@ -911,7 +987,9 @@ class Gateway:
             for loop, q in list(sess["subscribers"]):  # close live streams
                 try: loop.call_soon_threadsafe(self._deliver, q, None)
                 except RuntimeError: pass
-            del self.sessions[sid]
+            if self._shared_sessions:
+                self._shared_sessions.delete(sid)
+            self.sessions.pop(sid, None)
             return Response(status_code=204)
 
     _held_locks = {}  # abspath -> (fd, owner_pid), held for process lifetime
