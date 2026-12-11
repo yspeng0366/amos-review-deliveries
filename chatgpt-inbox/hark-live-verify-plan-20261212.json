@@ -1,36 +1,27 @@
 {
-  "schema_version": "1.1",
-  "task_id": "hark-live-verify-plan-20261212",
-  "delivery_sha": "506817ef7d169852a0366d91b407fb6db8735ee2",
-  "review_round": 6,
-  "artifact_refs": [
-    "parallel/HARK_LIVE_VERIFY_PLAN_REV6_20261212.md",
-    "evidence/MANIFEST_HARK_LIVE_VERIFY_PLAN_REV6_20261212.sha256",
-    "evidence/hark_live_verify_plan_rev6_20261212_hashcheck.txt",
-    "evidence/hark_plan_rev6_dispatch_input.md",
-    "evidence/hark_plan_rev6_dispatch_gate.txt",
-    "evidence/dispatch_gate_script_snapshot.py",
-    "evidence/hark_stageA_evidence_validator.py",
-    "evidence/hark_stageA_evidence_validation.txt",
-    "evidence/hark_stageA_evidence_schema.json",
-    "evidence/hark_stageA_evidence_sample.json",
-    "evidence/hark_browser_task_records_20261212.md"
-  ],
-  "requested_at": "2026-12-11T19:42:04Z",
-  "status": "replied",
-  "attempt": 1,
-  "run_id": "run-hark-live-verify-plan-20261212-r6-review-1",
-  "result_ref": "REVIEWS/hark-live-verify-plan-20261212-r6-run-hark-live-verify-plan-20261212-r6-review-1.md",
-  "review_commit_sha": "02d0bc8a8cb459122a7c6f7934e812a4b49f3b9e",
-  "submission": {
-    "phase": "submitted",
-    "attempt_id": "run-hark-live-verify-plan-20261212-r6-review-1",
-    "evidence": {
-      "kind": "chat_message",
-      "at": "2026-12-11T19:43:43.594Z",
-      "detail": "The user submitted the Rev6 review pointer in this ChatGPT UI conversation; no resident-runner UI submission receipt was present in the pending inbox at review time."
-    }
-  },
-  "last_error": null,
-  "updated_at": "2026-12-11T19:43:43.594Z"
+ "schema_version": "1.1",
+ "task_id": "hark-live-verify-plan-20261212",
+ "delivery_sha": "4b04a42e6066f0d28ef59081ef7b8878ae09be39",
+ "review_round": 7,
+ "artifact_refs": [
+  "parallel/HARK_LIVE_VERIFY_PLAN_REV7_20261212.md",
+  "evidence/MANIFEST_HARK_LIVE_VERIFY_PLAN_REV7_20261212.sha256",
+  "evidence/hark_live_verify_plan_rev7_20261212_hashcheck.txt",
+  "evidence/hark_plan_rev7_dispatch_input.md",
+  "evidence/hark_plan_rev7_dispatch_gate.txt",
+  "evidence/dispatch_gate_script_snapshot.py",
+  "evidence/hark_stageA_evidence_validator.py",
+  "evidence/hark_stageA_evidence_validation.txt",
+  "evidence/hark_stageA_evidence_schema.json",
+  "evidence/hark_stageA_evidence_sample.json"
+ ],
+ "requested_at": "2026-12-11T19:45:41Z",
+ "status": "pending",
+ "attempt": 0,
+ "run_id": null,
+ "result_ref": null,
+ "review_commit_sha": null,
+ "submission": null,
+ "last_error": null,
+ "updated_at": "2026-12-11T19:45:41Z"
 }
