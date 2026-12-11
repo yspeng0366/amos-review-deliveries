@@ -217,19 +217,28 @@ class _ExperimentalBase(BaseAdapter):
         replies = [str(m.get("content") or "") for m in messages
                    if isinstance(m, dict) and m.get("role") == "assistant"]
         terminal = body.get("state") in ("completed", "stopped", "done")
+        # identity fields, when provided, must ALL agree on EVERY path
+        for field, want in (("provider_ref", provider_ref),
+                            ("task_id", rec.get("task_id"))):
+            if body.get(field) is not None and body.get(field) != want:
+                return {"status": "unknown", "provider_ref": provider_ref,
+                        "reason": "identity_conflict"}
         if marker:
-            if any(r.strip() == marker for r in replies):
+            hit = any(isinstance(m, dict) and m.get("role") == "assistant"
+                      and str(m.get("content") or "").strip() == marker
+                      and not any(m.get(f) is not None and m.get(f) != w
+                                  for f, w in (("provider_ref", provider_ref),
+                                               ("task_id", rec.get("task_id"))))
+                      for m in messages)
+            if hit and terminal:
                 return {"status": "succeeded", "provider_ref": provider_ref,
                         "result": marker, "evidence": "marker_exact_match"}
+            if hit and not terminal:
+                return {"status": "running", "provider_ref": provider_ref,
+                        "reason": "marker_seen_not_terminal"}
             return {"status": "running" if not terminal else "unknown",
                     "provider_ref": provider_ref, "reason": "marker_not_seen"}
         if terminal and replies:
-            # identity fields, when provided, must ALL agree (no OR loophole)
-            for field, want in (("provider_ref", provider_ref),
-                                ("task_id", rec.get("task_id"))):
-                if body.get(field) is not None and body.get(field) != want:
-                    return {"status": "unknown", "provider_ref": provider_ref,
-                            "reason": "identity_conflict"}
             body_attributed = (body.get("provider_ref") == provider_ref
                                or body.get("task_id") == rec.get("task_id"))
             selected = []

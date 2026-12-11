@@ -222,3 +222,36 @@ def test_identity_conflict_rejected():
     r = a.submit({"task_id": "t1", "objective": "hi"})
     out = a.collect_result(r.provider_ref)
     assert out["status"] == "unknown" and out["reason"] == "identity_conflict"
+
+
+def _marker_adapter(body):
+    obj = build_marker_objective("hark"); marker = marker_of(obj)
+    body = dict(body)
+    body.setdefault("messages", [{"role": "assistant", "content": marker}])
+    t = FakeTransport([(200, {"id": "m1"}), (200, body)])
+    a = HarkExperimentalAdapter("hark", CFG, transport=t)
+    r = a.submit({"task_id": "t1", "objective": obj})
+    return a, r
+
+
+def test_marker_identity_conflict_rejected():
+    for body in ({"state": "completed", "provider_ref": "hark:other"},
+                 {"state": "completed", "task_id": "other"}):
+        a, r = _marker_adapter(body)
+        out = a.collect_result(r.provider_ref)
+        assert out["status"] == "unknown" and out["reason"] == "identity_conflict"
+    obj = build_marker_objective("hark"); marker = marker_of(obj)
+    t = FakeTransport([(200, {"id": "m1"}),
+                       (200, {"state": "completed", "messages": [
+                           {"role": "assistant", "content": marker,
+                            "provider_ref": "hark:other"}]})])
+    a = HarkExperimentalAdapter("hark", CFG, transport=t)
+    r = a.submit({"task_id": "t1", "objective": obj})
+    assert a.collect_result(r.provider_ref)["status"] == "unknown"
+
+
+def test_marker_requires_terminal():
+    for body in ({"state": "running"}, {}):
+        a, r = _marker_adapter(body)
+        out = a.collect_result(r.provider_ref)
+        assert out["status"] == "running" and out["reason"] == "marker_seen_not_terminal"
