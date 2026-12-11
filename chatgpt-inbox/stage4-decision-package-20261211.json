@@ -1,0 +1,22 @@
+{
+  "schema_version": "1.1",
+  "task_id": "stage4-decision-package-20261211",
+  "delivery_sha": "c537fc76f70e313b1e805f598f2b988a61b69324",
+  "review_round": 1,
+  "artifact_refs": [
+    "parallel/STAGE4_DECISION_PACKAGE.md",
+    "evidence/MANIFEST_STAGE4.sha256",
+    "evidence/stage4_log_binding.txt",
+    "evidence/stage4_hashcheck.txt",
+    "evidence/stage4_regression.txt"
+  ],
+  "requested_at": "2026-12-11T14:28:24Z",
+  "updated_at": "2026-12-11T14:28:24Z",
+  "status": "pending",
+  "run_id": null,
+  "result_ref": null,
+  "review_commit_sha": null,
+  "attempt": 0,
+  "submission": null,
+  "last_error": null
+}
