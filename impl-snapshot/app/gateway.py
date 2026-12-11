@@ -366,6 +366,17 @@ class Gateway:
         self.heartbeat_seconds = heartbeat_seconds
         self.allowed_origins = allowed_origins  # None = localhost origins only
         self.app = FastAPI(title="amos-gateway")
+
+        @self.app.middleware("http")
+        async def _fork_guard(req, call_next):
+            # GA-R3-1 (audit Rev4): an instance constructed pre-fork
+            # (Gunicorn preload) must not serve in forked workers:
+            # limiter/session memory has split from the lock owner.
+            if os.getpid() != self._lock_owner_pid:
+                return JSONResponse(
+                    {"error": "forked_worker_refused"}, 503)
+            return await call_next(req)
+
         self._routes()
 
     # ---- OAuth core ----
@@ -875,17 +886,33 @@ class Gateway:
             del self.sessions[sid]
             return Response(status_code=204)
 
-    _held_locks = {}  # abspath -> fd, held for process lifetime
+    _held_locks = {}  # abspath -> (fd, owner_pid), held for process lifetime
 
     def _acquire_singleton_lock(self, lock_path):
         path = lock_path or os.environ.get("AMOS_GATEWAY_LOCK_PATH") or os.path.join(
             tempfile.gettempdir(), "amos-gateway-singleton.lock")
-        if path == "off":  # explicit opt-out, unsupported for deployment
-            self.lock_path = None
-            return
+        if path == "off":
+            # GA-R3-1 (audit Rev4): no opt-out. A deployment env typo
+            # must not silently disable process isolation.
+            raise ValueError(
+                "AMOS_GATEWAY_LOCK_PATH=off is not supported: "
+                "singleton lock cannot be disabled")
         path = os.path.abspath(path)
-        if path in Gateway._held_locks:
+        held = Gateway._held_locks.get(path)
+        if held is not None:
+            fd, owner_pid = held
+            if owner_pid != os.getpid():
+                # Inherited via fork (pre-fork server): the flock fd
+                # is shared with the parent, so this child has NOT
+                # independently acquired exclusivity. Fail closed.
+                # Do NOT close the inherited fd: closing any duplicate
+                # would release the parent's flock.
+                raise ValueError(
+                    "gateway lock inherited via fork from pid "
+                    f"{owner_pid} (this pid {os.getpid()}): refusing "
+                    "pre-fork multi-worker startup")
             self.lock_path = path
+            self._lock_owner_pid = owner_pid
             return
         # Startup grace: register this pid, wait briefly, and refuse
         # if a sibling process registered too — so a simultaneous
@@ -938,8 +965,9 @@ class Gateway:
                 f"process ({path}): refusing multi-worker startup")
         os.ftruncate(fd, 0)
         os.write(fd, str(os.getpid()).encode())
-        Gateway._held_locks[path] = fd
+        Gateway._held_locks[path] = (fd, os.getpid())
         self.lock_path = path
+        self._lock_owner_pid = os.getpid()
 
 
 def create_app(**kw): return Gateway(**kw).app

@@ -12,12 +12,12 @@ VERIFIER = "verifier-1234567890-abcdefghij"
 CHALLENGE = base64.urlsafe_b64encode(
     hashlib.sha256(VERIFIER.encode()).digest()).rstrip(b"=").decode()
 
-def make(store=None):
+def make(store=None, lock_path=None):
     def handler(req):
         return httpx.Response(200, json={"ok": True})
     g = Gateway(transport=httpx.MockTransport(handler), store=store or OAuthStore(),
                 clients=CLIENTS, subject_map=SUBJECTS,
-                subject_provider=lambda req: "alice")
+                subject_provider=lambda req: "alice", lock_path=lock_path)
     return g, TestClient(g.app, follow_redirects=False)
 
 def full_token(g, c):
@@ -40,8 +40,12 @@ def refresh(c, tok, client_id="chatgpt"):
                                   "refresh_token": tok, "client_id": client_id})
 
 # ---- A-REV3-1: concurrent duplicate refresh, end to end ----
-def _refresh_worker(db_path, refresh_token, barrier, q):
-    g, c = make(OAuthStore(db_path))
+def _refresh_worker(db_path, refresh_token, barrier, q, lock_path):
+    # Audit Rev4: forked workers may not inherit the parent's
+    # singleton lock; each store-concurrency worker gets its own
+    # lock file (this test targets OAuthStore atomicity, not the
+    # gateway singleton, which test_gateway_audit_fixes covers).
+    g, c = make(OAuthStore(db_path), lock_path=lock_path)
     barrier.wait()
     r = refresh(c, refresh_token)
     q.put((r.status_code, r.json()))
@@ -54,8 +58,9 @@ def test_concurrent_duplicate_refresh_one_winner_family_dead(tmp_path):
     ctx = mp.get_context("fork")
     barrier, q = ctx.Barrier(n), ctx.Queue()
     procs = [ctx.Process(target=_refresh_worker,
-                         args=(db, tok["refresh_token"], barrier, q))
-             for _ in range(n)]
+                         args=(db, tok["refresh_token"], barrier, q,
+                               str(tmp_path / f"worker-{i}.lock")))
+             for i in range(n)]
     for p in procs: p.start()
     results = [q.get(timeout=60) for _ in range(n)]
     for p in procs: p.join(timeout=60)

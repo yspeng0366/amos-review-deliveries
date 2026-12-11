@@ -237,3 +237,68 @@ def test_gateway_main_fixed_single_worker_no_override():
     assert "workers=1" in src
     with pytest.raises(SystemExit, match="no arguments"):
         gateway_main.main(["--workers", "4"])
+
+def test_lock_path_off_optout_refused(monkeypatch):
+    monkeypatch.setenv("AMOS_GATEWAY_WORKERS", "1")
+    monkeypatch.setenv("AMOS_GATEWAY_LOCK_PATH", "off")
+    with pytest.raises(ValueError, match="cannot be disabled"):
+        make()
+
+def test_prefork_children_cannot_inherit_lock_or_serve(tmp_path):
+    """GA-R3-1: parent constructs Gateway (holds flock), forks two
+    children (Gunicorn preload shape). Children must neither
+    construct a Gateway on the inherited lock nor serve requests
+    through the inherited app; parent lock must survive child
+    failure (child must not close the shared flock fd)."""
+    import os, subprocess, sys
+    if not hasattr(os, "fork"):
+        pytest.skip("fork unavailable")
+    lock = str(tmp_path / "fork.lock")
+    g = Gateway(workers=1, lock_path=lock)
+    results = []
+    for _ in range(2):
+        r, w = os.pipe()
+        pid = os.fork()
+        if pid == 0:  # child: report via pipe, never return to pytest
+            try:
+                os.close(r)
+                out = []
+                try:
+                    Gateway(workers=1, lock_path=lock)
+                    out.append("construct=OK")
+                except ValueError as e:
+                    out.append("construct=REFUSED:" + ("fork" in str(e) and "fork" or str(e)))
+                # inherited app must refuse to serve (503 fork guard)
+                import asyncio
+                sent = []
+                async def receive():
+                    return {"type": "http.request", "body": b""}
+                async def send(m):
+                    sent.append(m)
+                scope = {"type": "http", "method": "GET",
+                         "path": "/.well-known/oauth-authorization-server",
+                         "headers": [], "client": ("1.2.3.4", 1),
+                         "query_string": b"", "scheme": "http",
+                         "server": ("t", 80), "http_version": "1.1"}
+                asyncio.run(g.app(scope, receive, send))
+                status = [m["status"] for m in sent
+                          if m["type"] == "http.response.start"][0]
+                out.append(f"serve={status}")
+                os.write(w, " ".join(out).encode())
+            finally:
+                os._exit(0)
+        os.close(w)
+        data = os.read(r, 4096).decode(); os.close(r)
+        os.waitpid(pid, 0)
+        results.append(data)
+    assert results == ["construct=REFUSED:fork serve=503"] * 2, results
+    # parent still holds the lock: independent process refused
+    env = {**os.environ, "AMOS_GATEWAY_WORKERS": "1",
+           "AMOS_GATEWAY_LOCK_PATH": lock,
+           "AMOS_GATEWAY_STARTUP_GRACE": "0"}
+    second = subprocess.run(
+        [sys.executable, "-c", "from app.gateway import Gateway; Gateway()"],
+        cwd=os.path.join(os.path.dirname(__file__), ".."), env=env,
+        capture_output=True, text=True, timeout=30)
+    assert second.returncode != 0, second.stdout
+    assert "single-process lock" in second.stderr, second.stderr

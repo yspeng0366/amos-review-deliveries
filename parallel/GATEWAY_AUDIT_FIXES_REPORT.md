@@ -31,3 +31,15 @@
 - 测试新增 4：未声明/空/非整数 fail-closed；真实双进程第二进程拒绝；真实 uvicorn --workers 2 启动级负向（无成功 serve + 拒绝日志）；gateway_main 固定 workers=1 且拒参数。保留有界限流与 GA-R3-1 竞态测试。
 - 证据：合跑 A Rev1-4+F+G+审计 61 passed，evidence/gateway_audit_rev3_tests.txt；清单 evidence/MANIFEST_GATEWAY_AUDIT_REV3.sha256；源码 impl-snapshot/app/{gateway,gateway_main,gateway_app}.py + impl-snapshot/tests/{test_gateway_audit_fixes,conftest}.py。
 - 状态：非生产未改生产；CI BLOCKED、PG PARTIAL 如实不变。
+
+## Revision 4（复审 09208e7 GA-R3-1 fork 继承锁修复）
+- 实现 SHA: c15b923a1d619b8dd504736cba5d3471b4af8a53（基线 09ff95d）
+- 问题：pre-fork server（Gunicorn preload）master 先构造 Gateway 持 flock 再 fork，子进程继承 flock fd 与 `_held_locks`，不重新竞争锁、限流/session 内存已分离，多 worker 仍可 serve。
+- 修复：
+  1. `_held_locks` 记录 (fd, owner_pid)；同路径已持锁但 `os.getpid() != owner_pid`（fork 继承）构造期 ValueError fail-closed。子进程不关闭继承 fd（关闭任一 duplicate 会释放父进程 flock）。
+  2. 请求级 fork guard 中间件：实例在父进程构造、fork 后子进程直接 serve 时，pid 与 `_lock_owner_pid` 不一致一律 503 `forked_worker_refused`，不依赖子进程重构。
+  3. 移除 `AMOS_GATEWAY_LOCK_PATH=off` opt-out：显式 off 构造期 ValueError，部署配置误开不能绕过进程隔离。
+  4. Lane A Rev4 并发 refresh 测试的 fork worker 改各自 lock 文件（该测目标是 OAuthStore 原子性；此前靠继承父锁放行，正是本漏洞）。
+- 测试新增 2：真实 fork 双子进程——子进程构造被拒（fork）+ 继承 app serve 503，父锁在子失败后仍有效（独立进程构造仍被单例锁拒绝）；lock_path=off 被拒。
+- 证据：合跑 A Rev1-4+F+G+审计 63 passed，evidence/gateway_audit_rev4_tests.txt；清单 evidence/MANIFEST_GATEWAY_AUDIT_REV4.sha256。
+- 边界如实：flock 只覆盖单机；跨机多副本仍禁止，须共享 limiter/session 后端（未实现）。非生产未改生产；CI BLOCKED、PG PARTIAL 不变。
