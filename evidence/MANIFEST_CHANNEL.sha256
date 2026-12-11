@@ -1,0 +1,3 @@
+ce26dd9ae4151d837e9040d53816e28cebdb369abffe1a48f8edfdfffdbb9219  channel/protocol.py
+76b4c841fdaeede3619aba8bd836259daffbe8efd0c92da390c189af7b2aabc4  channel/tests/test_channel.py
+591cdf4f705faa564066b09b5988741dd9b53f66d72ed3694c40c30fc914aac6  channel/CHANNEL_PROTOCOL.md

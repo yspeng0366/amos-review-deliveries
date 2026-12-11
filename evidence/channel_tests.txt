@@ -1,0 +1,16 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/hatch/workspace/amos-hub-impl/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/hatch/workspace/amos-review-deliveries
+plugins: anyio-4.16.0
+collecting ... collected 6 items
+
+channel/tests/test_channel.py::test_valid_and_chain PASSED               [ 16%]
+channel/tests/test_channel.py::test_verdict_enum_and_sha PASSED          [ 33%]
+channel/tests/test_channel.py::test_replay_nonce_and_idem PASSED         [ 50%]
+channel/tests/test_channel.py::test_unknown_field_and_actor PASSED       [ 66%]
+channel/tests/test_channel.py::test_watcher_scan_dedup PASSED            [ 83%]
+channel/tests/test_channel.py::test_tamper_breaks_chain PASSED           [100%]
+
+============================== 6 passed in 0.44s ===============================
+Python 3.12.3
