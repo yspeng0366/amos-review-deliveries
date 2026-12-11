@@ -12,12 +12,13 @@
   "delivery_sha": "55f8a1a5eba7e2227ecade9d2f6df9f3bd11da76",
   "last_error": null,
   "requested_at": "2026-12-11T13:03:39Z",
-  "result_ref": "REVIEWS/cue-real-closed-loop-rev4-20261211-r1-run-cue-real-closed-loop-rev4-20261211-r1-1.md",
+  "result_ref": null,
   "review_round": 1,
-  "run_id": "run-cue-real-closed-loop-rev4-20261211-r1-1",
+  "run_id": null,
   "schema_version": "1.1",
   "status": "pending",
   "submission": null,
   "task_id": "cue-real-closed-loop-rev4-20261211",
-  "updated_at": "2026-12-11T13:03:39Z"
+  "updated_at": "2026-12-11T13:03:39Z",
+  "review_commit_sha": null
 }
