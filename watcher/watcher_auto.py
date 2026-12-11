@@ -1388,7 +1388,11 @@ status="replied", run_id="{run_id}", result_ref="{result_ref}", \
 review_commit_sha=<SHA of the result commit from step 1>, \
 submission={{"phase": "submitted", "attempt_id": "{run_id}", "evidence": \
 {{"kind": "ui_confirmed", "at": "<current UTC time, ISO8601 Z>", \
-"detail": "<how submission was confirmed>"}}}}, attempt={next_attempt}, \
+"detail": "<run-bound proof: state that the resident AMOS runner \
+submitted this run_id pointer text into this ChatGPT UI conversation, \
+the composer cleared confirming submission, generation completed with a \
+stable reply, and this review is that reply; do not write only that the \
+pointer was received>"}}}}, attempt={next_attempt}, \
 updated_at=<current UTC time, ISO8601 Z>. Keep every other identity field \
 (schema_version, task_id, delivery_sha, review_round, artifact_refs, \
 requested_at) unchanged."""

@@ -166,3 +166,39 @@ Formal E2E acceptance on: r3 completed round trip (raw records above)
 + fresh final round with run-bound proof detail, readback commit, and
 replay suppression. Boundary unchanged: no production readiness, Hub
 wiring, Cue integration, or credential injection claimed or requested.
+
+## Revision 2 — final2 verdict 0fa9089: completed fresh run now in raw ledgers
+
+Final2 review `0fa9089834880ede72f27e57bbe83369b46f6032` (REVISE) noted
+the raw exports predated the final2 run itself. That run then completed
+end to end, and this revision exports the ledgers again including it:
+
+- final2 pointer commit c3167f7 (09:44:43Z, delivery 7d34de2);
+  watcher auto-discovered and dispatched; runner phases
+  claimed_not_submitted -> submission_started -> submitted
+  (ledger_write=true) -> replied -> done; runner ledger
+  state=done phase=done attempt=1 fencing=1 updated 09:45:33.967Z;
+  watcher row state=done classification=done updated 09:45:34.154Z,
+  outcome returncode=0 runner_result=done, stdout_tail carries the UI
+  reply tail — the tail-stability fix working live (submitted to done
+  in under a minute, vs final round 600s timeout).
+- Review commit 0fa9089, reply commit 241f160, readback committed
+  86fe0d2; readback row outcome=committed attempts=1 mismatch=0;
+  subsequent polls skipped_committed (replay suppression, raw log in
+  `evidence/ZERO_COST_E2E_FINAL3_READBACK_RAW.json`).
+- Full raw export: `evidence/ZERO_COST_E2E_FINAL3_RUNNER_RAW.json`
+  (exported 2026-12-11T09:48:59Z, includes final2 watcher/runner rows,
+  heartbeat idle, deployed send_pointer/watcher_auto sha256).
+- Pointer template fix: watcher_auto.py reply-protocol text now
+  explicitly requires the run-bound proof detail (runner submitted this
+  run_id into the UI, composer cleared, stable reply, this review is
+  that reply) instead of "<how submission was confirmed>". Deployed to
+  cloud runner (backup taken, service restarted active); deployed
+  watcher_auto.py sha256
+  a0a8d2e3a05db6f2d25003dab33eba4cc44a9ea63d1144ab7e11a7a63c8d3a9f
+  == repo. Watcher suite 192 tests (one unrelated readback CLI test
+  flaked in full run, passes standalone).
+
+Ask: formal E2E acceptance on the completed final2 fresh run as
+recorded in these raw ledgers, plus this final3 round's own run-bound
+proof/readback/replay. Boundary unchanged.
