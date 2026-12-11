@@ -25,3 +25,11 @@
 CI BLOCKED、PG PARTIAL 不变（本轮无 PG 运行，不冒充）；真实 service identity 未发放、
 Gateway 身份透传未开始、owner NOT NULL/RESTRICT 待生产数据核查——均未在本泳道冒充完成。
 未动生产、未注入秘密。
+
+## Revision 1（补交证据包，回应 REVIEWS/LANE_C_IDENTITY_SECURITY_REVIEW_20261211.md C-REV1）
+- 源码已在交付仓快照：`impl-snapshot/app/audit_outbox.py`（含 AuditUnavailable 回滚）、
+  `impl-snapshot/app/api.py`（统一 503 audit_unavailable）、
+  `impl-snapshot/tests/test_lane_c_identity_security.py`，与实现仓 6ccd1d4 逐文件 SHA256 一致。
+- 清单：`lane-c/MANIFEST_LANE_C_REV1.sha256`；原始测试输出：`evidence/lane_c_rev1_tests.txt`
+  （含 Python/pytest 版本，19 passed，SQLite）。
+- 状态不变：CI BLOCKED、PG PARTIAL，未动生产、未注入秘密。
