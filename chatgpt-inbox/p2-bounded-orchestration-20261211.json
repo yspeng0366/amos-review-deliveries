@@ -8,12 +8,20 @@
     "evidence/MANIFEST_P2_BOUNDED.sha256"
   ],
   "requested_at": "2026-12-11T10:44:45Z",
-  "updated_at": "2026-12-11T10:44:45Z",
-  "status": "pending",
-  "run_id": null,
-  "result_ref": null,
-  "review_commit_sha": null,
-  "attempt": 0,
-  "submission": null,
+  "updated_at": "2026-12-11T10:47:00.408Z",
+  "status": "replied",
+  "run_id": "run-p2-bounded-orchestration-20261211-r1-1",
+  "result_ref": "REVIEWS/p2-bounded-orchestration-20261211-r1-run-p2-bounded-orchestration-20261211-r1-1.md",
+  "review_commit_sha": "6cb888048415e62521e77dfb0204a99b0730c68c",
+  "attempt": 1,
+  "submission": {
+    "phase": "submitted",
+    "attempt_id": "run-p2-bounded-orchestration-20261211-r1-1",
+    "evidence": {
+      "kind": "ui_confirmed",
+      "at": "2026-12-11T10:47:00.408Z",
+      "detail": "The resident AMOS runner submitted this exact run_id pointer text into this ChatGPT UI conversation; the composer cleared confirming submission, generation completed with a stable reply, and this review is that reply."
+    }
+  },
   "last_error": null
 }
