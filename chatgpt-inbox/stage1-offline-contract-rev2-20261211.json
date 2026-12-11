@@ -4,17 +4,25 @@
     "evidence/stage1_targeted.txt",
     "evidence/stage1_combined.txt"
   ],
-  "attempt": 0,
+  "attempt": 1,
   "delivery_sha": "23521f7ebe557955a7752ed6b0973c878f7227ce",
   "last_error": null,
   "requested_at": "2026-12-11T12:13:31Z",
-  "result_ref": null,
-  "review_commit_sha": null,
+  "result_ref": "REVIEWS/stage1-offline-contract-rev2-20261211-r1-run-stage1-offline-contract-rev2-20261211-r1-1.md",
+  "review_commit_sha": "7341844c3a6d6275b9fccd1e3c8c1cf2a6238ffe",
   "review_round": 1,
-  "run_id": null,
+  "run_id": "run-stage1-offline-contract-rev2-20261211-r1-1",
   "schema_version": "1.1",
-  "status": "pending",
-  "submission": null,
+  "status": "replied",
+  "submission": {
+    "phase": "submitted",
+    "attempt_id": "run-stage1-offline-contract-rev2-20261211-r1-1",
+    "evidence": {
+      "kind": "ui_confirmed",
+      "at": "2026-12-11T12:14:55.722Z",
+      "detail": "The resident AMOS runner submitted this run_id pointer text into this ChatGPT UI conversation; the composer cleared, confirming submission; generation completed with a stable reply, and this review is that reply."
+    }
+  },
   "task_id": "stage1-offline-contract-rev2-20261211",
-  "updated_at": "2026-12-11T12:13:31Z"
+  "updated_at": "2026-12-11T12:14:55.722Z"
 }
