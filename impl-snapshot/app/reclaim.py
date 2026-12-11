@@ -95,6 +95,55 @@ def settle_op(db, op_id, worker, generation, new_status, ctx=None,
     db.commit()
     return 1
 
+def claim_remaining_seconds(db, op_id, worker, generation):
+    """Seconds of lease left per DB clock, or None if claim not held
+    (wrong worker/generation, settled, or already expired)."""
+    clk = _clock(db)
+    if db.bind.dialect.name == "postgresql":
+        expr = f"EXTRACT(EPOCH FROM (claim_expires_at - {clk}))"
+    else:
+        expr = f"(julianday(claim_expires_at) - julianday({clk})) * 86400.0"
+    v = db.execute(text(
+        f"SELECT {expr} FROM artifact_reclaim_ops WHERE op_id=:id "
+        f"AND claimed_by=:w AND claim_generation=:g "
+        f"AND status IN ('pending','retryable') AND claim_expires_at > {clk}"),
+        {"id": op_id, "w": worker, "g": generation}).scalar()
+    db.rollback()
+    return float(v) if v is not None else None
+
+def verify_claim_for_external(db, op_id, worker, generation,
+                              min_remaining_seconds=25.0, lease_seconds=60):
+    """C2-I3 gate immediately before every external delete/abort.
+
+    Single conditional UPDATE on the DB clock atomically verifies
+    claimed_by + claim_generation + undecided status + unexpired lease;
+    if remaining lease <= min_remaining_seconds it is renewed in the
+    same update. Expired/taken-over/settled claims match zero rows and
+    the caller must NOT start the external operation.
+    """
+    clk = _clock(db)
+    if db.bind.dialect.name == "postgresql":
+        remaining = f"EXTRACT(EPOCH FROM (claim_expires_at - {clk}))"
+        renew = f"{clk} + (:lease || ' seconds')::interval"
+    else:
+        remaining = f"(julianday(claim_expires_at) - julianday({clk})) * 86400.0"
+        renew = f"datetime({clk}, '+' || :lease || ' seconds')"
+    row = db.execute(text(
+        f"UPDATE artifact_reclaim_ops SET claim_expires_at = "
+        f"CASE WHEN {remaining} > :minrem THEN claim_expires_at ELSE {renew} END, "
+        f"updated_at={clk} WHERE op_id=:id AND claimed_by=:w "
+        f"AND claim_generation=:g AND status IN ('pending','retryable') "
+        f"AND claim_expires_at > {clk} RETURNING claim_expires_at"),
+        {"id": op_id, "w": worker, "g": generation,
+         "minrem": float(min_remaining_seconds),
+         "lease": str(int(lease_seconds))}).scalar()
+    db.commit()
+    if row is None or lease_seconds <= min_remaining_seconds:
+        return False
+    rem = claim_remaining_seconds(db, op_id, worker, generation)
+    return rem is not None and rem > min_remaining_seconds
+
+
 def _external_child(storage, op_type, key, upload_id, q):
     try:
         if op_type == "object_delete":
@@ -140,26 +189,41 @@ def execute_external(storage, op, hard_timeout=20.0):
 
 def run_reclaim(db, storage, prefix="", min_age_seconds=3600, worker=None,
                 hard_timeout=20.0, lease_seconds=60, heartbeat_seconds=15.0,
-                page_limit=500, ctx=None):
-    """One reclaim round. Returns report dict. Fail-closed on enum/DB errors."""
+                page_limit=500, ctx=None, external_margin_seconds=5.0,
+                before_external_hook=None):
+    """One reclaim round. Returns report dict. Fail-closed on enum/DB errors.
+
+    External-call gate (C2-I3): required remaining lease before starting
+    delete/abort is hard_timeout + margin (defaults 20s+5s=25s, §5.3)."""
+    min_remaining = hard_timeout + external_margin_seconds
     worker = worker or uuid.uuid4().hex
     rep = {"objects_seen": 0, "multipart_seen": 0, "candidates": 0, "intents": 0,
            "deleted": 0, "aborted": 0, "already_gone": 0, "failed_retryable": 0,
            "config_errors": 0, "cancelled_ref_found": 0, "skipped_young": 0,
-           "incomplete": False}
+           "claim_lost": 0, "incomplete": False}
     # 1. discovery: exhaust both enumerations before any execution
     objects, multiparts = [], []
     try:
-        cursor = None
+        cursor = None; seen_cursors = set()
         while True:
             page, cursor = storage.list_keys(prefix, cursor, page_limit)
             objects += page
             if not cursor: break
-        cursor = None
+            if cursor in seen_cursors:
+                raise RuntimeError("list_keys cursor cycle (non-advancing marker)")
+            seen_cursors.add(cursor)
+        if len({o["key"] for o in objects}) != len(objects):
+            raise RuntimeError("list_keys duplicate keys across pages")
+        cursor = None; seen_cursors = set()
         while True:
             page, cursor = storage.list_incomplete_multipart(prefix, cursor, page_limit)
             multiparts += page
             if not cursor: break
+            if tuple(cursor) in seen_cursors:
+                raise RuntimeError("list_multipart cursor cycle (non-advancing marker)")
+            seen_cursors.add(tuple(cursor))
+        if len({(m["key"], m["upload_id"]) for m in multiparts}) != len(multiparts):
+            raise RuntimeError("list_multipart duplicate uploads across pages")
         db_now = _now(db)
         refs = {r[0] for r in db.query(Artifact.storage_key)
                 .filter(Artifact.storage_key.isnot(None)).all()}
@@ -222,23 +286,36 @@ def run_reclaim(db, storage, prefix="", min_age_seconds=3600, worker=None,
             if settle_op(db, op_id, worker, gen, "cancelled_ref_found", ctx):
                 rep["cancelled_ref_found"] += 1
             continue
-        stop_hb = threading.Event()
+        stop_hb = threading.Event(); lost_claim = threading.Event()
         def _hb():
             from .db import SessionLocal
             while not stop_hb.wait(heartbeat_seconds):
                 s = SessionLocal()
                 try:
                     if heartbeat(s, op_id, worker, gen, lease_seconds) == 0:
-                        break
+                        lost_claim.set(); break  # propagate loss to main thread
                 except Exception:
-                    break
+                    lost_claim.set(); break
                 finally:
                     s.close()
         hb = threading.Thread(target=_hb, daemon=True); hb.start()
         try:
+            if before_external_hook is not None:
+                before_external_hook(op_id, worker, gen)
+            # C2-I3: no external op unless claim verifiably still ours
+            # with >min_remaining lease (renewing first if short).
+            if lost_claim.is_set() or not verify_claim_for_external(
+                    db, op_id, worker, gen, min_remaining, lease_seconds):
+                rep["skipped_lost_claim"] = rep.get("skipped_lost_claim", 0) + 1
+                continue
             status, detail = execute_external(storage, op, hard_timeout)
         finally:
             stop_hb.set()
+        if lost_claim.is_set():
+            # lost claim mid-execution: discard result (settle would
+            # rowcount=0 anyway); never write result audit.
+            rep["skipped_lost_claim"] = rep.get("skipped_lost_claim", 0) + 1
+            continue
         if status == "completed":
             if settle_op(db, op_id, worker, gen, "completed", ctx, outcome_detail=detail):
                 if op.op_type == "object_delete": rep["deleted"] += 1

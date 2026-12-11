@@ -100,26 +100,89 @@ with TestClient(app, raise_server_exceptions=False) as c:
         r = c.post(f"/chatgpt/v1/tasks/{tid}/cancel", headers={"Authorization": f"Bearer {ctok}"})
         assert r.status_code == 202
     print("PG-28 upload vs cancel both orders: PASS")
-    # PG-29 reclaim R11 dual-worker: A expires, B not yet claimed, A cannot revive/settle
+    # PG-29 reclaim R11 TRUE dual-OS-process fencing (C2-I4): worker A
+    # process claims, pauses past lease expiry (barrier files), resumes:
+    # heartbeat + all three result transitions rowcount=0, no audit;
+    # worker B process then takes over generation+1 and completes with
+    # exactly one result audit. Second round: B takes over first, then
+    # A's late heartbeat/settle are discarded.
+    import json as _json
+    def worker_code(op_id, worker, lease, ready, go, mode):
+        return f"""
+import os, json, time
+os.environ.setdefault("AMOS_PEPPER_V1", "test-pepper-not-a-real-secret")
+from app.db import SessionLocal
+from app.reclaim import claim_op, heartbeat, settle_op
+db = SessionLocal()
+out = {{}}
+if "{mode}" == "claim_pause_resume":
+    gen = claim_op(db, "{op_id}", "{worker}", lease_seconds={lease})
+    out["gen"] = gen
+    open("{ready}", "w").write(str(gen))
+    while not os.path.exists("{go}"): time.sleep(0.02)
+    out["heartbeat"] = heartbeat(db, "{op_id}", "{worker}", gen)
+    out["settles"] = [settle_op(db, "{op_id}", "{worker}", gen, st)
+                      for st in ("completed", "retryable", "cancelled_ref_found")]
+elif "{mode}" == "claim_settle":
+    gen = claim_op(db, "{op_id}", "{worker}", lease_seconds={lease})
+    out["gen"] = gen
+    out["settle"] = settle_op(db, "{op_id}", "{worker}", gen, "completed") if gen else None
+print("WORKER_RESULT", json.dumps(out))
+"""
+    def run_worker(op_id, worker, lease, mode, ready=None, go=None):
+        proc = spawn(worker_code(op_id, worker, lease, ready or "", go or "", mode))
+        return proc
+    def finish(proc):
+        out, err = proc.communicate(timeout=90)
+        assert proc.returncode == 0, (out, err)
+        line = [l for l in out.splitlines() if l.startswith("WORKER_RESULT")][-1]
+        return _json.loads(line.split(" ", 1)[1])
+    def wait_file(path):
+        for _ in range(250):
+            if os.path.exists(path): return
+            time.sleep(0.1)
+        raise AssertionError(f"barrier {path} not reached")
+    def completed_audits(op_id):
+        db.expire_all()
+        n = len([o for o in db.query(AuditOutbox).all()
+                 if (o.payload or {}).get("action") == "artifact.orphan_reclaim.completed"
+                 and (o.payload or {}).get("resource_id") == op_id])
+        db.rollback(); return n
+    # round 1: A expires, B not yet claimed, A resumes first
     op = ArtifactReclaimOp(op_type="object_delete", storage_key="x/y", status="pending")
     db.add(op); db.commit(); op_id = op.op_id
-    gen = claim_op(db, op_id, "workerA", lease_seconds=2)
-    assert gen == 1
-    time.sleep(2.5)  # DB clock expiry
-    assert heartbeat(db, op_id, "workerA", gen) == 0
-    for st in ("completed", "retryable", "cancelled_ref_found"):
-        assert settle_op(db, op_id, "workerA", gen, st) == 0
-    gen2 = claim_op(db, op_id, "workerB", lease_seconds=60)
-    assert gen2 == 2
-    assert settle_op(db, op_id, "workerA", gen, "completed") == 0
-    assert settle_op(db, op_id, "workerB", gen2, "completed") == 1
-    db.expire_all()
-    audits = [o for o in db.query(AuditOutbox).all()
-              if (o.payload or {}).get("action") == "artifact.orphan_reclaim.completed"
-              and (o.payload or {}).get("resource_id") == op_id]
-    assert len(audits) == 1, len(audits)
-    db.rollback()
-    print("PG-29 reclaim same-gen expiry fencing + gen+1 takeover, one audit: PASS")
+    ready, go = f"/tmp/pgc2_a_ready_{uuid.uuid4().hex}", f"/tmp/pgc2_a_go_{uuid.uuid4().hex}"
+    pa = run_worker(op_id, "workerA", 2, "claim_pause_resume", ready, go)
+    wait_file(ready); assert open(ready).read() == "1"
+    time.sleep(2.6)  # DB clock_timestamp() passes claim_expires_at
+    open(go, "w").write("go")
+    ra = finish(pa)
+    assert ra == {"gen": 1, "heartbeat": 0, "settles": [0, 0, 0]}, ra
+    db.expire_all(); o = db.get(ArtifactReclaimOp, op_id)
+    assert o.status == "pending" and o.claim_generation == 1; db.rollback()
+    assert completed_audits(op_id) == 0
+    rb = finish(run_worker(op_id, "workerB", 60, "claim_settle"))
+    assert rb == {"gen": 2, "settle": 1}, rb
+    assert completed_audits(op_id) == 1
+    print("PG-29a dual-process: A expired heartbeat/3 settles rowcount=0 no audit,"
+          " B gen+1 completes exactly one audit: PASS", ra, rb)
+    # round 2: B takes over + completes before A resumes (late A discarded)
+    op = ArtifactReclaimOp(op_type="object_delete", storage_key="x/z", status="pending")
+    db.add(op); db.commit(); op_id = op.op_id
+    ready, go = f"/tmp/pgc2_a_ready_{uuid.uuid4().hex}", f"/tmp/pgc2_a_go_{uuid.uuid4().hex}"
+    pa = run_worker(op_id, "workerA", 2, "claim_pause_resume", ready, go)
+    wait_file(ready)
+    time.sleep(2.6)
+    rb = finish(run_worker(op_id, "workerB", 60, "claim_settle"))
+    assert rb == {"gen": 2, "settle": 1}, rb
+    open(go, "w").write("go")
+    ra = finish(pa)
+    assert ra == {"gen": 1, "heartbeat": 0, "settles": [0, 0, 0]}, ra
+    assert completed_audits(op_id) == 1
+    db.expire_all(); o = db.get(ArtifactReclaimOp, op_id)
+    assert o.status == "completed" and o.claimed_by == "workerB"; db.rollback()
+    print("PG-29b dual-process: B takeover first, A late heartbeat/settles"
+          " discarded, exactly one audit: PASS", ra, rb)
     # PG-30 partial unique index negative + NULL keys coexist
     tid, cl = mk_running()
     a1 = Artifact(task_id=tid, filename="a", idempotency_key="dup")
@@ -159,7 +222,7 @@ with TestClient(app, raise_server_exceptions=False) as c:
     print("PG-31 SIGKILL after put pre-commit orphan reclaimed exactly: PASS", rep)
     # PG-32 50MB real HTTP upload + constants
     from app import p0c_artifacts as pa
-    assert (pa.RECEIVE_DEADLINE, pa.IDLE_TIMEOUT, pa.TOTAL_DEADLINE, pa.PROCESS_BUDGET) == (120, 15, 150, 10)
+    assert (pa.RECEIVE_DEADLINE, pa.IDLE_TIMEOUT, pa.TOTAL_DEADLINE, pa.PROCESS_BUDGET, pa.SEND_DEADLINE) == (120, 15, 150, 10, 120)
     tid, cl = mk_running()
     big = b"\x89PNG\r\n\x1a\n" + b"y" * (50 * 1024 * 1024 - 8)
     with TestClient(app, raise_server_exceptions=False) as c:
@@ -169,7 +232,7 @@ with TestClient(app, raise_server_exceptions=False) as c:
                          "idempotency_key": uuid.uuid4().hex, "content_type": "image/png"},
                    headers={"Authorization": f"Bearer {mtok}"})
         assert r.status_code == 201 and r.json()["size_bytes"] == len(big), r.text[:200]
-    print("PG-32 50MB HTTP upload + timeout constants 120/15/150/10: PASS")
+    print("PG-32 50MB HTTP upload + timeout constants recv120/idle15/total150/proc10/send120: PASS")
     db.close()
     print("P0C2 PG SCENARIOS ALL PASS")
 

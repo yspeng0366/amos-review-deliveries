@@ -21,6 +21,10 @@ class StorageRetryableError(StorageError):
 class StorageConfigError(StorageError):
     """AccessDenied / missing bucket etc: not auto-recoverable."""
 
+class StorageEnumerationError(StorageError):
+    """Malformed/incomplete S3 listing: caller must fail closed
+    (whole reclaim round incomplete, zero delete/abort)."""
+
 class LocalStorage:
     name = "local"
     def __init__(self, root: str):
@@ -55,6 +59,9 @@ class LocalStorage:
     # --- P0-C2 streaming interface ---
     def put_stream(self, key, spool_path, size_bytes, sha256):
         import shutil, uuid as _uuid
+        _delay = float(os.environ.get("AMOS_TEST_PUT_DELAY_S", "0") or 0)
+        if _delay > 0:
+            import time as _t; _t.sleep(_delay)  # test-only slow-storage injection
         p = self._path(key); p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.parent / f".tmp-{_uuid.uuid4().hex}"
         try:
@@ -121,6 +128,38 @@ def _sigv4_headers(method: str, host: str, canonical_uri: str, body: bytes,
                                 f"SignedHeaders={signed}, Signature={signature}")
     return headers
 
+# --- S3 XML parsing (C2-I5/I6): standard parser, fail-closed ---
+def _xml_root(content: bytes, what: str):
+    import xml.etree.ElementTree as ET
+    try:
+        return ET.fromstring(content)
+    except Exception as e:
+        raise StorageEnumerationError(f"minio {what}: malformed XML") from e
+
+def _local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+def _child_text(elem, name):
+    found = [ch for ch in elem if _local(ch.tag) == name]
+    if len(found) > 1:
+        raise StorageEnumerationError(f"minio: duplicate <{name}> element")
+    return found[0].text if found else None
+
+def _children(elem, name):
+    return [ch for ch in elem if _local(ch.tag) == name]
+
+def _is_truncated(root, what):
+    v = _child_text(root, "IsTruncated")
+    if v is None or v.strip().lower() not in ("true", "false"):
+        raise StorageEnumerationError(f"minio {what}: missing/invalid IsTruncated")
+    return v.strip().lower() == "true"
+
+def _parse_s3_time_strict(s, what):
+    dt = _parse_s3_time(s) if s else None
+    if dt is None:
+        raise StorageEnumerationError(f"minio {what}: invalid timestamp")
+    return dt
+
 class MinioStorage:
     name = "minio"
     def __init__(self, endpoint: str, bucket: str, access_key: str, secret_key: str,
@@ -183,12 +222,10 @@ class MinioStorage:
 
     # --- P0-C2 streaming interface (S3 multipart, SigV4 REST) ---
     def put_stream(self, key, spool_path, size_bytes, sha256):
-        import re as _re
         r = self._request("POST", key, b"", {"uploads": ""})
         if r.status_code != 200: self._classify(r, "create-multipart")
-        m = _re.search(r"<UploadId>([^<]+)</UploadId>", r.text)
-        if not m: raise StorageError("minio create-multipart: no UploadId")
-        upload_id = m.group(1)
+        upload_id = _child_text(_xml_root(r.content, "create-multipart"), "UploadId")
+        if not upload_id: raise StorageError("minio create-multipart: no UploadId")
         # test barrier: simulate crash point after multipart creation
         barrier = os.environ.get("AMOS_TEST_MULTIPART_BARRIER_FILE")
         parts = []
@@ -209,12 +246,16 @@ class MinioStorage:
                         import time as _t; _t.sleep(3600)  # killed by test
             if not parts:  # zero-byte never reaches here (422 earlier); guard
                 raise StorageError("minio put_stream: empty spool")
+            from xml.sax.saxutils import escape as _xesc
             xml = ("<CompleteMultipartUpload>" + "".join(
-                f"<Part><PartNumber>{n}</PartNumber><ETag>{e}</ETag></Part>"
+                f"<Part><PartNumber>{n}</PartNumber><ETag>{_xesc(e)}</ETag></Part>"
                 for n, e in parts) + "</CompleteMultipartUpload>").encode()
             cr = self._request("POST", key, xml, {"uploadId": upload_id})
-            if cr.status_code != 200 or b"<Error>" in cr.content:
+            if cr.status_code != 200:
                 self._classify(cr, "complete-multipart")
+            if cr.content.strip():
+                if _local(_xml_root(cr.content, "complete-multipart").tag) == "Error":
+                    self._classify(cr, "complete-multipart")
         except BaseException:
             try: self.abort_multipart(key, upload_id)
             except Exception: pass  # recorded by caller; ledger reclaims
@@ -245,43 +286,57 @@ class MinioStorage:
         return gen()
 
     def list_keys(self, prefix="", cursor=None, limit=500):
-        import re as _re
         q = {"list-type": "2", "prefix": prefix, "max-keys": str(limit)}
         if cursor: q["continuation-token"] = cursor
         r = self._request("GET", "", b"", q)
         if r.status_code != 200: self._classify(r, "list-objects")
+        root = _xml_root(r.content, "list-objects")
+        if _local(root.tag) == "Error":
+            raise StorageEnumerationError("minio list-objects: Error document")
         items = []
-        for block in _re.findall(r"<Contents>(.*?)</Contents>", r.text, _re.S):
-            k = _re.search(r"<Key>([^<]+)</Key>", block)
-            s = _re.search(r"<Size>(\d+)</Size>", block)
-            lm = _re.search(r"<LastModified>([^<]+)</LastModified>", block)
-            if not k: continue
-            items.append({"key": k.group(1), "size_bytes": int(s.group(1)) if s else None,
-                          "last_modified": _parse_s3_time(lm.group(1)) if lm else None})
-        nxt = _re.search(r"<NextContinuationToken>([^<]+)</NextContinuationToken>", r.text)
-        truncated = "<IsTruncated>true</IsTruncated>" in r.text
-        return items, (nxt.group(1) if truncated and nxt else None)
+        for block in _children(root, "Contents"):
+            k = _child_text(block, "Key")
+            sz = _child_text(block, "Size"); lm = _child_text(block, "LastModified")
+            if not k or sz is None or not sz.isdigit() or not lm:
+                raise StorageEnumerationError("minio list-objects: malformed Contents entry")
+            items.append({"key": k, "size_bytes": int(sz),
+                          "last_modified": _parse_s3_time_strict(lm, "list-objects")})
+        kc = _child_text(root, "KeyCount")
+        if kc is not None and (not kc.isdigit() or int(kc) != len(items)):
+            raise StorageEnumerationError(
+                "minio list-objects: KeyCount mismatch (page omission)")
+        if not _is_truncated(root, "list-objects"):
+            return items, None
+        nxt = _child_text(root, "NextContinuationToken")
+        if not nxt or nxt == cursor or not items:
+            raise StorageEnumerationError(
+                "minio list-objects: truncated without advancing continuation token")
+        return items, nxt
 
     def list_incomplete_multipart(self, prefix="", cursor=None, limit=500):
-        import re as _re
         q = {"uploads": "", "prefix": prefix, "max-uploads": str(limit)}
         if cursor:
             q["key-marker"], q["upload-id-marker"] = cursor
         r = self._request("GET", "", b"", q)
         if r.status_code != 200: self._classify(r, "list-multipart")
+        root = _xml_root(r.content, "list-multipart")
+        if _local(root.tag) == "Error":
+            raise StorageEnumerationError("minio list-multipart: Error document")
         items = []
-        for block in _re.findall(r"<Upload>(.*?)</Upload>", r.text, _re.S):
-            k = _re.search(r"<Key>([^<]+)</Key>", block)
-            u = _re.search(r"<UploadId>([^<]+)</UploadId>", block)
-            ini = _re.search(r"<Initiated>([^<]+)</Initiated>", block)
-            if k and u:
-                items.append({"key": k.group(1), "upload_id": u.group(1),
-                              "initiated_at": _parse_s3_time(ini.group(1)) if ini else None})
-        truncated = "<IsTruncated>true</IsTruncated>" in r.text
-        nk = _re.search(r"<NextKeyMarker>([^<]+)</NextKeyMarker>", r.text)
-        nu = _re.search(r"<NextUploadIdMarker>([^<]+)</NextUploadIdMarker>", r.text)
-        nxt = (nk.group(1), nu.group(1)) if truncated and nk and nu else None
-        return items, nxt
+        for block in _children(root, "Upload"):
+            k = _child_text(block, "Key"); u = _child_text(block, "UploadId")
+            ini = _child_text(block, "Initiated")
+            if not k or not u or not ini:
+                raise StorageEnumerationError("minio list-multipart: malformed Upload entry")
+            items.append({"key": k, "upload_id": u,
+                          "initiated_at": _parse_s3_time_strict(ini, "list-multipart")})
+        if not _is_truncated(root, "list-multipart"):
+            return items, None
+        nk = _child_text(root, "NextKeyMarker"); nu = _child_text(root, "NextUploadIdMarker")
+        if not nk or not nu or not items or (cursor and (nk, nu) <= tuple(cursor)):
+            raise StorageEnumerationError(
+                "minio list-multipart: truncated without advancing markers")
+        return items, (nk, nu)
 
     def abort_multipart(self, key, upload_id):
         r = self._request("DELETE", key, b"", {"uploadId": upload_id})

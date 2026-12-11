@@ -1,34 +1,53 @@
-"""P0-C2 Artifact upload/download (scheme Rev5).
+"""P0-C2 Artifact upload/download (scheme Rev5, implementation Rev2).
 
-Auth-before-body ASGI middleware for upload; spool receive with
-120s/idle-15s/150s budgets (contract addendum); magic check;
-seven-tuple + idempotency inside task row lock; download
-verify-then-send via bounded spool.
+Auth-before-body ASGI middleware for upload; deadlines (contract
+addendum, C2-I1): upload body receive 120s + idle 15s, processing
+10s covering magic check, row-lock wait, storage write, metadata and
+audit commit, total request 150s; download verify spool inside the
+10s processing budget, byte sending 120s, total 150s. Timeout /
+disconnect cleans spools and never leaves half-visible metadata
+(commit-then-timeout retries with the same idempotency key -> 200).
+Content validation is streaming/bounded-memory for every MIME (C2-I2).
 """
-import asyncio, hashlib, json, os, re, tempfile, threading, time, uuid
-from datetime import datetime, timezone
+import asyncio, codecs, hashlib, json, os, re, tempfile, threading, time, uuid
 from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from starlette.responses import Response
 from .db import get_db, SessionLocal
 from .models import Artifact, Task
 from .principal_auth import authenticate, require_principal
 from .audit_outbox import enqueue
-from .lease import validate_lease, deny, EXT, aware
+from .lease import validate_lease, deny, aware
 from .artifacts import _default_storage
 
 router = APIRouter()
 MAX_BYTES = 50 * 1024 * 1024
-RECEIVE_DEADLINE = float(os.environ.get("ARTIFACT_RECEIVE_DEADLINE_S", "120"))
-IDLE_TIMEOUT = float(os.environ.get("ARTIFACT_IDLE_TIMEOUT_S", "15"))
-TOTAL_DEADLINE = float(os.environ.get("ARTIFACT_TOTAL_DEADLINE_S", "150"))
-PROCESS_BUDGET = float(os.environ.get("ARTIFACT_PROCESS_BUDGET_S", "10"))
+# Frozen contract values (addendum); env overrides exist so tests can
+# shorten deadlines, production defaults are the contract numbers.
+RECEIVE_DEADLINE = 120.0
+IDLE_TIMEOUT = 15.0
+TOTAL_DEADLINE = 150.0
+PROCESS_BUDGET = 10.0
+SEND_DEADLINE = 120.0
 SPOOL_TOTAL_MAX = int(os.environ.get("ARTIFACT_SPOOL_TOTAL_MAX", str(512 * 1024 * 1024)))
 UPLOAD_RE = re.compile(r"^/muse/v1/tasks/([^/]+)/artifacts$")
+DOWNLOAD_RE = re.compile(r"^/chatgpt/v1/artifacts/([^/]+)/download$")
 ALLOWED_FIELDS = {"file", "lease_id", "fencing_token", "idempotency_key", "content_type"}
+
+def _deadline(env, default):
+    try:
+        return float(os.environ.get(env, default))
+    except ValueError:
+        return float(default)
+def receive_deadline(): return _deadline("ARTIFACT_RECEIVE_DEADLINE_S", RECEIVE_DEADLINE)
+def idle_timeout(): return _deadline("ARTIFACT_IDLE_TIMEOUT_S", IDLE_TIMEOUT)
+def total_deadline(): return _deadline("ARTIFACT_TOTAL_DEADLINE_S", TOTAL_DEADLINE)
+def process_budget(): return _deadline("ARTIFACT_PROCESS_BUDGET_S", PROCESS_BUDGET)
+def send_deadline(): return _deadline("ARTIFACT_SEND_DEADLINE_S", SEND_DEADLINE)
 
 _storage_override = None
 def get_storage():
@@ -47,7 +66,6 @@ def _spool_total():
         except OSError: pass
     return total
 
-# concurrency slots (in-process bound; DB rate limit is cross-process)
 _slots_lock = threading.Lock()
 _slots = {"global": 0, "per": {}}
 GLOBAL_SLOTS = int(os.environ.get("ARTIFACT_UPLOAD_GLOBAL_SLOTS", "4"))
@@ -74,14 +92,24 @@ async def _send_json(send, status, code, headers=None):
     await send({"type": "http.response.start", "status": status, "headers": hdrs})
     await send({"type": "http.response.body", "body": body})
 
+class _TotalDeadlineExceeded(Exception):
+    pass
+
 class UploadAuthMiddleware:
-    """Pure ASGI: authenticate + scope + rate + CL precheck BEFORE body read."""
+    """Pure ASGI: upload auth+scope+rate+CL precheck BEFORE body read;
+    receive/idle/total deadlines on upload, total deadline on download."""
     def __init__(self, app):
         self.app = app
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or scope.get("method") != "POST" \
-                or not UPLOAD_RE.match(scope.get("path", "")):
+        if scope["type"] != "http":
             return await self.app(scope, receive, send)
+        path = scope.get("path", "")
+        if scope.get("method") == "GET" and DOWNLOAD_RE.match(path):
+            return await self._download(scope, receive, send)
+        if scope.get("method") != "POST" or not UPLOAD_RE.match(path):
+            return await self.app(scope, receive, send)
+        req_start = time.monotonic()
+        scope["amos_request_start"] = req_start
         headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
         authorization = headers.get("authorization")
         db = SessionLocal()
@@ -97,7 +125,6 @@ class UploadAuthMiddleware:
                 if not self._audit_denied(db, authorization, "forbidden", ctx):
                     return await _send_json(send, 503, "audit_unavailable")
                 return await _send_json(send, 403, "forbidden")
-            # rate limit 120/min generic (cross-process bucket, own limit env)
             from .rate_limit import check_claim_rate
             try:
                 os.environ.setdefault("CLAIM_RATE_LIMIT_PER_MIN", "120")
@@ -117,10 +144,13 @@ class UploadAuthMiddleware:
         finally:
             db.close()
         scope["amos_principal"] = ctx
-        start = time.monotonic(); state = {"bytes": 0, "last": start, "over": False}
+        recv_dl, idle_dl, total_dl = receive_deadline(), idle_timeout(), total_deadline()
+        state = {"bytes": 0, "last": req_start, "over": False, "started": False}
         async def wrapped_receive():
-            remaining = min(RECEIVE_DEADLINE - (time.monotonic() - start),
-                            IDLE_TIMEOUT - (time.monotonic() - state["last"]))
+            now = time.monotonic()
+            remaining = min(recv_dl - (now - req_start),
+                            idle_dl - (now - state["last"]),
+                            total_dl - (now - req_start))
             if remaining <= 0:
                 raise TimeoutError("receive_deadline")
             msg = await asyncio.wait_for(receive(), timeout=remaining)
@@ -130,16 +160,61 @@ class UploadAuthMiddleware:
                 if state["bytes"] > MAX_BYTES + 1024 * 1024:
                     state["over"] = True
                     raise OverflowError("payload_too_large")
+            elif msg["type"] == "http.disconnect":
+                raise ConnectionError("client_disconnect")
             return msg
+        async def wrapped_send(msg):
+            if msg["type"] == "http.response.start":
+                state["started"] = True
+            await send(msg)
         scope["amos_receive_state"] = state
         try:
-            await self.app(scope, wrapped_receive, send)
+            remaining_total = total_dl - (time.monotonic() - req_start)
+            if remaining_total <= 0:
+                raise TimeoutError("total_deadline")
+            await asyncio.wait_for(self.app(scope, wrapped_receive, wrapped_send),
+                                   timeout=remaining_total)
         except OverflowError:
-            await _send_json(send, 413, "payload_too_large")
+            if not state["started"]:
+                await _send_json(send, 413, "payload_too_large")
         except (TimeoutError, asyncio.TimeoutError):
-            await _send_json(send, 408, "receive_timeout")
+            if not state["started"]:
+                try:
+                    await _send_json(send, 408, "request_timeout")
+                except Exception:
+                    pass
+        except ConnectionError:
+            pass  # client gone; endpoint finally-blocks clean spool
         finally:
             _release_slot(ctx.principal_id)
+
+    async def _download(self, scope, receive, send):
+        """C2-I1: download byte-send deadline (120s) + total (150s).
+
+        Every ASGI send is bounded by the remaining send/total budget; a
+        stalled client raises TimeoutError into the response object, whose
+        background/finally cleanup deletes the verify spool. Client
+        disconnect propagates the same way.
+        """
+        req_start = time.monotonic()
+        scope["amos_request_start"] = req_start
+        total_dl, send_dl = total_deadline(), send_deadline()
+        state = {"send_start": None}
+        async def wrapped_send(msg):
+            now = time.monotonic()
+            if msg["type"] == "http.response.start" and state["send_start"] is None:
+                state["send_start"] = now
+            remaining = total_dl - (now - req_start)
+            if state["send_start"] is not None:
+                remaining = min(remaining, send_dl - (now - state["send_start"]))
+            if remaining <= 0:
+                raise TimeoutError("download_send_deadline")
+            await asyncio.wait_for(send(msg), timeout=remaining)
+        try:
+            await asyncio.wait_for(self.app(scope, receive, wrapped_send),
+                                   timeout=max(total_dl, 0.001))
+        except (TimeoutError, asyncio.TimeoutError, ConnectionError):
+            pass  # connection aborted; spool cleanup in response finally
 
     @staticmethod
     def _audit_denied(db, authorization, code, ctx):
@@ -170,6 +245,218 @@ def content_disposition(filename):
 
 BINARY_MAGICS = [b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"%PDF-", b"PK\x03\x04",
                  b"PK\x05\x06", b"\x7fELF", b"MZ"]
+
+def _validate_text_stream(spool_path, chunk_size=262144):
+    dec = codecs.getincrementaldecoder("utf-8")("strict")
+    with open(spool_path, "rb") as f:
+        while True:
+            chunk = f.read(chunk_size)
+            if not chunk:
+                break
+            if b"\x00" in chunk:
+                raise ValueError("nul in text")
+            dec.decode(chunk)
+    dec.decode(b"", final=True)
+
+# --- C2-I2: streaming JSON validator (bounded memory) ---
+# Incremental byte-level grammar check: never materialises the document,
+# a string, or a number token. Stack depth is capped; chunk size 64KB.
+_JSON_MAX_DEPTH = 512
+_STR_SPECIAL = re.compile(rb'["\\\x00-\x1f]')
+
+class _JsonStreamValidator:
+    def __init__(self):
+        self.stack = []          # '{' or '['
+        self.state = "value"     # value|key|colon|comma_or_end|done
+        self.in_string = False
+        self.string_is_key = False
+        self.escape = False
+        self.unicode_left = 0
+        self.literal = None      # remaining expected bytes of true/false/null
+        self.number_state = None
+        self.decoder = codecs.getincrementaldecoder("utf-8")("strict")
+
+    def _bad(self):
+        raise ValueError("invalid json")
+
+    def _value_done(self):
+        self.state = "comma_or_end" if self.stack else "done"
+
+    def feed(self, chunk: bytes):
+        self.decoder.decode(chunk)  # UTF-8 validity, output discarded (bounded)
+        i, n = 0, len(chunk)
+        while i < n:
+            if self.in_string:
+                if self.unicode_left:
+                    c = chunk[i:i+1]
+                    if c not in b"0123456789abcdefABCDEF":
+                        self._bad()
+                    self.unicode_left -= 1; i += 1; continue
+                if self.escape:
+                    c = chunk[i:i+1]; i += 1; self.escape = False
+                    if c == b"u":
+                        self.unicode_left = 4
+                    elif c not in b'"\\/bfnrt':
+                        self._bad()
+                    continue
+                m = _STR_SPECIAL.search(chunk, i)
+                if m is None:
+                    return
+                c = chunk[m.start():m.start()+1]; i = m.start() + 1
+                if c == b'"':
+                    self.in_string = False
+                    if self.string_is_key:
+                        self.state = "colon"
+                    else:
+                        self._value_done()
+                elif c == b"\\":
+                    self.escape = True
+                else:
+                    self._bad()  # raw control char in string
+                continue
+            if self.literal is not None:
+                take = min(len(self.literal), n - i)
+                if chunk[i:i+take] != self.literal[:take]:
+                    self._bad()
+                self.literal = self.literal[take:]; i += take
+                if not self.literal:
+                    self.literal = None; self._value_done()
+                continue
+            if self.number_state is not None:
+                i = self._feed_number(chunk, i)
+                continue
+            c = chunk[i:i+1]; i += 1
+            if c in b" \t\n\r":
+                continue
+            if self.state == "value":
+                if c == b"{":
+                    self._push("{"); self.state = "key_or_end"
+                elif c == b"[":
+                    self._push("["); self.state = "value_or_end"
+                elif c == b'"':
+                    self.in_string = True; self.string_is_key = False
+                elif c == b"t":
+                    self.literal = b"rue"
+                elif c == b"f":
+                    self.literal = b"alse"
+                elif c == b"n":
+                    self.literal = b"ull"
+                elif c == b"-" or c.isdigit():
+                    self.number_state = "start"
+                    i = self._feed_number(chunk, i - 1)
+                else:
+                    self._bad()
+            elif self.state == "value_or_end":
+                if c == b"]" and self.stack and self.stack[-1] == "[":
+                    self.stack.pop(); self._value_done()
+                else:
+                    i -= 1; self.state = "value"
+            elif self.state == "key_or_end":
+                if c == b"}" and self.stack and self.stack[-1] == "{":
+                    self.stack.pop(); self._value_done()
+                elif c == b'"':
+                    self.in_string = True; self.string_is_key = True
+                else:
+                    self._bad()
+            elif self.state == "key":
+                if c == b'"':
+                    self.in_string = True; self.string_is_key = True
+                else:
+                    self._bad()
+            elif self.state == "colon":
+                if c != b":":
+                    self._bad()
+                self.state = "value"
+            elif self.state == "comma_or_end":
+                top = self.stack[-1] if self.stack else None
+                if c == b"," and top == "{":
+                    self.state = "key"
+                elif c == b"," and top == "[":
+                    self.state = "value"
+                elif c == b"}" and top == "{":
+                    self.stack.pop(); self._value_done()
+                elif c == b"]" and top == "[":
+                    self.stack.pop(); self._value_done()
+                else:
+                    self._bad()
+            else:  # done: only whitespace may follow
+                self._bad()
+
+    def _push(self, ch):
+        if len(self.stack) >= _JSON_MAX_DEPTH:
+            self._bad()
+        self.stack.append(ch)
+
+    def _feed_number(self, chunk, i):
+        # states: start, minus, zero, int, frac_dot, frac, exp, exp_sign, exp_digits
+        n = len(chunk)
+        while i < n:
+            c = chunk[i:i+1]; st = self.number_state
+            if st == "start":
+                if c == b"-": self.number_state = "minus"
+                elif c == b"0": self.number_state = "zero"
+                elif c.isdigit(): self.number_state = "int"
+                else: self._bad()
+            elif st == "minus":
+                if c == b"0": self.number_state = "zero"
+                elif c.isdigit() and c != b"0": self.number_state = "int"
+                else: self._bad()
+            elif st == "zero":
+                if c == b".": self.number_state = "frac_dot"
+                elif c in b"eE": self.number_state = "exp"
+                else: break
+            elif st == "int":
+                if c.isdigit(): pass
+                elif c == b".": self.number_state = "frac_dot"
+                elif c in b"eE": self.number_state = "exp"
+                else: break
+            elif st == "frac_dot":
+                if c.isdigit(): self.number_state = "frac"
+                else: self._bad()
+            elif st == "frac":
+                if c.isdigit(): pass
+                elif c in b"eE": self.number_state = "exp"
+                else: break
+            elif st == "exp":
+                if c in b"+-": self.number_state = "exp_sign"
+                elif c.isdigit(): self.number_state = "exp_digits"
+                else: self._bad()
+            elif st == "exp_sign":
+                if c.isdigit(): self.number_state = "exp_digits"
+                else: self._bad()
+            elif st == "exp_digits":
+                if not c.isdigit(): break
+            i += 1
+        else:
+            return i
+        # terminator byte not consumed; number must be in a complete state
+        if self.number_state not in ("zero", "int", "frac", "exp_digits"):
+            self._bad()
+        self.number_state = None
+        self._value_done()
+        return i
+
+    def finish(self):
+        self.decoder.decode(b"", final=True)
+        if self.number_state is not None:
+            if self.number_state not in ("zero", "int", "frac", "exp_digits"):
+                self._bad()
+            self.number_state = None; self._value_done()
+        if self.in_string or self.literal is not None or self.stack \
+                or self.state != "done":
+            self._bad()
+
+def validate_json_stream(spool_path):
+    v = _JsonStreamValidator()
+    with open(spool_path, "rb") as f:
+        while True:
+            chunk = f.read(64 * 1024)
+            if not chunk:
+                break
+            v.feed(chunk)
+    v.finish()
+
+
 def check_content(declared, spool_path, size):
     ct = (declared or "").split(";")[0].strip().lower()
     with open(spool_path, "rb") as f:
@@ -185,19 +472,13 @@ def check_content(declared, spool_path, size):
         if not (head.startswith(b"PK\x03\x04") or head.startswith(b"PK\x05\x06")): bad()
     elif ct == "application/json":
         try:
-            with open(spool_path, "rb") as f:
-                json.loads(f.read().decode("utf-8"))
+            validate_json_stream(spool_path)
         except Exception: bad()
     elif ct.startswith("text/") and len(ct) > 5:
         if any(head.startswith(m) for m in BINARY_MAGICS): bad()
         try:
-            with open(spool_path, "rb") as f:
-                while True:
-                    chunk = f.read(1024 * 1024)
-                    if not chunk: break
-                    if b"\x00" in chunk: bad()
-                    chunk.decode("utf-8")
-        except UnicodeDecodeError: bad()
+            _validate_text_stream(spool_path)
+        except Exception: bad()
     else:
         bad()
     return ct
@@ -207,12 +488,30 @@ def _art_out(a):
             "content_type": a.media_type, "size_bytes": a.size_bytes, "sha256": a.sha256,
             "created_at": aware(a.created_at).isoformat() if a.created_at else None}
 
+class _ProcessBudgetExceeded(Exception):
+    pass
+
+def _check_budget(proc_start):
+    if time.monotonic() - proc_start > process_budget():
+        raise _ProcessBudgetExceeded()
+
+def _bound_db_timeouts(db, proc_start):
+    """Bound lock/statement waits by the remaining processing budget
+    so the metadata+audit commit cannot run past it unbounded."""
+    remaining_ms = max(int((process_budget() - (time.monotonic() - proc_start)) * 1000), 1)
+    if db.bind.dialect.name == "postgresql":
+        db.execute(text(f"SET LOCAL lock_timeout = '{min(5000, remaining_ms)}ms'"))
+        db.execute(text(f"SET LOCAL statement_timeout = '{remaining_ms}ms'"))
+    else:
+        db.execute(text(f"PRAGMA busy_timeout = {remaining_ms}"))
+
 @router.post("/muse/v1/tasks/{task_id}/artifacts", status_code=201)
 async def upload_artifact(task_id: str, request: Request, db: Session = Depends(get_db)):
     ctx = request.scope.get("amos_principal")
     if ctx is None:  # middleware bypassed (should not happen): fail closed
         raise HTTPException(401, detail={"code": "unauthorized"})
-    form = await request.form()
+    form = await request.form()  # body receive complete after this
+    proc_start = time.monotonic()  # 10s processing budget starts here
     extra = set(form.keys()) - ALLOWED_FIELDS
     if extra:
         deny(db, ctx, "artifact.upload", task_id, 422, "unexpected_field")
@@ -230,9 +529,8 @@ async def upload_artifact(task_id: str, request: Request, db: Session = Depends(
     if not hasattr(upload, "read"):
         deny(db, ctx, "artifact.upload", task_id, 422, "missing_field")
     filename = sanitize_filename(getattr(upload, "filename", "file"))
-    # spool receive (streaming copy, hash, size bound)
     fd, spool_path = tempfile.mkstemp(dir=spool_dir(), prefix="up-")
-    size = 0; h = hashlib.sha256()
+    size = 0; h = hashlib.sha256(); stored_key = None; storage = get_storage()
     try:
         with os.fdopen(fd, "wb") as out:
             while True:
@@ -244,32 +542,38 @@ async def upload_artifact(task_id: str, request: Request, db: Session = Depends(
                 h.update(chunk); out.write(chunk)
         if size == 0:
             deny(db, ctx, "artifact.upload", task_id, 422, "empty_file")
-        proc_start = time.monotonic()
+        _check_budget(proc_start)
+        # test-only fault injection: slow processing stage (cf. barrier hooks)
+        _delay = float(os.environ.get("AMOS_TEST_PROCESS_DELAY_S", "0") or 0)
+        if _delay:
+            time.sleep(_delay)
         try:
             ct = check_content(str(form["content_type"]), spool_path, size)
         except HTTPException:
             deny(db, ctx, "artifact.upload", task_id, 415, "unsupported_media_type")
+        _check_budget(proc_start)
         sha = h.hexdigest()
-        storage = get_storage()
-        # authorization + persistence in one txn under task row lock
-        if db.bind.dialect.name == "postgresql":
-            db.execute(text("SET LOCAL lock_timeout = '5s'"))
+        _bound_db_timeouts(db, proc_start)
         t = validate_lease(db, ctx, task_id, str(form["lease_id"]), fencing, "artifact.upload")
         if t.cancel_requested:
             deny(db, ctx, "artifact.upload", task_id, 409, "cancel_requested")
+        _check_budget(proc_start)
         existing = db.query(Artifact).filter_by(task_id=task_id, idempotency_key=idem).first()
         if existing is not None:
             if existing.sha256 == sha:
                 enqueue(db, ctx, "artifact.upload", "artifact", existing.artifact_id,
                         "success", "idempotent_replay")
+                _check_budget(proc_start)  # timer covers the commit below
+                _bound_db_timeouts(db, proc_start)
                 db.commit()
+                _check_budget(proc_start)
                 return JSONResponse(status_code=200, content=_art_out(existing))
             deny(db, ctx, "artifact.upload", task_id, 409, "idempotency_conflict")
         artifact_id = uuid.uuid4().hex
         key = f"{artifact_id}/{filename}"
-        # crash-test barrier: after put, before commit (env-gated)
         try:
             storage.put_stream(key, spool_path, size, sha)
+            stored_key = key
         except Exception:
             db.rollback()
             enqueue(db, ctx, "artifact.upload", "task", task_id, "failed", "storage_unavailable")
@@ -278,11 +582,7 @@ async def upload_artifact(task_id: str, request: Request, db: Session = Depends(
         barrier = os.environ.get("AMOS_TEST_UPLOAD_BARRIER_FILE")
         if barrier:
             open(barrier, "w").write(key); time.sleep(3600)
-        if time.monotonic() - proc_start > PROCESS_BUDGET:
-            try: storage.delete(key)
-            except Exception: pass
-            db.rollback()
-            raise HTTPException(503, detail={"code": "process_budget_exceeded"})
+        _check_budget(proc_start)  # slow storage exceeding budget: clean up below
         art = Artifact(artifact_id=artifact_id, task_id=task_id, filename=filename,
                        media_type=ct, sha256=sha, size_bytes=size,
                        storage_backend=storage.name, storage_key=key,
@@ -293,11 +593,16 @@ async def upload_artifact(task_id: str, request: Request, db: Session = Depends(
         try:
             enqueue(db, ctx, "artifact.upload", "artifact", artifact_id,
                     execution_id=t.execution_id)
-            db.commit()
+            _check_budget(proc_start)  # budget gate immediately before commit
+            _bound_db_timeouts(db, proc_start)
+            db.commit()  # metadata + audit commit inside the budget timer
+        except _ProcessBudgetExceeded:
+            raise
         except IntegrityError:
             db.rollback()
             try: storage.delete(key)
             except Exception: pass
+            stored_key = None
             winner = db.query(Artifact).filter_by(task_id=task_id, idempotency_key=idem).first()
             if winner is not None and winner.sha256 == sha:
                 return JSONResponse(status_code=200, content=_art_out(winner))
@@ -306,17 +611,81 @@ async def upload_artifact(task_id: str, request: Request, db: Session = Depends(
             db.rollback()
             try: storage.delete(key)
             except Exception: pass
+            stored_key = None
             raise HTTPException(503, detail={"code": "audit_unavailable"})
+        stored_key = None  # committed: bytes belong to the metadata row
+        if time.monotonic() - proc_start > process_budget():
+            # Commit landed complete (not half-visible) but over budget:
+            # 503 retryable; same-key retry returns 200 original.
+            raise HTTPException(503, detail={"code": "process_budget_exceeded"})
         db.refresh(art)
         return JSONResponse(status_code=201, content=_art_out(art))
+    except _ProcessBudgetExceeded:
+        db.rollback()
+        if stored_key:
+            try: storage.delete(stored_key)
+            except Exception: pass  # orphan left for reclaim ledger
+        try:
+            enqueue(db, ctx, "artifact.upload", "task", task_id, "failed",
+                    "process_budget_exceeded"); db.commit()
+        except Exception:
+            db.rollback()
+        raise HTTPException(503, detail={"code": "process_budget_exceeded"})
     finally:
         try: os.unlink(spool_path)
         except OSError: pass
 
+class _SpoolStreamingResponse(Response):
+    """Download byte sending with 120s send deadline + 150s total
+    (C2-I1); spool removed on completion, timeout and disconnect."""
+    def __init__(self, spool_path, media_type, headers, start):
+        super().__init__(content=b"", media_type=media_type, headers=headers)
+        self.spool_path = spool_path
+        self.start = start
+    async def __call__(self, scope, receive, send):
+        send_start = time.monotonic()
+        disconnected = asyncio.Event()
+        async def _watch_disconnect():
+            try:
+                while True:
+                    msg = await receive()
+                    if msg["type"] == "http.disconnect":
+                        disconnected.set(); return
+            except Exception:
+                disconnected.set()
+        watcher = asyncio.ensure_future(_watch_disconnect())
+        try:
+            await send({"type": "http.response.start", "status": 200,
+                        "headers": self.raw_headers})
+            with open(self.spool_path, "rb") as f:
+                while True:
+                    chunk = f.read(262144)
+                    if not chunk:
+                        break
+                    if disconnected.is_set():
+                        return
+                    remaining = min(send_deadline() - (time.monotonic() - send_start),
+                                    total_deadline() - (time.monotonic() - self.start))
+                    if remaining <= 0:
+                        return  # send/total deadline: abort, spool cleaned below
+                    try:
+                        await asyncio.wait_for(
+                            send({"type": "http.response.body", "body": chunk,
+                                  "more_body": True}), timeout=remaining)
+                    except (TimeoutError, asyncio.TimeoutError):
+                        return
+            await send({"type": "http.response.body", "body": b"", "more_body": False})
+        finally:
+            watcher.cancel()
+            try: os.unlink(self.spool_path)
+            except OSError: pass
+
 @router.get("/chatgpt/v1/artifacts/{artifact_id}/download")
-def download_artifact(artifact_id: str,
-                      ctx=Depends(require_principal(["chatgpt"], ["artifacts:read-own"])),
-                      db: Session = Depends(get_db)):
+async def download_artifact(artifact_id: str, request: Request,
+                            ctx=Depends(require_principal(["chatgpt"], ["artifacts:read-own"])),
+                            db: Session = Depends(get_db)):
+    start = request.scope.get("amos_request_start") or time.monotonic()
+    proc_start = time.monotonic()  # verify stage inside 10s budget
     a = db.get(Artifact, artifact_id)
     task = db.get(Task, a.task_id) if a and a.task_id else None
     if a is None or a.owner_principal_id != ctx.principal_id or task is None \
@@ -339,6 +708,13 @@ def download_artifact(artifact_id: str,
                 size += len(chunk); h.update(chunk); out.write(chunk)
                 if size > MAX_BYTES:
                     raise HTTPException(503, detail={"code": "integrity_check_failed"})
+                _check_budget(proc_start)
+        _check_budget(proc_start)
+    except _ProcessBudgetExceeded:
+        os.unlink(spool_path)
+        enqueue(db, ctx, "artifact.download", "artifact", artifact_id, "failed",
+                "process_budget_exceeded"); db.commit()
+        raise HTTPException(503, detail={"code": "process_budget_exceeded"})
     except HTTPException:
         os.unlink(spool_path); raise
     except Exception:
@@ -351,10 +727,14 @@ def download_artifact(artifact_id: str,
         enqueue(db, ctx, "artifact.download", "artifact", artifact_id, "failed",
                 "integrity_check_failed"); db.commit()
         raise HTTPException(503, detail={"code": "integrity_check_failed"})
-    enqueue(db, ctx, "artifact.download", "artifact", artifact_id); db.commit()
-    from starlette.background import BackgroundTask
-    return FileResponse(spool_path, media_type=a.media_type or "application/octet-stream",
-                        headers={"Content-Disposition": content_disposition(a.filename),
-                                 "X-Artifact-Sha256": a.sha256 or "",
-                                 "Content-Length": str(size)},
-                        background=BackgroundTask(lambda: os.path.exists(spool_path) and os.unlink(spool_path)))
+    enqueue(db, ctx, "artifact.download", "artifact", artifact_id)
+    _bound_db_timeouts(db, proc_start)
+    db.commit()  # audit commit inside processing budget timer
+    if time.monotonic() - proc_start > process_budget():
+        os.unlink(spool_path)
+        raise HTTPException(503, detail={"code": "process_budget_exceeded"})
+    return _SpoolStreamingResponse(
+        spool_path, a.media_type or "application/octet-stream",
+        {"Content-Disposition": content_disposition(a.filename),
+         "X-Artifact-Sha256": a.sha256 or "",
+         "Content-Length": str(size)}, start)

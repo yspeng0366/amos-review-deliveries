@@ -1,0 +1,128 @@
+unit-test dialect: sqlite (PG tests gated by AMOS_PG_TEST_URL, no fallback)
+ephemeral db: amos_test_b5a70857eb4f ('amos_test_b5a70857eb4f', 'postgres', 16)
+['-m', 'alembic', 'upgrade', 'head'] 0 006 precheck: existing tasks=0, owner left NULL (not guessed, not externally exposed)
+  claim/lease: task_type, cancel/progress cols, claim_requests,
+lease_receipts, rate_limit_buckets, long_poll_slots/config.
+INFO  [alembic.runtime.migration] Running upgrade 007 -> 008, 008 P0-C2 artifacts: owner/idempotency/execution/uploader cols,
+partial unique index, artifact_reclaim_ops ledger.
+
+['tests/pg_scenarios.py'] 0 dialect: postgresql
+PG-09 bootstrap concurrency: [201, 409]
+PG-01/05/06/07/08 identity+IDOR ok
+PG-10 idempotency concurrency ok ['cea6b8c0cd2a4458b01ca31f79af9598', 'cea6b8c0cd2a4458b01ca31f79af9598', 'cea6b8c0cd2a4458b01ca31f79af9598', 'cea6b8c0cd2a4458b01ca31f79af9598']
+PG-14/15 transfer+fencing ok
+PG-11 outbox concurrent delivered: 10
+PG-02 scope separation ok
+PG-03 expired 410 ok
+PG-04 revoked denied, denial audit rows: 0
+PG-13 dedupe conflict status: pending attempts: 1
+PG-16 transfer race: [200, 200] owner ok: True fencing: 2
+PG R4 scenarios PASS
+seeded reconciliation: delivered audit rows: 1
+PG-17 audit failure status: 503
+PG-17 owner unchanged: True
+seeded-reconciliation/PG-17 PASS
+ /home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+
+['-m', 'alembic', 'downgrade', '005'] 0  ade 006 -> 005, 006 P0-B identity: principals/credentials/audit_outbox + task owner columns.
+Precheck: never guess historical task owners (owner stays NULL, not exposed
+externally). Downgrade precheck: refuse if cross-owner duplicate
+idempotency keys would violate restored global unique constraint.
+
+['-m', 'alembic', 'upgrade', '006'] 0 006 precheck: existing tasks=3, owner left NULL (not guessed, not externally exposed)
+ ade 005 -> 006, 006 P0-B identity: principals/credentials/audit_outbox + task owner columns.
+Precheck: never guess historical task owners (owner stays NULL, not exposed
+externally). Downgrade precheck: refuse if cross-owner duplicate
+idempotency keys would violate restored global unique constraint.
+
+..ephemeral db: amos_test_af2091cb22eb ('amos_test_af2091cb22eb', 'postgres', 16)
+['-m', 'alembic', 'upgrade', 'head'] 0 006 precheck: existing tasks=0, owner left NULL (not guessed, not externally exposed)
+ ternally). Downgrade precheck: refuse if cross-owner duplicate
+idempotency keys would violate restored global unique constraint.
+INFO  [alembic.runtime.migration] Running upgrade 006 -> 007, 007 P0-C1 claim/lease: task_type, cancel/progress cols, claim_requests,
+lease_receipts, rate_limit_buckets, long_poll_slots/config.
+INFO  [alembic.runtime.migration] Running upgrade 007 -> 008, 008 P0-C2 artifacts: owner/idempotency/execution/uploader cols,
+partial unique index, artifact_reclaim_ops ledger.
+
+['tests/pg_p0c_scenarios.py'] 0 PG-19 concurrent claim no double-claim: PASS
+PG-20 claim idempotency dual-process: PASS
+PG-21 dual-process rate limit total not doubled: PASS [200, 200, 200, 429, 429, 429]
+PG-22 8-process slot competition G=4 (4 OK/4x429, release frees): PASS
+PG-22b HTTP long-poll waited 3.1s empty, slots released: PASS
+PG-22c HTTP overload 429 no leak + disconnect slot freed in 0.3s: PASS
+PG-23a startup gate: mixed-G/draining/pool fail-fast, legal starts: PASS
+PG-23b drain-while-held switch 4->2 sampled<=G, reverse mixed-G rejected: PASS [4, 4, 4, 4, 4, 4, 4, 4, 4, 4]
+PG-23c drain timeout abort + kill-mid-drain resume: PASS
+PG-24a scanner process adjudicated in 5.3s (<=30 SLA), singleton lock: PASS
+PG-24b scanner SIGKILL in-flight pre-commit (row locked, rc=-9, rollback state=queued events=0 audit_outbox=0 audit_log=0) + restart audit_outbox=1 + restart again events=1 audit_outbox=1: PASS
+PG-25a cancel-ack vs result race one winner: [200, 404] cancelled PASS
+PG-25b cg-cancel vs result race first-committer-wins: [409, 200] succeeded cancel_requested= False PASS
+PG-25b2 cancel/result both orders exact codes+state: PASS
+PG-25c release vs renew race: [200, 404] queued PASS
+PG-25d release vs reclaim: stale 404 vs adjudicate=1, queued fencing 7->8 PASS
+PG-25e renew vs reclaim: stale 404 vs adjudicate=1, queued fencing 7->8 PASS
+P0C PG SCENARIOS ALL PASS
+ /home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+
+['-m', 'alembic', 'downgrade', '006'] 0  O  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running downgrade 008 -> 007, 008 P0-C2 artifacts: owner/idempotency/execution/uploader cols,
+partial unique index, artifact_reclaim_ops ledger.
+INFO  [alembic.runtime.migration] Running downgrade 007 -> 006, 007 P0-C1 claim/lease: task_type, cancel/progress cols, claim_requests,
+lease_receipts, rate_limit_buckets, long_poll_slots/config.
+
+['-m', 'alembic', 'upgrade', 'head'] 0  INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade 006 -> 007, 007 P0-C1 claim/lease: task_type, cancel/progress cols, claim_requests,
+lease_receipts, rate_limit_buckets, long_poll_slots/config.
+INFO  [alembic.runtime.migration] Running upgrade 007 -> 008, 008 P0-C2 artifacts: owner/idempotency/execution/uploader cols,
+partial unique index, artifact_reclaim_ops ledger.
+
+.ephemeral db: amos_test_d0598e0215b1 ('amos_test_d0598e0215b1', 'postgres', 16)
+['-m', 'alembic', 'upgrade', '007'] 0 006 precheck: existing tasks=0, owner left NULL (not guessed, not externally exposed)
+ persistence + dispatch idempotency records.
+INFO  [alembic.runtime.migration] Running upgrade 003 -> 004, agent conversation locks (M2-1D-C R2)
+INFO  [alembic.runtime.migration] Running upgrade 004 -> 005, adapter_turns.submitted_ms -> BigInteger (M2-1D-C R2)
+INFO  [alembic.runtime.migration] Running upgrade 005 -> 006, 006 P0-B identity: principals/credentials/audit_outbox + task owner columns.
+Precheck: never guess historical task owners (owner stays NULL, not exposed
+externally). Downgrade precheck: refuse if cross-owner duplicate
+idempotency keys would violate restored global unique constraint.
+INFO  [alembic.runtime.migration] Running upgrade 006 -> 007, 007 P0-C1 claim/lease: task_type, cancel/progress cols, claim_requests,
+lease_receipts, rate_limit_buckets, long_poll_slots/config.
+
+['-c', '\nimport os\nos.environ.setdefault("AMOS_PEPPER_V1","test-pepper-not-a-real-secret")\nfrom sqlalchemy import text\nfrom app.db import engine\nwith engine.begin() as c:\n    c.execute(text("INSERT INTO principals (id,type,display_name,status) VALUES (\'cg1\',\'chatgpt\',\'\',\'active\')"))\n    c.execute(text("INSERT INTO tasks (task_id,objective,requester,status,owner_principal_id,required_agents,plan,payload,claim_count,cancel_requested,fencing_token) VALUES (\'task1\',\'o\',\'u\',\'queued\',\'cg1\',\'[]\',\'{}\',\'{}\',0,false,0)"))\n    c.execute(text("INSERT INTO tasks (task_id,objective,requester,status,required_agents,plan,payload,claim_count,cancel_requested,fencing_token) VALUES (\'task2\',\'o\',\'u\',\'queued\',\'[]\',\'{}\',\'{}\',0,false,0)"))\n    c.execute(text("INSERT INTO artifacts (artifact_id,task_id,filename,verification_status,source) VALUES (\'art1\',\'task1\',\'a.png\',\'verified\',\'upload\')"))\n    c.execute(text("INSERT INTO artifacts (artifact_id,task_id,filename,verification_status,source) VALUES (\'art2\',\'task2\',\'b.png\',\'verified\',\'upload\')"))\nprint("seeded legacy")\n'] 0 seeded legacy
+ 
+['-m', 'alembic', 'upgrade', 'head'] 0  INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade 007 -> 008, 008 P0-C2 artifacts: owner/idempotency/execution/uploader cols,
+partial unique index, artifact_reclaim_ops ledger.
+
+['-c', '\nfrom sqlalchemy import text\nfrom app.db import engine\nwith engine.connect() as c:\n    rows = dict(c.execute(text("SELECT artifact_id, owner_principal_id FROM artifacts")).fetchall())\n    assert rows == {"art1": "cg1", "art2": None}, rows\n    assert c.execute(text("SELECT count(*) FROM artifact_reclaim_ops")).scalar() == 0\nprint("PG-33 migration 008 backfill owned=cg1 ownerless=NULL: PASS")\n'] 0 PG-33 migration 008 backfill owned=cg1 ownerless=NULL: PASS
+ 
+['tests/pg_p0c2_scenarios.py'] 0 PG-26 concurrent same-key same-SHA one 201/one 200 same artifact: PASS ['200 1e31ee45c3fd432cbb194a9b4451406a', '201 1e31ee45c3fd432cbb194a9b4451406a']
+PG-27 concurrent same-key diff-SHA one 201/one 409: PASS ['409 None', '201 604235a4b9e84b3890b336aaff36d1e0']
+PG-28 upload vs cancel both orders: PASS
+PG-29a dual-process: A expired heartbeat/3 settles rowcount=0 no audit, B gen+1 completes exactly one audit: PASS {'gen': 1, 'heartbeat': 0, 'settles': [0, 0, 0]} {'gen': 2, 'settle': 1}
+PG-29b dual-process: B takeover first, A late heartbeat/settles discarded, exactly one audit: PASS {'gen': 1, 'heartbeat': 0, 'settles': [0, 0, 0]} {'gen': 2, 'settle': 1}
+PG-30 partial unique index rejects dup, NULL keys coexist: PASS
+PG-31 SIGKILL after put pre-commit orphan reclaimed exactly: PASS {'objects_seen': 4, 'multipart_seen': 0, 'candidates': 1, 'intents': 1, 'deleted': 1, 'aborted': 0, 'already_gone': 0, 'failed_retryable': 0, 'config_errors': 0, 'cancelled_ref_found': 0, 'skipped_young': 0, 'claim_lost': 0, 'incomplete': False}
+PG-32 50MB HTTP upload + timeout constants recv120/idle15/total150/proc10/send120: PASS
+P0C2 PG SCENARIOS ALL PASS
+ /home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+
+['-m', 'alembic', 'downgrade', '007'] 0  INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running downgrade 008 -> 007, 008 P0-C2 artifacts: owner/idempotency/execution/uploader cols,
+partial unique index, artifact_reclaim_ops ledger.
+
+['-m', 'alembic', 'upgrade', 'head'] 0  INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade 007 -> 008, 008 P0-C2 artifacts: owner/idempotency/execution/uploader cols,
+partial unique index, artifact_reclaim_ops ledger.
+
+migration 008 up->down007->up: PASS
+.
+4 passed in 116.66s (0:01:56)

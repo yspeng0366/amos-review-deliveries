@@ -310,26 +310,37 @@ class FakeMinio:
             if req.method == "HEAD":
                 if key not in self.objects: return httpx.Response(404)
                 return httpx.Response(200, headers={"Content-Length": str(len(self.objects[key]))})
+            from xml.sax.saxutils import escape as _xesc
             if req.method == "GET" and "uploads" in q:
-                items = sorted(self.uploads.items())
+                items = sorted((u, v) for u, v in self.uploads.items()
+                               if v["key"].startswith(q.get("prefix", "")))
                 limit = int(q.get("max-uploads", "500"))
                 start = 0
                 if "upload-id-marker" in q:
                     start = [u for u, _ in items].index(q["upload-id-marker"]) + 1
                 page = items[start:start + limit]; trunc = start + limit < len(items)
                 xml = "<ListMultipartUploadsResult>" + "".join(
-                    f"<Upload><Key>{v['key']}</Key><UploadId>{u}</UploadId>"
+                    f"<Upload><Key>{_xesc(v['key'])}</Key><UploadId>{_xesc(u)}</UploadId>"
                     f"<Initiated>2020-01-01T00:00:00Z</Initiated></Upload>" for u, v in page)
                 xml += f"<IsTruncated>{str(trunc).lower()}</IsTruncated>"
                 if trunc:
-                    xml += f"<NextKeyMarker>{page[-1][1]['key']}</NextKeyMarker><NextUploadIdMarker>{page[-1][0]}</NextUploadIdMarker>"
+                    xml += f"<NextKeyMarker>{_xesc(page[-1][1]['key'])}</NextKeyMarker><NextUploadIdMarker>{_xesc(page[-1][0])}</NextUploadIdMarker>"
                 return httpx.Response(200, text=xml + "</ListMultipartUploadsResult>")
             if req.method == "GET" and q.get("list-type") == "2":
-                keys = sorted(self.objects)
+                keys = sorted(k for k in self.objects
+                              if k.startswith(q.get("prefix", "")))
+                limit = int(q.get("max-keys", "500"))
+                start = 0
+                if "continuation-token" in q:
+                    start = keys.index(q["continuation-token"]) + 1
+                page = keys[start:start + limit]; trunc = start + limit < len(keys)
                 xml = "<ListBucketResult>" + "".join(
-                    f"<Contents><Key>{k}</Key><Size>{len(self.objects[k])}</Size>"
-                    f"<LastModified>2020-01-01T00:00:00Z</LastModified></Contents>" for k in keys)
-                return httpx.Response(200, text=xml + "<IsTruncated>false</IsTruncated></ListBucketResult>")
+                    f"<Contents><Key>{_xesc(k)}</Key><Size>{len(self.objects[k])}</Size>"
+                    f"<LastModified>2020-01-01T00:00:00Z</LastModified></Contents>" for k in page)
+                xml += f"<IsTruncated>{str(trunc).lower()}</IsTruncated>"
+                if trunc:
+                    xml += f"<NextContinuationToken>{_xesc(page[-1])}</NextContinuationToken>"
+                return httpx.Response(200, text=xml + "</ListBucketResult>")
             if req.method == "GET":
                 if key not in self.objects: return httpx.Response(404)
                 return httpx.Response(200, content=self.objects[key])

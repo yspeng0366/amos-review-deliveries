@@ -1,0 +1,7 @@
+real MinIO bucket ready: amos-artifacts-rev2-final @ http://127.0.0.1:19002
+child SIGKILLed after part 1, upload_id=ZDUxZDE1MGYtODMx...
+real ListMultipartUploads: 3 uploads (server does not truncate at max-uploads=1 nor honor markers: continuation returned 3); entity/Unicode keys decoded
+paginated ListObjectsV2: 2 pages, keys=['aid-orphan/x&y<z>普通.png', 'aid-ref/a&b<c>d中文.png']
+reclaim report: {'objects_seen': 2, 'multipart_seen': 3, 'candidates': 4, 'intents': 4, 'deleted': 1, 'aborted': 3, 'already_gone': 0, 'failed_retryable': 0, 'config_errors': 0, 'cancelled_ref_found': 0, 'skipped_young': 0, 'claim_lost': 0, 'incomplete': False}
+ledger: 4 ops completed, intent+completed audit exactly once each
+REAL MINIO SCENARIO PASS: multipart SIGKILL -> paginated enumeration -> abort recovery; referenced &<>Unicode object preserved

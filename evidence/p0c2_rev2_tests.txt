@@ -1,0 +1,27 @@
+P0-C2 implementation Revision 2 evidence (2026-12-11, non-production)
+Implementation HEAD: 15c16e0e66b3bb4d2c7af428599a5a0890576524 (parent a54f701)
+Review addressed: REVIEWS/P0C2_IMPLEMENTATION_REVISION1_REVIEW_20261211.md REVISE C2-I1..C2-I6
+
+SQLite/HTTP matrix (tests/test_p0c2_rev2.py + tests/test_p0c2_artifacts.py):
+  45 passed (evidence/p0c2_rev2_matrix.txt)
+  C2-I1 real uvicorn+raw-socket slow-drip/idle/total/process/download-send/
+    disconnect cleanup; process budget covers audit+commit
+  C2-I2 50MB server VmHWM delta JSON 3.4MB/text 0.6MB/PNG 0.7MB (<16MB),
+    4x50MB concurrent JSON delta 11.2MB (<64MB), legacy put/get zero calls
+  C2-I3 reclaim gate expired/takeover/short-lease-renew/heartbeat-loss
+  C2-I5 MinIO XML entity/Unicode referenced object preserved
+  C2-I6 enum fail-closed missing/duplicate marker + bad XML, both classes,
+    whole round incomplete zero delete/abort
+Full suite excl. pre-existing test_postgres_integration:
+  321 passed, 6 skipped (evidence/p0c2_rev2_full_suite.txt)
+PostgreSQL 16.2 ephemeral (evidence/p0c2_rev2_pg.txt): 4 passed
+  PG-26..28, PG-29a/PG-29b TRUE dual-OS-process fencing (C2-I4),
+  PG-30, PG-31 SIGKILL orphan, PG-32 50MB HTTP + constants
+  recv120/idle15/total150/proc10/send120, PG-33 backfill, up->down007->up
+Real MinIO RELEASE.2025-04-22 (evidence/p0c2_rev2_minio.txt): PASS
+  multipart create+part SIGKILL -> enumeration -> ledger abort x3 +
+  orphan delete x1, referenced &<>Unicode object preserved, audits once.
+  Note: server does not truncate ListMultipartUploads/honor markers;
+  client pagination loop proven by fake tests, real ListObjectsV2 2 pages.
+CI: BLOCKED (no workflow run). PostgreSQL: PARTIAL. Real MinIO: PASS (above).
+Production: untouched. No deployment, no production migration.
