@@ -232,7 +232,7 @@ class TestSubmissionProofGate(CommitPointerTestCase):
             "evidence_detail_blank": make_pointer(
                 submission=ev(detail="   ")),
             "evidence_detail_too_long": make_pointer(
-                submission=ev(detail="x" * 501)),
+                submission=ev(detail="x" * 2001)),
             "attempt_zero": make_pointer(attempt=0),
             "attempt_over_budget": make_pointer(attempt=6),
             "schema_version_old": make_pointer(schema_version="1.0"),

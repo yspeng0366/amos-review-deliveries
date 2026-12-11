@@ -78,6 +78,7 @@ submitted/replied/committed 必须 `phase=submitted`；pending 首版必须 null
 attempt≥1 的 pending 必须携带上一 attempt 的记录且 phase 只能
 `not_started|submitted`（`started|unknown` 永不坐在 pending 里招自动重发）；
 `phase=unknown` ⇔ `failed + SUBMISSION_UNKNOWN + retryable=false`。
+`evidence.detail` 1..2000 字符（评审方 ui_confirmed 说明可较长，2026-12-11 final4 实证 500 上限误拒）。
 
 身份字段 `schema_version/task_id/delivery_sha/review_round/artifact_refs/
 requested_at` 对一个任务版本不可变；交付内容变了 = 新 `review_round`

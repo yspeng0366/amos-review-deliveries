@@ -95,7 +95,7 @@ class A3DecideActionFailClosed(unittest.TestCase):
                 self.assert_skip_invalid(attempted(submission=sub))
 
     def test_attempted_evidence_detail_invalid(self):
-        for bad_detail in ("", "x" * 501, None, 42):
+        for bad_detail in ("", "x" * 2001, None, 42):
             sub = submission(detail=bad_detail)
             with self.subTest(detail=repr(bad_detail)[:20]):
                 self.assert_skip_invalid(attempted(submission=sub))

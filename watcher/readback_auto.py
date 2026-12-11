@@ -636,7 +636,7 @@ def submission_proof_problems(
         problems.append("submission_evidence_at_invalid")
     detail = evidence.get("detail")
     if (not isinstance(detail, str) or not detail.strip()
-            or len(detail) > 500):
+            or len(detail) > 2000):
         problems.append("submission_evidence_detail_invalid")
     return problems
 

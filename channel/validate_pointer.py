@@ -317,9 +317,9 @@ def validate_pointer(obj, raw_bytes=None, now=None):
                     _err(errors, "SCHEMA_INVALID", "submission.evidence.at",
                          "must be RFC3339 UTC (\u2026Z)")
                 if not isinstance(evidence["detail"], str) or not (
-                        1 <= len(evidence["detail"]) <= 500):
+                        1 <= len(evidence["detail"]) <= 2000):
                     _err(errors, "SCHEMA_INVALID", "submission.evidence.detail",
-                         "must be a string of 1..500 chars, no credentials/"
+                         "must be a string of 1..2000 chars, no credentials/"
                          "session data")
     # Phase/status consistency: a missing proof on an attempted pointer is
     # exactly the A-1 hole, so it is invalid here, not just in transitions.
@@ -488,7 +488,7 @@ def _has_not_submitted_proof(pointer):
         and evidence.get("kind") == "claim_checkpoint"
         and _parse_ts(evidence.get("at")) is not None
         and isinstance(evidence.get("detail"), str)
-        and 1 <= len(evidence["detail"]) <= 500)
+        and 1 <= len(evidence["detail"]) <= 2000)
 
 
 
