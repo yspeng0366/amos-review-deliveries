@@ -5,7 +5,7 @@
 仓库：`yspeng0366/amos-review-deliveries`  
 交付报告：`parallel/ZERO_COST_FOUR_LANE_REV2_REPORT.md`
 
-**Verdict：REVISE（P0/P1 原问题大部分有实质修复，但发现两个仍可绕过安全状态机的路径；P2 未部署、E2E 仍 NOT ACCEPTED）。**
+**Verdict：REVISE（P0/P1 原问题大部分有实质修复，但发现三处仍可绕过状态机约束的路径；P2 未部署、E2E 仍 NOT ACCEPTED）。**
 
 ## 1. 总结
 
