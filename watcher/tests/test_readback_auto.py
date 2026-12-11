@@ -12,8 +12,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest import mock
 import urllib.error
+from datetime import datetime, timezone
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -33,10 +34,14 @@ DELIVERY_SHA = "a" * 40
 REVIEW_SHA = "b" * 40
 
 
+def iso(epoch):
+    return datetime.fromtimestamp(epoch, timezone.utc).strftime(
+        "%Y-%m-%dT%H:%M:%SZ")
+
+
 def make_pointer(**overrides):
-    # A fully legal v1.1 replied pointer (incl. submitted UI proof):
-    # readback now full-validates before committing, so the fixture
-    # must satisfy channel/validate_pointer.py, not just the shape gate.
+    """A complete, valid v1.1 replied pointer (F3: readback must run the
+    authoritative validator, so fixtures carry the full contract)."""
     pointer = {
         "schema_version": "1.1",
         "task_id": "T-1",
@@ -57,22 +62,9 @@ def make_pointer(**overrides):
                          "detail": "UI accepted the message"},
         },
         "last_error": None,
-        # NOW - 3600; parse_replied_at falls back to updated_at.
-        "updated_at": "2027-01-15T07:00:00Z",
+        "updated_at": "2026-12-01T00:02:00Z",
     }
     pointer.update(overrides)
-    return pointer
-
-
-def with_submission(**submission_overrides):
-    """Legal replied pointer with selected submission fields broken."""
-    pointer = make_pointer()
-    submission = json.loads(json.dumps(pointer["submission"]))
-    evidence = submission_overrides.pop("evidence", None)
-    submission.update(submission_overrides)
-    if evidence is not None:
-        submission["evidence"].update(evidence)
-    pointer["submission"] = submission
     return pointer
 
 
@@ -265,122 +257,6 @@ class TestMismatch(PollerTestCase):
         self.assert_mismatch(source, "result_ref_mismatch")
 
 
-class TestSubmissionProofGate(PollerTestCase):
-    """F3: proof-less / misbound replied pointers never reach the
-    committer and never become committed (terminal result_mismatch)."""
-
-    def test_submission_proof_negative_cases(self):
-        missing_key = make_pointer()
-        del missing_key["submission"]
-        cases = [
-            ("submission key missing", missing_key, "submission_missing"),
-            ("submission null", make_pointer(submission=None),
-             "submission_missing"),
-            ("phase not submitted",
-             with_submission(phase="started",
-                             evidence={"kind": "submit_started"}),
-             "submission_phase_invalid"),
-            ("attempt_id bound to another run",
-             with_submission(attempt_id="run99"),
-             "submission_attempt_id_mismatch"),
-            ("evidence kind not ui_confirmed",
-             with_submission(evidence={"kind": "claim_checkpoint"}),
-             "submission_evidence_kind_invalid"),
-            ("evidence at not UTC",
-             with_submission(evidence={"at": "2026-12-01 00:01:00"}),
-             "submission_evidence_at_invalid"),
-            ("evidence at impossible date",
-             with_submission(evidence={"at": "2026-13-01T00:01:00Z"}),
-             "submission_evidence_at_invalid"),
-            ("evidence detail empty",
-             with_submission(evidence={"detail": ""}),
-             "submission_evidence_detail_invalid"),
-            ("evidence detail overlong",
-             with_submission(evidence={"detail": "x" * 501}),
-             "submission_evidence_detail_invalid"),
-            ("evidence missing",
-             make_pointer(submission={"phase": "submitted",
-                                      "attempt_id": "run42"}),
-             "submission_evidence_missing"),
-        ]
-        for name, pointer, fragment in cases:
-            with self.subTest(case=name):
-                self.db = str(Path(self.tmp.name) / f"{fragment}-{name}.db")
-                self.assert_mismatch(FakeSource(pointers=[pointer]), fragment)
-
-    def assert_mismatch(self, source, detail_fragment):
-        # Same contract as TestMismatch.assert_mismatch: committer never
-        # called, terminal on re-poll, never committed.
-        committer = FakeCommitter()
-        poller = self.make_poller(source, committer)
-        summary = poller.poll_once()
-        self.assertEqual(summary.committed, 0)
-        self.assertEqual(summary.mismatches, 1)
-        self.assertEqual(committer.calls, [])
-        rows = self.ledger()
-        self.assertEqual(rows[0]["outcome"], "result_mismatch")
-        self.assertIn(detail_fragment, rows[0]["detail"])
-        summary2 = poller.poll_once()
-        self.assertEqual(summary2.skipped_terminal, 1)
-        self.assertEqual(committer.calls, [])
-
-    def test_full_validation_rejects_unknown_field(self):
-        # Explicit proof is fine; only the authoritative full validator
-        # catches the strict-schema violation.
-        pointer = make_pointer()
-        pointer["replied_at"] = NOW - 3600
-        self.assert_mismatch(FakeSource(pointers=[pointer]),
-                             "pointer_invalid:replied_at")
-
-    def test_validator_candidates_same_dir_first_then_channel(self):
-        candidates = readback_auto._validate_pointer_candidates()
-        self.assertEqual([c.name for c in candidates],
-                         ["validate_pointer.py", "validate_pointer.py"])
-        self.assertEqual(candidates[0].parent.name, "watcher")
-        self.assertEqual(candidates[1].parent.name, "channel")
-        self.assertTrue(candidates[1].is_file())
-
-    def test_validator_unavailable_pending_retry_then_recovers(self):
-        # Missing validator = local config fault: pending_retry (not
-        # terminal, not offline), committer never called; once the
-        # deployment is fixed the next poll commits.
-        committer = FakeCommitter()
-        poller = self.make_poller(FakeSource(), committer)
-        missing = [Path(self.tmp.name) / "no-such-validate_pointer.py"]
-        with mock.patch.object(readback_auto,
-                               "_validate_pointer_candidates",
-                               return_value=missing):
-            summary = poller.poll_once()
-        self.assertEqual(summary.committed, 0)
-        self.assertEqual(summary.mismatches, 0)
-        self.assertEqual(summary.pending_retry, 1)
-        self.assertFalse(summary.offline)
-        self.assertEqual(committer.calls, [])
-        row = self.ledger()[0]
-        self.assertEqual(row["outcome"], "pending_retry")
-        self.assertIn("validator_unavailable", row["detail"])
-        self.assertEqual(self.status()["state"], "pending_retry")
-        # Deployment fixed: same poller, next poll commits exactly once.
-        summary2 = poller.poll_once()
-        self.assertEqual(summary2.committed, 1)
-        self.assertEqual(len(committer.calls), 1)
-        self.assertEqual(self.ledger()[0]["outcome"], "committed")
-
-    def test_broken_validator_file_pending_retry_never_commits(self):
-        broken = Path(self.tmp.name) / "validate_pointer.py"
-        broken.write_text("raise RuntimeError('boom')\n")
-        committer = FakeCommitter()
-        poller = self.make_poller(FakeSource(), committer)
-        with mock.patch.object(readback_auto,
-                               "_validate_pointer_candidates",
-                               return_value=[broken]):
-            summary = poller.poll_once()
-        self.assertEqual(summary.committed, 0)
-        self.assertEqual(summary.pending_retry, 1)
-        self.assertEqual(committer.calls, [])
-        self.assertIn("validator_unavailable", self.ledger()[0]["detail"])
-
-
 class TestSkipsAndRestart(PollerTestCase):
     def test_already_committed_pointer_skipped(self):
         source = FakeSource(pointers=[make_pointer(status="committed")])
@@ -497,7 +373,7 @@ class TestDryRunAndAlert(PollerTestCase):
         self.assertEqual(rows[0]["outcome"], "committed")
 
     def test_over_24h_alert_flag_without_state_change(self):
-        pointer = make_pointer(updated_at="2027-01-14T07:00:00Z")  # NOW-25h
+        pointer = make_pointer(updated_at=iso(NOW - 25 * 3600))
         # Mismatch keeps it replied/uncommitted; alert must still fire and
         # the pointer status itself is untouched.
         source = FakeSource(
@@ -516,17 +392,152 @@ class TestDryRunAndAlert(PollerTestCase):
         old_committed = make_pointer(
             task_id="T-OLD", run_id="run1",
             result_ref="REVIEWS/T-OLD-r2-run1.md",
-            updated_at="2027-01-11T04:00:00Z")  # NOW-100h
+            updated_at=iso(NOW - 100 * 3600))
         source = FakeSource(pointers=[make_pointer(), old_committed])
         # T-OLD has no result file -> mismatch, still uncommitted & old.
         # Remove it: use only the fresh pointer for the no-alert check.
-        source.pointers = [make_pointer(updated_at="2027-01-14T09:00:00Z")]  # NOW-23h
+        source.pointers = [make_pointer(updated_at=iso(NOW - 23 * 3600))]
         self.make_poller(source, FakeCommitter()).poll_once()
         st = self.status()
         self.assertFalse(st["alert_24h"])
         # Fresh pointer is now ledger-committed, so age no longer counts it.
         self.assertIsNone(st["oldest_replied_age_s"])
 
+
+
+class TestSubmissionProofGate(PollerTestCase):
+    """F3 (zero-cost E2E Rev2): a replied pointer may reach the committer
+    only after full authoritative v1.1 validation plus the explicit
+    submitted/ui_confirmed evidence binding.  Missing, malformed,
+    wrong-run, wrong-kind or bad-time proof must never invoke the
+    committer and never land committed -- even though the result file
+    and header otherwise match perfectly (FakeSource defaults)."""
+
+    def mutations(self):
+        def sub(**kw):
+            record = {"phase": "submitted", "attempt_id": "run42",
+                      "evidence": {"kind": "ui_confirmed",
+                                   "at": "2026-12-01T00:01:00Z",
+                                   "detail": "UI accepted the message"}}
+            record.update(kw)
+            return record
+
+        def ev(**kw):
+            evidence = {"kind": "ui_confirmed",
+                        "at": "2026-12-01T00:01:00Z",
+                        "detail": "UI accepted the message"}
+            evidence.update(kw)
+            return sub(evidence=evidence)
+
+        missing = make_pointer()
+        del missing["submission"]
+        return {
+            "submission_missing": missing,
+            "submission_null": make_pointer(submission=None),
+            "submission_not_object": make_pointer(submission="submitted"),
+            "submission_extra_key": make_pointer(
+                submission={**sub(), "extra": 1}),
+            "evidence_missing": make_pointer(
+                submission={"phase": "submitted", "attempt_id": "run42"}),
+            "evidence_not_object": make_pointer(
+                submission=sub(evidence="ui_confirmed")),
+            "phase_started": make_pointer(submission=sub(
+                phase="started",
+                evidence={"kind": "submit_started",
+                          "at": "2026-12-01T00:01:00Z",
+                          "detail": "about to send"})),
+            "phase_not_started": make_pointer(submission=sub(
+                phase="not_started",
+                evidence={"kind": "claim_checkpoint",
+                          "at": "2026-12-01T00:01:00Z",
+                          "detail": "claimed"})),
+            "attempt_id_wrong_run": make_pointer(
+                submission=sub(attempt_id="run99")),
+            "attempt_id_missing_run": make_pointer(
+                submission=sub(attempt_id=None)),
+            "evidence_kind_wrong": make_pointer(
+                submission=ev(kind="claim_checkpoint")),
+            "evidence_at_offset_not_utc_z": make_pointer(
+                submission=ev(at="2026-12-01T00:01:00+00:00")),
+            "evidence_at_garbage": make_pointer(
+                submission=ev(at="yesterday-ish")),
+            "evidence_at_impossible_date": make_pointer(
+                submission=ev(at="2026-13-01T00:01:00Z")),
+            "evidence_detail_empty": make_pointer(
+                submission=ev(detail="")),
+            "evidence_detail_blank": make_pointer(
+                submission=ev(detail="   ")),
+            "evidence_detail_too_long": make_pointer(
+                submission=ev(detail="x" * 501)),
+            "attempt_zero": make_pointer(attempt=0),
+            "attempt_over_budget": make_pointer(attempt=6),
+            "attempt_bool": make_pointer(attempt=True),
+            "schema_version_old": make_pointer(schema_version="1.0"),
+            "unknown_field": make_pointer(surprise="field"),
+            "delivery_sha_short": make_pointer(delivery_sha="abc123"),
+            "artifact_ref_not_allowlisted": make_pointer(
+                artifact_refs=["/etc/passwd"]),
+            "last_error_malformed": make_pointer(last_error={"code": "X"}),
+        }
+
+    def test_invalid_submission_proof_never_commits(self):
+        for name, pointer in self.mutations().items():
+            with self.subTest(case=name):
+                self.db = str(Path(self.tmp.name) / f"{name}.db")
+                # Header/result still match the pointer identity fields
+                # the old gate checked; only the proof/contract is bad.
+                # (delivery_sha_short also breaks the header match, but
+                # the pointer gate must fire first: detail proves it.)
+                source = FakeSource(pointers=[pointer])
+                committer = FakeCommitter()
+                poller = self.make_poller(source, committer)
+                summary = poller.poll_once()
+                self.assertEqual(summary.committed, 0)
+                self.assertEqual(summary.mismatches, 1)
+                self.assertEqual(committer.calls, [])
+                rows = self.ledger()
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0]["outcome"], "result_mismatch")
+                self.assertIn("pointer_invalid", rows[0]["detail"])
+                # Terminal: re-polling never retries into a commit.
+                summary2 = poller.poll_once()
+                self.assertEqual(summary2.committed, 0)
+                self.assertEqual(summary2.skipped_terminal, 1)
+                self.assertEqual(committer.calls, [])
+
+    def test_validator_load_failure_fails_closed_then_recovers(self):
+        committer = FakeCommitter()
+        with mock.patch.object(
+                readback_auto, "_load_authoritative_validator",
+                side_effect=RuntimeError("validator gone"), create=True):
+            summary = self.make_poller(FakeSource(), committer).poll_once()
+        self.assertEqual(summary.committed, 0)
+        self.assertEqual(committer.calls, [])
+        rows = self.ledger()
+        self.assertEqual(rows[0]["outcome"], "pending_retry")
+        self.assertIn("validator_unavailable", rows[0]["detail"])
+        # Not terminal: once the validator is back, the same pointer
+        # validates and commits exactly once.
+        summary2 = self.make_poller(FakeSource(), committer).poll_once()
+        self.assertEqual(summary2.committed, 1)
+        self.assertEqual(len(committer.calls), 1)
+        self.assertEqual(self.ledger()[0]["outcome"], "committed")
+
+    def test_validator_raising_during_validation_fails_closed(self):
+        class ExplodingValidator:
+            @staticmethod
+            def validate_pointer(*args, **kwargs):
+                raise RuntimeError("boom")
+
+        committer = FakeCommitter()
+        with mock.patch.object(
+                readback_auto, "_load_authoritative_validator",
+                return_value=ExplodingValidator, create=True):
+            summary = self.make_poller(FakeSource(), committer).poll_once()
+        self.assertEqual(summary.committed, 0)
+        self.assertEqual(committer.calls, [])
+        self.assertEqual(self.ledger()[0]["outcome"], "pending_retry")
+        self.assertIn("validator_unavailable", self.ledger()[0]["detail"])
 
 class FakeResponse:
     def __init__(self, payload):

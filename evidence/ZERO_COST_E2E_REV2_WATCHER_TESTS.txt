@@ -1,0 +1,119 @@
+.........................{"examined": 1, "committed": 1, "already_committed": 0, "mismatches": 0, "dry_run_validated": 0, "pending_retry": 0, "commit_errors": 0, "skipped_committed": 0, "skipped_terminal": 0, "offline": false, "details": [{"task_id": "T-1", "outcome": "committed", "verdict": "PASS", "committer_result": "committed"}], "status": {"last_poll_at": "2026-12-11T08:57:54.718687+00:00", "state": "ok", "dry_run": false, "committed_total": 1, "mismatch_total": 0, "validated_dry_run_total": 0, "pending_retry_total": 0, "oldest_replied_age_s": null, "replied_over_24h": false, "alert_24h": false, "last_poll": {"examined": 1, "committed": 1, "mismatches": 0, "pending_retry": 0, "commit_errors": 0, "offline": false}}}
+.{"examined": 1, "committed": 0, "already_committed": 0, "mismatches": 0, "dry_run_validated": 1, "pending_retry": 0, "commit_errors": 0, "skipped_committed": 0, "skipped_terminal": 0, "offline": false, "details": [{"task_id": "T-1", "outcome": "validated_dry_run", "verdict": "PASS"}], "status": {"last_poll_at": "2026-12-11T08:57:54.723712+00:00", "state": "ok", "dry_run": true, "committed_total": 0, "mismatch_total": 0, "validated_dry_run_total": 1, "pending_retry_total": 0, "oldest_replied_age_s": 896154.724, "replied_over_24h": true, "alert_24h": true, "last_poll": {"examined": 1, "committed": 0, "mismatches": 0, "pending_retry": 0, "commit_errors": 0, "offline": false}}}
+...............{"examined": 1, "committed": 0, "already_committed": 0, "mismatches": 0, "dry_run_validated": 1, "pending_retry": 0, "commit_errors": 0, "skipped_committed": 0, "skipped_terminal": 0, "offline": false, "details": [{"task_id": "T-1", "outcome": "validated_dry_run", "verdict": "PASS"}], "status": {"last_poll_at": "2026-12-11T08:57:55.815799+00:00", "state": "ok", "dry_run": true, "committed_total": 0, "mismatch_total": 0, "validated_dry_run_total": 1, "pending_retry_total": 0, "oldest_replied_age_s": 896155.816, "replied_over_24h": true, "alert_24h": true, "last_poll": {"examined": 1, "committed": 0, "mismatches": 0, "pending_retry": 0, "commit_errors": 0, "offline": false}}}
+.usage: python3 -m unittest [-h] [--once | --loop] [--interval INTERVAL]
+                           [--owner OWNER] [--repo REPO]
+                           [--git-repo-dir GIT_REPO_DIR] [--branch BRANCH]
+                           [--inbox-dir INBOX_DIR] [--token-env TOKEN_ENV]
+                           [--state-db STATE_DB] [--status STATUS]
+                           [--commit-cmd COMMIT_CMD]
+python3 -m unittest: error: give either --git-repo-dir or --owner/--repo
+usage: python3 -m unittest [-h] [--once | --loop] [--interval INTERVAL]
+                           [--owner OWNER] [--repo REPO]
+                           [--git-repo-dir GIT_REPO_DIR] [--branch BRANCH]
+                           [--inbox-dir INBOX_DIR] [--token-env TOKEN_ENV]
+                           [--state-db STATE_DB] [--status STATUS]
+                           [--commit-cmd COMMIT_CMD]
+python3 -m unittest: error: give either --git-repo-dir or --owner/--repo
+.......................................................................................................DRY-RUN: no --dispatch-cmd/--runner-path given; pointers will be discovered and ledgered only, nothing will be dispatched. Note dry-run rows count as seen -- use a separate --state-db for dry-run.
+.usage: python3 -m unittest [-h] [--once | --loop] [--interval INTERVAL]
+                           [--owner OWNER] [--repo REPO] [--git-url GIT_URL]
+                           [--git-dir GIT_DIR] [--branch BRANCH] --state-db
+                           STATE_DB --status STATUS
+                           [--dispatch-cmd DISPATCH_CMD | --runner-path RUNNER_PATH]
+                           [--runner-url RUNNER_URL]
+python3 -m unittest: error: give either --git-url/--git-dir or --owner/--repo
+usage: python3 -m unittest [-h] [--once | --loop] [--interval INTERVAL]
+                           [--owner OWNER] [--repo REPO] [--git-url GIT_URL]
+                           [--git-dir GIT_DIR] [--branch BRANCH] --state-db
+                           STATE_DB --status STATUS
+                           [--dispatch-cmd DISPATCH_CMD | --runner-path RUNNER_PATH]
+                           [--runner-url RUNNER_URL]
+python3 -m unittest: error: --git-url and --git-dir must be given together
+usage: python3 -m unittest [-h] [--once | --loop] [--interval INTERVAL]
+                           [--owner OWNER] [--repo REPO] [--git-url GIT_URL]
+                           [--git-dir GIT_DIR] [--branch BRANCH] --state-db
+                           STATE_DB --status STATUS
+                           [--dispatch-cmd DISPATCH_CMD | --runner-path RUNNER_PATH]
+                           [--runner-url RUNNER_URL]
+python3 -m unittest: error: give either --git-url/--git-dir or --owner/--repo
+......usage: python3 -m unittest [-h] [--once | --loop] [--interval INTERVAL]
+                           [--owner OWNER] [--repo REPO] [--git-url GIT_URL]
+                           [--git-dir GIT_DIR] [--branch BRANCH] --state-db
+                           STATE_DB --status STATUS
+                           [--dispatch-cmd DISPATCH_CMD | --runner-path RUNNER_PATH]
+                           [--runner-url RUNNER_URL]
+python3 -m unittest: error: argument --runner-path: not allowed with argument --dispatch-cmd
+usage: python3 -m unittest [-h] [--once | --loop] [--interval INTERVAL]
+                           [--owner OWNER] [--repo REPO] [--git-url GIT_URL]
+                           [--git-dir GIT_DIR] [--branch BRANCH] --state-db
+                           STATE_DB --status STATUS
+                           [--dispatch-cmd DISPATCH_CMD | --runner-path RUNNER_PATH]
+                           [--runner-url RUNNER_URL]
+python3 -m unittest: error: --runner-path and --runner-url must be given together
+....................................
+----------------------------------------------------------------------
+Ran 188 tests in 32.159s
+
+OK
+compare failed, cursor preserved: RuntimeError
+another run in progress, skipping
+bootstrap baseline abc123
+no new delivery (abc123)
+compare failed, cursor preserved: RuntimeError
+fetch failed, retry next minute: RuntimeError
+another run in progress, skipping
+compare failed, cursor preserved: RuntimeError
+another run in progress, skipping
+fetch failed, retry next minute: RuntimeError
+fetch failed, retry next minute: RuntimeError
+NEW delivery b files=0 status=DETECTED_NOT_REVIEWED
+NEW delivery c files=0 status=DETECTED_NOT_REVIEWED
+{
+  "degraded": false,
+  "discovered": [
+    {
+      "action": "dry_run",
+      "delivery_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "path": "chatgpt-inbox/task-1.json",
+      "review_round": 1,
+      "run_id": "run-task-1-r1-1",
+      "task_id": "task-1"
+    }
+  ],
+  "dispatched": [],
+  "dry_run": true,
+  "failures": [],
+  "head_sha": "011239b28f691de644c2821feafbdbda97cdf123",
+  "skipped": [
+    {
+      "delivery_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "path": "chatgpt-inbox/task-1.json",
+      "reason": "dry_run:not_dispatched",
+      "review_round": 1,
+      "run_id": "run-task-1-r1-1",
+      "task_id": "task-1"
+    }
+  ],
+  "state": "online",
+  "status": {
+    "degraded": false,
+    "discovered_total": 1,
+    "dispatch_idempotent": false,
+    "dry_run": true,
+    "failures": [],
+    "health": "ok",
+    "last_dispatch": null,
+    "last_head": "011239b28f691de644c2821feafbdbda97cdf123",
+    "last_poll_at": "2026-12-11T08:58:02.098594Z",
+    "recoverable_total": 0,
+    "state": "online"
+  }
+}
+bootstrap baseline 2f06036
+NEW delivery 72556d935f014ee894d38a0eec859e3a84bf5f2f bundle=/tmp/tmp9eonux6w/home/bundles/72556d935f014ee894d38a0eec859e3a84bf5f2f.md status=DETECTED_NOT_REVIEWED
+no new delivery (72556d9)
+bootstrap baseline 01e0869
+NEW delivery 12ff92ea92fe208cf6c3609d09bc61e56477830e bundle=/tmp/tmpo9a24dwb/home/bundles/12ff92ea92fe208cf6c3609d09bc61e56477830e.md status=DETECTED_NOT_REVIEWED
+history_rewrite detected last_seen=12ff92e head=367d043; reconciling to head
+NEW delivery 367d04389f73dd6a368e7f120dbd7821b2565170 bundle=/tmp/tmpo9a24dwb/home/bundles/367d04389f73dd6a368e7f120dbd7821b2565170.md status=DETECTED_NOT_REVIEWED

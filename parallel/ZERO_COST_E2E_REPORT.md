@@ -1,121 +1,138 @@
-# Zero-Cost E2E — Automatic Discovery, Readback, Network-Loss Drill (2026-12-11)
+# Zero-Cost E2E Report
 
-Scope: close the three formal-E2E gaps named in the P2 review
-(`REVIEWS/ZERO_COST_P2_REVIEW_20261211.md`, verdict PASS limited /
-E2E NOT ACCEPTED): (1) resident watcher automatic pointer discovery,
-(2) automatic Muse readback/consumption, (3) short network-loss
-recovery. Boundaries held: AMOS production untouched, no Manus key
-injected, Cue not connected, zero new cost (existing cloud runner +
-local machine only; `git` apt package installed on the runner, $0).
+## Revision 1 (summary)
 
-## 1. Integration (commit `3bf6bac`, allowlist fix `d364176`)
+Resident watcher auto-discovery, automatic readback/commit, and network
+disconnect simulation were integrated (3bf6bac, suite 240 passed) and a real
+drill pointer was dispatched through the cloud runner, reviewed, and committed
+(r1 verdict REVISE, dac96a1; pointer committed 169ea07). Formal E2E was NOT
+ACCEPTED: findings F1-F4 below.
 
-Three scratch lanes integrated into `watcher/`:
+## Revision 2 — closing F1-F4 (drill r1 verdict REVISE)
 
-- `watcher_auto.py` — resident discovery: polls `chatgpt-inbox/*.json`
-  (git-protocol source, pinned to fetched head SHA; GitHub REST source
-  kept), authoritative `channel/validate_pointer.py::decide_action`
-  (deployed copy alongside; missing validator = fail-closed SKIP,
-  never the simplified default), discovery ledger before dispatch,
-  runner dispatch builds the two-commit reply-protocol pointer text
-  and calls `runner_p2.py` argv-only.
-- `readback_auto.py` — Muse readback poller: pointer source changed
-  from a `pointers.json` document to `chatgpt-inbox/` enumeration
-  (REST and git sources); verifies review commit ancestry, result
-  file at that exact SHA, header identity, verdict enum; only then
-  invokes the committer.
-- `commit_pointer.py` — idempotent committer: re-fetches origin,
-  checks six identity fields, `replied -> committed` single-file
-  commit, already-committed = no-op, push race re-verify ≤3.
-- `milestone_guard.py` wired into `runner_p2.py`
-  (submitted/replied/finish; failed milestone write aborts, heartbeat
-  degraded, no done report) — closes the P2 review hardening note.
-- `drill_network_sim.py` — 4 simulated outage scenarios, all
-  assertions pass.
-- Found live during drill setup: `artifact_refs` allowlist lacked
-  `watcher/`; drill pointer was rejected `PATH_NOT_ALLOWED`. Fixed in
-  validator + protocol doc + regression test (`d364176`).
-- Git-protocol sources added because unauthenticated GitHub REST is
-  60 req/h/IP and 30–60 s polling would rate-limit; `git fetch` has
-  no such quota. No tokens anywhere in the loop.
+Verdict: `REVIEWS/zero-cost-e2e-drill-20261211-r1-run-zero-cost-e2e-drill-20261211-r1-1.md`
+(dac96a1). Two parallel lanes, merged: lane A `bc32415` (F1/F2/F4),
+lane B `ca16556` (F3).
 
-Suite after integration: **240 passed, 1 skipped, 82 subtests**
-(watcher/tests + channel). After Rev2 fixes (below):
-**266 passed, 1 skipped, 107 subtests**.
+### F1 (P1) — dispatch crash recovery / recoverable outbox
 
-## 2. Deployment
+`watcher/watcher_auto.py`: discovery ledger is now a state machine
+`queued -> dispatching -> done/runner_claimed/retryable/needs_manual`
+(legacy rows migrated; legacy `dispatching` becomes recoverable). A new
+pointer is first recorded `queued` with its immutable run_id and pointer
+JSON; a crash therefore leaves a recoverable row, never a permanently
+consumed key. Each poll reconciles recoverable rows: re-validate the
+current pointer in full; still pending -> re-dispatch the same key/run_id;
+no longer pending -> `runner_claimed` (superseded); now invalid ->
+`needs_manual`. Uncertain outcomes (crash mid-dispatch, timeout, exception)
+are re-dispatched only when the dispatch target is idempotent
+(`--runner-path`, runner persistent ledger refuses duplicate UI submission,
+claimed -> safe-duplicate); non-idempotent targets go to `needs_manual`
+instead of blind resend. Proven pre-claim failures (spawn failure,
+lock_held, failed_pre_send) are retryable in both modes, attempts capped
+at 10 (lock_held exempt) before manual handling.
 
-- Cloud runner `/opt/chatgpt-runner/`: `watcher_auto.py`,
-  `milestone_guard.py`, `runner_p2.py` (guarded), `validate_pointer.py`
-  deployed sha256-identical to repo; systemd unit
-  `chatgpt-watcher-auto.service` enabled, `--loop --interval 30`,
-  git source (bare clone `deliveries.git`), runner dispatch to the
-  resident logged-in conversation. First poll failed offline (no
-  `git` binary on host); after apt install, poll online,
-  `last_head=3bf6bac…`, `discovered_total=0`.
-- Local machine: `readback_auto.py --loop --interval 30` with git
-  source over a dedicated clone and `commit_pointer.py` committer;
-  status `ok`, dry_run=false. (Local poller is a background process,
-  not a system service — this VM has no user systemd/crontab; it
-  needs restart after VM replacement. Honest limit.)
+Crash-injection tests: death immediately after discovery commit, queued
+row recovery, spawn failure, exception idempotent/non-idempotent, timeout
+before/after runner claim, legacy row migration, pointer claimed/invalid
+at recovery time.
 
-## 3. Real drill r1 — full loop with network interruption
+### F2 (P1) — full pointer validation before dispatch
 
-Task `zero-cost-e2e-drill-20261211`, delivery_sha `d364176…`,
-run `run-zero-cost-e2e-drill-20261211-r1-1`. Timeline (UTC):
+Every fetched pointer now runs the authoritative
+`channel/validate_pointer.py::validate_pointer()` (including raw-size:
+git/GitHub sources return `(path, pointer, raw_bytes)`; canonical JSON
+byte count fallback) before `decide_action()` and before dispatch. The
+loader requires both `validate_pointer` and `decide_action`. Validator
+absence, import failure, exception, or any validation error is a
+skip/error, never permission to execute, and does not consume the key
+(no ledger row), so a fixed pointer or restored validator can still
+execute the same key. An injected decide function cannot waive validation.
 
-| time | event |
-|---|---|
-| 08:44:04 | Runner egress to GitHub blocked only (`iptables OUTPUT DROP 140.82.112.0/20`); `git ls-remote` times out (exit 124); ChatGPT probe still `logged_in` (UI egress untouched) |
-| 08:44:19 | Pointer committed+pushed `61fd72d` (status=pending, validator ok, action EXECUTE) while blocked |
-| 08:45:49 | Watcher poll `state=offline`, `discovered_total=0`, discovery ledger empty — nothing lost, nothing dispatched |
-| 08:46:11 | Block removed; `git ls-remote` restored (head `61fd72d`) |
-| ~08:46:4x | Watcher auto-discovers pointer, dispatches runner once; heartbeat busy with task |
-| 08:48:04 | ChatGPT result commit `dac96a1` `review(...): r1 REVISE ...` |
-| 08:48:19 | ChatGPT pointer commit `20c89c1` status=replied, result_ref + review_commit_sha=dac96a1, submission ui_confirmed |
-| 08:48:49 | Runner ledger `state=done phase=done attempt=1 fencing=1`; watcher dispatch outcome returncode 0 |
-| 08:48:55 | Readback poller auto-commits pointer `169ea07` status=committed (examined 1, committed 1, mismatch 0) |
+Negative tests: short/non-hex delivery SHA, missing/extra fields, invalid
+artifact refs, malformed timestamps, credential-shaped field and value,
+oversized raw, validator missing, validator import failure, same key
+executes after the pointer is fixed.
 
-Exactly one UI submission (single run_id, attempt=1, fencing=1);
-same pointer never re-dispatched on subsequent polls
-(`discovered_total` stayed 1). The verdict was REVISE (below) — the
-loop mechanics are what this drill evidences; acceptance remains the
-reviewer's call.
+### F3 (P1) — submission-proof gate before readback/commit
 
-## 4. r1 verdict REVISE (F1–F4) and Rev2 fixes
+`watcher/readback_auto.py` and `watcher/commit_pointer.py` both force-load
+the authoritative v1.1 validator; load failure, missing function,
+exception, or non-list result all fail closed. The optional
+transition-validator bypass in commit_pointer is removed.
 
-GPT source review at `dac96a1` found: F1 discovery-ledger crash
-window can permanently strand a task; F2 watcher used the selector
-without full pointer validation; F3 readback could commit without
-UI-submission proof; F4 dispatch outcomes not classified/acted on.
+Readback validates the complete old pointer (serialized raw_bytes size,
+clock-skew window) plus explicit binding before any network read or
+committer call: `schema_version=="1.1"`, legal status, attempt integer
+1..5 (non-bool), `submission.phase=="submitted"`,
+`submission.attempt_id==run_id`, `submission.evidence.kind=="ui_confirmed"`,
+evidence timestamp valid RFC3339 UTC, detail non-empty after strip and
+<=500 chars. Invalid pointer -> terminal `result_mismatch`
+(`pointer_invalid:...`), committer never invoked. Validator unavailable ->
+`pending_retry` (recoverable), never committed.
 
-Rev2 fixes (this delivery):
+Committer loads the validator before touching the repo, independently
+validates the old pointer from origin raw bytes on every fetch round,
+requires full validation even to confirm `already` (a proof-less committed
+pointer is not endorsed), and validates the exact serialized proposed
+committed pointer plus `validate_transition` before checkout/commit/push.
 
-- F1/F4: discovery ledger is a recoverable outbox — `dispatching` /
-  dispatch-error / nonzero-or-timeout runner outcomes are re-dispatched
-  next poll with the **same run_id** (runner ledger dedups UI
-  submission), capped at 5 re-dispatches then `terminal_failed` +
-  status `degraded`; returncode 0 is terminal. Crash-injection and
-  legacy-DB migration tests added.
-- F2: full authoritative `validate_pointer()` before selector and
-  dispatch; validator absence/error = skip. Tests: short SHA,
-  missing/extra fields, bad refs, bad timestamps, credential-shaped
-  content (value never written to ledger).
-- F3: readback enforces submission proof (phase/attempt_id/kind/at/
-  detail) + full validation before committer; proof failure =
-  terminal `result_mismatch`, validator-load failure =
-  `pending_retry` (never commit). `commit_pointer.py` independently
-  validates old pointer + transition, validator missing = fail-closed
-  exit. 17 negative variants covered.
+Negative tests: 46 sub-cases (submission missing/null/malformed/extra key,
+evidence missing, phase started/not_started, wrong run, wrong kind, bad
+timestamps incl. offset/garbage/impossible date, detail empty/blank/
+overlong, attempt 0/6/bool, schema 1.0, unknown field, short SHA, invalid
+artifact ref, malformed last_error, proof-less already, validator load
+failure on both sides) — committer never invoked, pointer never committed.
 
-## 5. Remaining / honest limits
+### F4 (P2) — dispatch outcome classification
 
-- One real drill round (r1) + Rev2 code fixes; r2 live round and
-  formal E2E acceptance are the reviewer's next call.
-- Local readback poller is a background process (restart after VM
-  replacement); cloud watcher is systemd-resident.
-- Conversation (18) hit the context-window-full banner during r1
-  reply capture; next round may need the new-chat continuation.
-- Login-expiry recovery and long-run unattended operation still
-  unevidenced. C-2 CI workflow patch still BLOCKED (token scope).
-- Cue injection and production wiring remain separate user gates.
+`classify_dispatch_result()`: done -> `done`; skipped_no_claim ->
+`safe_duplicate/runner_claimed`; lock_held/failed_pre_send/spawn_failed ->
+`retryable` (owner=watcher); milestone_write_failed/submission_unknown/
+failed -> `needs_manual` (owner=operator, UI may have started, never
+resent); timeout/exception/unparseable exit -> uncertain (retry only if
+idempotent, else manual). `make_runner_dispatch` parses the runner JSON
+result and classifies spawn failure instead of raising. Status and poll
+summary expose `degraded`/`health`/`failures[]` (classification,
+recovery_owner, attempts, last_error), `recoverable_total`, and per-entry
+classification/state/retryable/recovery_owner/ui_may_have_started.
+
+Tests for every runner exit/result class plus watcher integration.
+
+### Test evidence
+
+- Lane A new tests: 30 in `watcher/tests/test_watcher_auto_rev2.py`; on old
+  code only the valid-pointer control passes
+  (FAILED failures=9, errors=26 incl. subTests) —
+  `evidence/ZERO_COST_E2E_REV2_LANE_A_RED_ON_OLD.txt`; new code 30/30 OK.
+- Lane B new tests: `TestSubmissionProofGate` 6 tests / 46 sub-cases; old
+  code 46/46 red — `evidence/ZERO_COST_E2E_REV2_LANE_B_RED_ON_OLD.txt`;
+  new code 6/6 green. The real r1 drill pointer passes the new gate.
+- Merged full suites: watcher unittest discover **188 tests OK**
+  (`evidence/ZERO_COST_E2E_REV2_WATCHER_TESTS.txt`); channel unittest
+  discover 47 tests OK; pytest channel/tests + watcher/tests
+  **230 passed, 79 subtests passed** (`evidence/ZERO_COST_E2E_REV2_PYTEST.txt`).
+
+### Deployment and re-drill observations
+
+- Rev2 `watcher_auto.py` deployed to the cloud runner
+  (`/opt/chatgpt-runner/watcher_auto.py`, sha256
+  118c9a1ae26a49ca40a8498e8181cc4d332a2b1eef01af6ee1d16364da5594da,
+  identical in repo and deployed; previous version backed up
+  `watcher_auto.py.bak-rev2-*`); `validate_pointer.py` already deployed
+  with matching sha256. Service restarted, active.
+- First Rev2 poll: `health: ok`, `degraded: false`, `failures: []`,
+  `dispatch_idempotent: true`. A fresh r2 drill pointer present in the
+  inbox was reconciled as `classification: safe_duplicate` (runner had
+  already claimed it) — no duplicate UI submission, outcome classified
+  and recorded instead of silently consumed (F1/F4 behaviour live).
+- Formal E2E acceptance remains the reviewer's call on the r2 drill
+  evidence bundle; this report does not claim it.
+
+### Boundaries
+
+AMOS production untouched, no Manus Key injected, Cue not connected,
+zero added cost.
+
+## 合并注记（2026-12-11）
+master 曾并行落入另一 Rev2 实现（adf8f3b，suite 266）；本次合并以分支 agent/zc-e2e-rev2-merge（b7f7b6a，已部署云电脑 runner，watcher_auto 哈希一致）为准，watcher 三文件+测试+本报告取分支版，adf8f3b 实现被取代。r2 指针 delivery_sha 以合并提交为准。
