@@ -9,8 +9,8 @@
     "chatgpt-inbox/zero-cost-e2e-drill-r3-20261211.json"
   ],
   "requested_at": "2026-12-11T09:30:52Z",
-  "updated_at": "2026-12-11T09:31:57Z",
-  "status": "replied",
+  "updated_at": "2026-12-11T09:32:17Z",
+  "status": "committed",
   "run_id": "run-zero-cost-e2e-final-20261211-r1-1",
   "result_ref": "REVIEWS/zero-cost-e2e-final-20261211-r1-run-zero-cost-e2e-final-20261211-r1-1.md",
   "review_commit_sha": "4b4894bf16ee8cdba9bcfb2e3dbf943875df69a1",
