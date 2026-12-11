@@ -8,6 +8,12 @@ SHA_RE=re.compile(r"^[0-9a-f]{40}$")
 VERDICTS={"PASS","REVISE","NEEDS REVISION","FAIL","BLOCKED"}
 KINDS={"task","delivery","review","cancel","result"}
 ACTORS={"chatgpt","muse","admin"}
+# CH-1 permission matrix: authenticated actor may only submit these kinds.
+# admin is break-glass for task/cancel only; it cannot forge review/result.
+PERMISSIONS={
+ "chatgpt":{"task","review","cancel"},
+ "muse":{"delivery","result"},
+ "admin":{"task","cancel"}}
 PAYLOAD_FIELDS={
  "task":{"objective","base_sha"},"delivery":{"summary","base_sha"},
  "result":{"summary","base_sha"},"review":{"verdict","delivery_sha","blockers"},
@@ -60,7 +66,10 @@ class Channel:
         if not hmac.compare_digest(sign(env,key),env["signature"]):
             raise ProtocolError("bad signature")
     def submit(self,env):
-        validate_envelope(env); self._authenticate(env); h=content_hash(env)
+        validate_envelope(env); self._authenticate(env)
+        if env["kind"] not in PERMISSIONS[env["actor"]]:
+            raise ProtocolError(f"forbidden: {env['actor']} may not submit {env['kind']}")
+        h=content_hash(env)
         self.db.execute("BEGIN IMMEDIATE")
         try:
             row=self.db.execute("SELECT hash,body FROM ledger WHERE idem=?",(env["idempotency_key"],)).fetchone()
@@ -90,17 +99,22 @@ class Channel:
         cp["signature"]=hmac.new(self.checkpoint_key.encode(),canonical(cp),hashlib.sha256).hexdigest()
         return cp
     def verify_chain(self,checkpoint=None):
-        prev="0"*64; seq=0
+        prev="0"*64; seq=0; at_anchor=None
         for s,chain,p,body in self.db.execute("SELECT seq,hash,prev,body FROM ledger ORDER BY seq"):
             if p!=prev: return False
             if hashlib.sha256((prev+content_hash(json.loads(body))).encode()).hexdigest()!=chain: return False
             prev=chain; seq=s
+            if checkpoint is not None and s==checkpoint.get("seq"): at_anchor=chain
         if checkpoint is not None:
             if not self.checkpoint_key: return False
             sig=checkpoint.get("signature","")
             expect=hmac.new(self.checkpoint_key.encode(),canonical({"seq":checkpoint["seq"],"hash":checkpoint["hash"]}),hashlib.sha256).hexdigest()
             if not hmac.compare_digest(sig,expect): return False
-            if checkpoint["seq"]!=seq or checkpoint["hash"]!=prev: return False
+            # Prefix anchor: ledger may grow past checkpoint, but the anchored
+            # prefix must be present and identical (rewrite/truncation fails).
+            if checkpoint["seq"]==0:
+                if checkpoint["hash"]!="0"*64: return False
+            elif at_anchor!=checkpoint["hash"]: return False
         return True
 def scan_inbox(files,seen):
     out=[]

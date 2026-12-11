@@ -42,11 +42,11 @@ def test_watcher_e2e_restart_no_reexec(tmp_path):
     (inbox/'a.json').write_text(json.dumps(env()))
     calls=[]
     w=Watcher(str(inbox),str(outbox),str(tmp_path/'w.db'),KEYS,
-              lambda e:(calls.append(e['id']),'done')[1],
+              lambda e,k:(calls.append(e['id']),'done')[1],
               checkpoint_path=str(tmp_path/'cp.json'),checkpoint_key='cp')
     assert w.poll_once()==['a.json']; assert calls==['t1']
     assert json.loads((outbox/'a.json').read_text())['kind']=='result'
-    w2=Watcher(str(inbox),str(outbox),str(tmp_path/'w.db'),KEYS,lambda e:calls.append('again'))
+    w2=Watcher(str(inbox),str(outbox),str(tmp_path/'w.db'),KEYS,lambda e,k:calls.append('again'))
     assert w2.poll_once()==[] and calls==['t1']
     assert (tmp_path/'cp.json').exists()
 def test_payload_schema():

@@ -13,3 +13,11 @@
 - payload allowlist schema、类型校验、移除 __pycache__。
 - 测试 11 passed，evidence/channel_rev2_tests.txt，manifest evidence/MANIFEST_CHANNEL_REV2.sha256。
 状态：非生产；CI BLOCKED、PG PARTIAL 不变。
+
+## Revision 3（CH-3 崩溃窗口 / 多 watcher / CH-4 推仓锚点 / CH-1 权限矩阵）
+- CH-1 权限矩阵 PERMISSIONS：chatgpt={task,review,cancel}、muse={delivery,result}、admin={task,cancel}（不能伪造 review/result）；认证后按矩阵拒绝，15 组合全测。
+- CH-3 exactly-once：jobs 状态机 claimed→executed→done（BEGIN IMMEDIATE）；结果信封先落盘再写 outbox（tmp+os.replace 原子）；崩溃注入四点（after_claim/after_executor/after_result_stored/after_outbox）恢复后副作用恰一次。契约：executor 必须按确定性 idempotency_key 去重（崩溃在 executor 内、结果未落盘时靠同键重调用去重，如实声明）。
+- 多 watcher 防重：claim 单事务争抢+租约+fencing token，过期接管 fencing+1，旧 owner 转移被拒；8 watcher 并发恰一胜者测试。
+- CH-4 独立锚点：channel/anchor.py 签名 checkpoint 只提交锚点路径并 push 远端，验证从 git ref 读锚点（非本地 DB）；verify_chain 改前缀锚定（锚后增长可验、锚前重写/截断被检）。裸仓远端 E2E：push→fresh clone 读锚→增长通过→重写历史被检。真实运行锚点由 watcher 持 checkpoint_key 时推仓，密钥不入仓。
+- 测试 19 passed（Rev1 6 + Rev2 5 + Rev3 8），evidence/channel_rev3_tests.txt，manifest evidence/MANIFEST_CHANNEL_REV3.sha256。
+状态：非生产未改生产；CI BLOCKED、PG PARTIAL 不变。
