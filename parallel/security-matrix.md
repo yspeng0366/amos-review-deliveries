@@ -3,15 +3,14 @@
 日期：2026-12-11。依据：交付仓 `AMOS_CHATGPT_MUSE_SECURITY_TEST_PLAN_V3.md`（ST-01..42）、
 `P0C2_DELIVERY_REPORT.md`（Rev5）、实现仓 `~/workspace/amos-hub-impl/tests/` 测试名映射。
 状态纪律：PASS 须可重复证据；SQLite≠PG；设计≠实现；未跑标 PARTIAL/BLOCKED/NOT RUN。
-当前阶段事实：P0-B PASS、P0-C1 PASS、P0-C2 Rev5 REVISE（唯一阻塞 C2-I1-R5，Rev6 修复中，未验收）；
-CI BLOCKED、PG PARTIAL、真实 MinIO Rev2 场景 PASS（有 multipart 分页限制注记）。
+当前阶段事实（2026-12-11 12:15 CST 修订，泳道 I Rev2）：P0-B PASS、P0-C1 PASS、P0-C2 Rev6 **PASS 限定范围**（Rev5 REVISE 为历史轮次）；泳道 A Gateway Rev4 PASS 限定范围、泳道 G /revoke REVISE（confidential-client 认证未实现）、泳道 F Streamable HTTP 已交付待复审；CI 已解锁并有真实绿跑：实现仓 `yspeng0366/amos-hub-impl` workflow `ci` run `48710369593`，head `27ba32d4867c89fd646a6d7f5cc95e9473a031f4`，conclusion success（job test，含 PG integration 步）；但其后 head（1d2a6ea/1bcd2df/8ba3716/0a84d51）run 均为 failure，当前 HEAD 未绿，不得称当前 CI PASS；PG PARTIAL、真实 MinIO Rev2 场景 PASS（有 multipart 分页限制注记）。
 
 ## 1. 身份隔离与越权（ST-01..20, 26..28）
 
 | 域 | 用例 | 已有证据（测试） | 状态 | 缺口 |
 |---|---|---|---|---|
 | 认证 | 无/错/撤销/过期410/audience/轮换 ST-01..05,10 | `test_p0b_identity.py::test_expiry_410_revoke_rotate_admin_create_for`、`test_bootstrap_once_and_isolation_idor` | 已覆盖（P0-B PASS） | PG 真实环境复跑 PARTIAL |
-| scope/类型 | ChatGPT/Muse scope、类型串用、ADMIN 入 Gateway ST-06..09,15,16 | `test_scope_minimal_reason_and_rejection_audit`、`test_read_write_scope_separation`、`test_admin_coverage_and_bidirectional_replay_and_old_bypass_closed` | 已覆盖（P0-B PASS）；ST-09 Gateway 侧 NOT RUN | Gateway 未建，ST-09/41 平台侧 BLOCKED |
+| scope/类型 | ChatGPT/Muse scope、类型串用、ADMIN 入 Gateway ST-06..09,15,16 | `test_scope_minimal_reason_and_rejection_audit`、`test_read_write_scope_separation`、`test_admin_coverage_and_bidirectional_replay_and_old_bypass_closed` | 已覆盖（P0-B PASS）；ST-09 Gateway 侧 NOT RUN | Gateway 隔离实现已建（A Rev4 PASS 限定），真实平台侧 ST-09/41 仍 BLOCKED |
 | Owner/IDOR | 查/下载/取消他人、枚举、列表隔离 ST-11..14,17,18 | `test_bootstrap_once_and_isolation_idor`、`test_muse_lease_artifact_read`、C2 `test_seven_tuple_matrix` | 已覆盖 | 枚举时序侧信道未测；PG 复跑 PARTIAL |
 | 幂等隔离 | 他人 key 独立、同人重放 ST-19,20,24 | C1 `test_claim_basic_idempotent_and_validation`、C2 `test_idempotency`、P0-B 双向重放 | 已覆盖 | — |
 | 字段注入 | requester 伪造、owner 注入、multipart task_id ST-26,27,28b | C2 `test_content_matrix`/`test_basic_claimed_running_download_result`（422 注入） | 已覆盖 | requester 显示字段专项断言建议补 |
@@ -55,13 +54,13 @@ CI BLOCKED、PG PARTIAL、真实 MinIO Rev2 场景 PASS（有 multipart 分页�
 
 ## 5. 未覆盖 / BLOCKED 清单（落地前必补）
 
-1. **Gateway 平台侧** ST-09/41/42：MCP Gateway 未建，L4 真实平台 BLOCKED——最大缺口。
-2. **CI** BLOCKED：无真实 workflow run，全部证据为本地运行。
+1. **Gateway 平台侧** ST-09/41/42：隔离实现 PASS 限定范围，L4 真实平台连通仍 BLOCKED——最大缺口。
+2. **CI**：旧 head 27ba32d 真实绿跑（run 48710369593），当前 HEAD run failure，未绿。
 3. **PG** PARTIAL：需隔离 PG 全矩阵复跑（身份/租约/Artifact/锁竞争），SQLite 证据不冒充。
 4. **审计失败关闭矩阵化**：每个敏感操作注入审计故障断言 503+无副作用。
 5. **ST-38 错误样本包**、ST-17 枚举时序、ST-36/37 P0 线全量检索留证。
 6. **E2E 三次真实双向**（含 Artifact 下载、取消场景）：未开始，依赖 Gateway+Cue 正式接入。
-7. C2 Rev6 复审 PASS 前，C2 整体不得称验收通过。
+7. C2 Rev6 已 PASS 限定范围；全套 PARTIAL/PG PARTIAL 限制保留，不得扩大表述。
 
 ## 6. 证据索引
 

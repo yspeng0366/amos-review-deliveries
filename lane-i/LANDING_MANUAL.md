@@ -7,19 +7,25 @@
 > **状态纪律**：本文是准备稿，**未执行任何生产操作**。生产仍 Alembic 005、
 > Manus Key 未注入、Cue L1 FAILED / L2–L5 UNVERIFIED。冒烟通过 ≠ 正式闭环。
 
-## 0. 当前状态快照（2026-12-11 12:06 CST 前后）
+## 0. 当前状态快照（Revision 2，生成 2026-12-11 12:15 CST，审查截止交付仓 commit `12e3eca`）
+
+依据为截止时点已写入 `REVIEWS/` 的 verdict；其后新 verdict 以 REVIEWS 最新文件为准，
+本表不自动更新。关键 review 路径见表内。
 
 | 件 | 状态 |
 |---|---|
-| P0-B 身份 / P0-C1 租约 / P0-C2 Artifact | 独立复审 **PASS**（C2 Rev6，`29bb4c7`） |
-| 泳道 A Gateway（OAuth/owner/scope/撤销） | **PASS 限定范围**（Rev4 `10fccff`）；client-bound revoke、SSE/Inspector、真实连通未验 |
+| P0-B 身份 / P0-C1 租约 / P0-C2 Artifact | 独立复审 **PASS 限定范围**（C2 Rev6 交付 `29bb4c7`，`REVIEWS/P0C2_IMPLEMENTATION_REVISION6_REVIEW_20261211.md`；全套 PARTIAL 328 passed/2 failed/6 skipped） |
+| 泳道 A Gateway（OAuth/owner/scope/撤销） | **PASS 限定范围**（Rev4 `10fccff`，`REVIEWS/LANE_A_GATEWAY_REVISION4_REVIEW_20261211.md`）；真实连通/G0 未验 |
+| 泳道 F Streamable HTTP/SSE | 已交付 `26187dc`，**待复审**；真实 Inspector 未连（PARTIAL） |
+| 泳道 G /revoke client-bound（A-REV4-1） | **REVISE**：public-client 绑定 PASS，confidential-client authentication 未实现（`REVIEWS/LANE_G_A_REV4_1_REVOKE_REVIEW_20261211.md`） |
 | 泳道 C 身份/安全（审计失败关闭+轮换 runbook） | **PASS 限定范围**（Rev1） |
 | 泳道 E E2E 夹具+005→008 隔离迁移演练 | **PASS 限定范围**；女娲云电脑独立复核 PG 迁移 PASS |
-| 泳道 B PG/CI | REVISE 修复中；CI workflow 已网页端创建（实现仓 `5e87da8`），首跑 **Failure** 诊断修复中——CI 从 BLOCKED 变真实红跑，**未绿** |
-| 泳道 D Cue 准备（注入/验证脚本） | REVISE（Rev4 后剩服务端原子性类问题）；未注入 Key |
-| 自研正式通道（不升级套餐路线） | REVISE 修复中（Rev3 后）；仓协议已实测多轮，正式验收未过 |
-| PG | **PARTIAL**（隔离 PG16 多套件 PASS，全矩阵/CI 内 PG 未全绿） |
-| 生产 | 005 / 6 容器 / 唯一发布 `127.0.0.1:8080`（2026-12-11 01:15 只读快照，部署前须复核） |
+| 泳道 B PG/CI | **REVISE**（Rev2，`REVIEWS/LANE_B_PG_CI_REVISION2_REVIEW_20261211.md`：4s budget 与 7.5s 断言不匹配）；CI 见下行 |
+| CI | 已解锁：实现仓 `yspeng0366/amos-hub-impl` workflow `ci` run `48710369593`，head `27ba32d4867c89fd646a6d7f5cc95e9473a031f4`，conclusion **success**（job test 含 PG integration 步，https://github.com/yspeng0366/amos-hub-impl/actions/runs/48710369593 ）。**但其后 head 1d2a6ea/1bcd2df/8ba3716/0a84d51 的 run 均为 failure，当前 HEAD 未绿**，不得称当前 CI PASS |
+| 泳道 D Cue 准备 | **REVISE**（Rev4，`REVIEWS/LANE_D_CUE_REVISION4_REVIEW_20261211.md`：CAS-vs-CAS PASS，旧 ORM 写路径 lost-update 未堵，PG 并发未提供）；Rev5 修复中；未注入 Key、Cue unverified |
+| 自研正式通道（不升级套餐路线） | Rev3 **REVISE**（CH-1 PASS；CH-3 durable executor idempotency、CH-4 anchor trust-domain 未证明，`REVIEWS/CHANNEL_FORMAL_CHANNEL_REVISION3_REVIEW_20261211.md`）；Rev4 `6361946` **REVISE**（fencing 最大值未持久推进等，`REVIEWS/CHANNEL_REVISION4_REVIEW_20261211.md`），Rev5 修复中 |
+| PG | **PARTIAL**（隔离 PG16 多套件 PASS，全矩阵未全绿；CI 绿跑仅旧 head） |
+| 生产 | 005 / 6 容器 / 唯一发布 `127.0.0.1:8080`（2026-12-11 01:15 只读快照，部署前须复核）；未改生产 |
 
 ## 1. 落地门禁（全绿才约窗口，任一红灯停）
 
@@ -28,7 +34,7 @@
 - [ ] 用户明确批准：真实 service identity 发放（chatgpt/muse/admin）+ pepper 配置
 - [ ] （独立门，不与上两项捆绑）Cue Manus Key 注入批准——可后置，不阻塞 Hub 落地
 - [ ] 目标代码固定 SHA 定版：实现仓 HEAD + 交付仓报告 SHA 双记录，镜像不可变 tag
-- [ ] CI/PG 状态如实入档：CI 未绿、PG PARTIAL 时须用户知情接受才可带病落地，不得写成已通过
+- [ ] CI/PG 状态如实入档：CI 当前 HEAD 未绿（仅旧 head 27ba32d 绿跑）、PG PARTIAL 时须用户知情接受才可带病落地，不得写成已通过
 - [ ] 隔离演练结论在仓（§2），回滚演练计时记录在仓
 - [ ] 变更窗口、执行人/复核人、日志留存（脱敏）就绪
 
@@ -115,7 +121,7 @@ MinIO 与 PG 成对恢复（禁止只恢复一半）→ Redis 快照或接受投
   身份台账（credential_id/版本/到期/提醒日）。
 - 备份转常态：PG 定期 dump + MinIO 镜像 + 恢复演练排期。
 - 后续独立授权：Cue Key 注入与三次真实 E2E（e2e-plan R1/R2/R3）、Gateway 真实连通、
-  CI 绿跑、PG 全矩阵——不在本手册授权内。
+  CI 当前 HEAD 绿跑、PG 全矩阵——不在本手册授权内。
 
 ## 附：原文索引（细节正本）
 

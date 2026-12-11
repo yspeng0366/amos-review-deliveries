@@ -6,7 +6,7 @@
 
 ## 0. 执行前置门禁（任一不满足即 BLOCKED，不开跑）
 
-- [ ] P0-C2 实施复审 PASS，交付/实现双仓固定 SHA 锁定并记录
+- [x] P0-C2 实施复审 PASS 限定范围（Rev6，2026-12-11）；执行时仍须锁定交付/实现双仓固定 SHA 并记录
 - [ ] ChatGPT MCP Gateway 正式入口可用（写入能力、认证、Tunnel 有真实证据，非 BLOCKED）
 - [ ] Cue 单账号经 AMOS Adapter 接入（Key 注入经批准流程完成；本文不含任何凭据）
 - [ ] 隔离/预生产环境全栈健康：Hub、PG、Redis、对象存储、Gateway 版本与镜像 digest 记录

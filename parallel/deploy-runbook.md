@@ -4,7 +4,9 @@
 > 执行前须：P0-C2 独立复审 PASS + ChatGPT 阶段放行 + 用户明确批准生产部署。
 > 依据：`AMOS_CHATGPT_MUSE_SOURCE_EVIDENCE_V3.md`（2026-12-11 01:07–01:15 CST 只读采集）、
 > 实现仓 `docs/deployment.md`、迁移 `006_p0b_identity.py` / `007_p0c_claim.py` / `008_p0c2_artifacts.py`、
-> `P0C2_DELIVERY_REPORT.md`（Rev5，CI BLOCKED / PG PARTIAL）。
+> `P0C2_DELIVERY_REPORT.md`（Rev5 历史依据）。
+>
+> **状态修订（2026-12-11 12:15 CST，泳道 I Rev2，审查截止交付仓 `6361946`）**：P0-C2 Rev6 独立复审 **PASS 限定范围**（交付 `29bb4c7`，全套 PARTIAL 328 passed/2 failed/6 skipped、PG PARTIAL 如实保留，见 `REVIEWS/P0C2_IMPLEMENTATION_REVISION6_REVIEW_20261211.md`）；CI 已解锁并有真实绿跑：实现仓 `yspeng0366/amos-hub-impl` workflow `ci` run `48710369593`，head `27ba32d4867c89fd646a6d7f5cc95e9473a031f4`，conclusion success（job test，含 PG integration 步）；但其后 head（1d2a6ea/1bcd2df/8ba3716/0a84d51）run 均为 failure，当前 HEAD 未绿，不得称当前 CI PASS；PG 仍 **PARTIAL**。下文旧状态句已同步修订，历史轮次 verdict 保留在 REVIEWS/。
 
 ## 0. 生产基线（已知，部署前须复核新鲜度）
 
@@ -26,9 +28,9 @@
 
 ## 1. 部署前门禁（全绿才开工）
 
-- [ ] P0-C2 实施独立复审 **PASS**（当前 Rev6 修复中，Rev5 verdict=REVISE）
+- [x] P0-C2 实施独立复审 **PASS 限定范围**（Rev6，2026-12-11；Rev5 REVISE 为历史轮次）——仍须阶段放行+用户批准才可部署
 - [ ] ChatGPT 给出阶段放行（生产部署审批，阶段 7）；用户明确批准生产迁移+部署（单独批准，不由自动循环代行）
-- [ ] CI 状态如实记录：当前 **BLOCKED**（无 workflow run）；若要求 CI PASS 为门禁，须先解锁并取真实 run，不得本地冒充
+- [ ] CI 状态如实记录：CI 已解锁并有真实绿跑：实现仓 `yspeng0366/amos-hub-impl` workflow `ci` run `48710369593`，head `27ba32d4867c89fd646a6d7f5cc95e9473a031f4`，conclusion success（job test，含 PG integration 步）；但其后 head（1d2a6ea/1bcd2df/8ba3716/0a84d51）run 均为 failure，当前 HEAD 未绿，不得称当前 CI PASS；落地定版 SHA 须有对应绿跑，不得以旧 head 绿跑冒充
 - [ ] PG 状态如实记录：当前 **PARTIAL**；部署前至少在隔离 PG16 上完整跑 005→008 升级 + 关键矩阵（见 §2 演练）
 - [ ] 目标代码固定 SHA 已定版（实现仓 HEAD + 交付仓报告 SHA 双记录）；镜像以该 SHA 构建并打不可变 tag（禁止只用 latest）
 - [ ] 变更窗口已定：通知用户、预留回滚时间；确认无在途真实任务（查 tasks 非终态计数）
@@ -121,11 +123,11 @@
 - [ ] 观察期：落地后首日盯 /ready、容器健康、audit_outbox、回收账本 pending 数、磁盘水位
 - [ ] 更新台账：生产版本指纹（新逐文件 SHA256）、Alembic 008、镜像 tag/digest、备份位置与保留期
 - [ ] 备份转常态：PG 定期 pg_dump + MinIO 镜像 + 恢复演练排期（本次手动备份不算常态机制）
-- [ ] 后续阶段另行授权：Gateway 接入、Cue Key 注入与正式闭环、CI 解锁、PG 全覆盖——均不在本 runbook 授权内
+- [ ] 后续阶段另行授权：Gateway 真实连通、Cue Key 注入与正式闭环、CI 当前 HEAD 绿跑、PG 全覆盖——均不在本 runbook 授权内
 
 ## 附：已知缺口（写清单时未验证项）
 
 - 生产现状为 2026-12-11 01:15 CST 快照，之后是否变化未复核（部署前 §4-1 复核）
 - `docker-compose.yml.candidate` 内容未读；.env 键值未读（只知键名存在）
 - 006/007/008 在真实生产数据量下的锁表时长未测（tasks 采集时为 0，数据量小，但 artifacts 量未知）
-- CI BLOCKED、PG PARTIAL 为当前如实状态；本清单不把它们写成已通过
+- CI 仅旧 head 27ba32d 绿跑、当前 HEAD 未绿，PG PARTIAL（2026-12-11 12:15 修订）；本清单不把它们写成已通过
