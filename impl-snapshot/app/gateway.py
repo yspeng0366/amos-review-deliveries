@@ -254,6 +254,12 @@ class Gateway:
         # fails closed at construction, never silently downgrades.
         self.clients = clients or {}
         for cid, cfg in self.clients.items():
+            # G-R2-1: explicit public + a configured secret hash is a
+            # contradictory config; fail closed instead of silently
+            # downgrading a secret-bearing client to the public path.
+            if cfg.get("type") == "public" and cfg.get("client_secret_hash"):
+                raise ValueError(
+                    f"client {cid}: type public conflicts with client_secret_hash")
             ctype = cfg.get("type") or ("confidential" if cfg.get("client_secret_hash") else "public")
             if ctype not in ("public", "confidential"):
                 raise ValueError(f"invalid client type for {cid}")

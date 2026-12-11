@@ -18,3 +18,11 @@
 - 测试: Lane G 10 测（原 public 3 + confidential 缺凭据/错 secret/伪造表单/正确凭据整族撤销/跨 client 不泄漏/token 端点需认证/误配置 fail-closed 7）+ Rev4 7 + Lane A/Rev2 回归 = **29 passed**，原始输出 `evidence/lane_g_rev2_tests.txt`；全 gateway 套件 42 passed（本地）。新 confidential 测试在 Rev1 代码上应红（无 type/Basic 逻辑，缺凭据会直接撤销）。
 - 清单: `evidence/MANIFEST_LANE_G_REV2.sha256`；源码+测试在 `impl-snapshot/` 与实现逐字节一致。
 - 状态如实: 非生产，未改生产；CI 已绿（run 48710369593，主线报告），本轮 push 将再触发；PG PARTIAL（SQLite/TestClient，无 PG 证据）；Streamable HTTP/Inspector、G0/Tunnel 仍开放，不属本轮范围。
+
+## Revision 3 (G-R2-1 contradictory config fail-closed)
+
+- 实现 SHA: `c30efb469ae135da00fb3e9c5ff159e3c002670c`（push 后 ls-remote 回读一致）
+- 回应复审 `REVIEWS/LANE_G_REVISION2_REVIEW_20261211.md` 唯一阻塞 G-R2-1：显式 `type: public` 且同时配置 `client_secret_hash` 的矛盾配置，`Gateway.__init__` 构造期抛 `ValueError` fail-closed，不忽略 hash、不静默降级为 public 路径。保留既有行为：未声明 type + 有效 hash → confidential；未声明 type + 无 hash → public；显式 public + 无 hash → public。
+- 测试: 新增 3 测（显式 public+有效 hash 构造期 fail-closed / 显式 public 无 hash 为 public / 未声明 type+hash 为 confidential 且无 Basic 时 /token 与 /revoke 均 401 拒绝）+ Lane G 既有 10 + Rev4/Lane A/Rev2 回归 = **32 passed**，原始输出 `evidence/lane_g_rev3_tests.txt`。新 fail-closed 测试在 Rev2 代码上实测红（1 failed，stash gateway 后验证）。
+- 清单: `evidence/MANIFEST_LANE_G_REV3.sha256`；源码+测试在 `impl-snapshot/` 与实现仓逐字节一致。
+- 状态如实: 非生产，未改生产；本固定 SHA 的 CI BLOCKED（push 触发待核，不以历史 run 冒充）；PG PARTIAL（SQLite/TestClient，无 PG 证据）；Streamable HTTP/Inspector、G0/Tunnel 仍开放，不属本轮范围。

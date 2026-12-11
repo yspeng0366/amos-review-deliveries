@@ -116,3 +116,34 @@ def test_confidential_misconfig_fails_closed():
     import pytest
     with pytest.raises(ValueError):
         Gateway(clients={"bad": {"redirect_uris": [], "type": "confidential"}})
+
+
+# --- G-R2-1: contradictory client config must fail closed ---
+def test_explicit_public_with_secret_hash_fails_closed():
+    import pytest
+    h = hashlib.sha256(CONF_SECRET.encode()).hexdigest()
+    with pytest.raises(ValueError):
+        Gateway(clients={"bad": {"redirect_uris": [], "type": "public",
+                                 "client_secret_hash": h}})
+
+def test_explicit_public_without_hash_is_public():
+    g = Gateway(clients={"pub": {"redirect_uris": [], "type": "public"}})
+    assert g.clients["pub"]["type"] == "public"
+
+def test_undeclared_type_with_hash_is_confidential_and_requires_basic():
+    import copy
+    clients = copy.deepcopy(CLIENTS)
+    clients["conf"].pop("type")  # hash alone must imply confidential
+    g = Gateway(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"ok": True})),
+                store=OAuthStore(), clients=clients, subject_map=SUBJECTS,
+                subject_provider=lambda req: "alice")
+    assert g.clients["conf"]["type"] == "confidential"
+    c = TestClient(g.app, follow_redirects=False)
+    tok = token(g, c, "conf", headers=BASIC("conf", CONF_SECRET))
+    # /revoke without Basic: rejected, token survives
+    r = c.post("/revoke", data={"token": tok["access_token"], "client_id": "conf"})
+    assert r.status_code == 401 and alive(g, tok)
+    # /token (refresh grant) without Basic: rejected
+    r = c.post("/token", data={"grant_type": "refresh_token",
+               "refresh_token": tok["refresh_token"], "client_id": "conf"})
+    assert r.status_code == 401 and alive(g, tok)
