@@ -1,25 +1,25 @@
 {
- "schema_version": "1.1",
- "task_id": "hark-stageA-evidence-20261212",
- "delivery_sha": "ff60a9682d7bd3067744b815fcdfd7acf4ad8280",
- "review_round": 2,
- "artifact_refs": [
-  "parallel/HARK_STAGEA_EVIDENCE2_20261212.md",
-  "evidence/hark_stageA_thread_screenshot_20261212.jpg",
-  "evidence/MANIFEST_HARK_STAGEA_EVIDENCE2_20261212.sha256",
-  "evidence/hark_stageA_evidence2_20261212_hashcheck.txt",
-  "evidence/hark_stageA_evidence2_dispatch_input.md"
- ],
- "requested_at": "2026-12-11T20:16:34Z",
- "status": "pending",
- "attempt": 1,
- "run_id": "run-hark-stageA-evidence-20261212-r1-review-1",
- "result_ref": "REVIEWS/hark-stageA-evidence-20261212-r1-run-hark-stageA-evidence-20261212-r1-review-1.md",
- "review_commit_sha": "901a1db509de24bf395c86ebd4b98e90dbd4f1d9",
- "submission": {
-  "kind": "chat_message",
-  "detail": "Review verdict REVISE. Narrative supports a reported single-marker exact reply, but no raw platform task/event export or stable tab/thread binding is supplied; Stage A execution and channel binding are not independently verified. Stage B remains separate. No resident-runner UI receipt was available."
- },
- "last_error": null,
- "updated_at": "2026-12-11T20:16:34Z"
+  "schema_version": "1.1",
+  "task_id": "hark-stageA-evidence-20261212",
+  "delivery_sha": "ff60a9682d7bd3067744b815fcdfd7acf4ad8280",
+  "review_round": 2,
+  "artifact_refs": [
+    "parallel/HARK_STAGEA_EVIDENCE2_20261212.md",
+    "evidence/hark_stageA_thread_screenshot_20261212.jpg",
+    "evidence/MANIFEST_HARK_STAGEA_EVIDENCE2_20261212.sha256",
+    "evidence/hark_stageA_evidence2_20261212_hashcheck.txt",
+    "evidence/hark_stageA_evidence2_dispatch_input.md"
+  ],
+  "requested_at": "2026-12-11T20:16:34Z",
+  "status": "replied",
+  "attempt": 1,
+  "run_id": "run-hark-stageA-evidence-20261212-r2-review-1",
+  "result_ref": "REVIEWS/hark-stageA-evidence-20261212-r2-run-hark-stageA-evidence-20261212-r2-review-1.md",
+  "review_commit_sha": "4481fa86566af5dda06d939d2b04127617e32325",
+  "submission": {
+    "kind": "chat_message",
+    "detail": "Review verdict REVISE. Screenshot visibly corroborates the exact marker request and matching reply in a Hark in-app browser view, but it is not bound to the reported browser_task_id/device session or event timeline; Stage A channel binding remains unverified. Stage B remains separate. No resident-runner UI receipt available."
+  },
+  "last_error": null,
+  "updated_at": "2026-12-11T20:18:37.034Z"
 }
