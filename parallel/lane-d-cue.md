@@ -1,0 +1,18 @@
+# 泳道D Cue 准备：R10.3 Fix3 复审准备 + Adapter 验证 + 注入脚本审计（2026-12-11）
+
+状态：未注入 Key、未调用真实 Manus、未改生产。Cue 仍 unverified，L1 FAILED、L2–L5 UNVERIFIED。
+
+## 注入脚本审计（VPS 只读取回，/root，700）
+- `amos-cue-inject.sh` 170 行 sha256 a6a85010…ca39d；`amos-cue-verify.py` 530 行 sha256 57a75488…aa2c41。bash -n / py_compile 通过，脚本内无硬编码 Key。
+- inject：隐藏读入、Key 只走 stdin（不进 argv/env/历史/日志/临时文件）、.env 类型/owner/mode/符号链接检查、O_NOFOLLOW 防 TOCTOU、原子替换 600+fsync、重复定义拒绝、备份 600、只重建 api+worker、健康 60s、verify exit3 自动回滚 / exit4,5 保留配置待恢复、--rollback 路径齐。
+- verify：状态机 intent→provisional→submitting→planned→done|failed 原子持久化+flock；marker 先落盘再翻 PROVISIONAL；submitting 不确定一律 outcome_unknown 永不自动重 POST；definitive reject 白名单（401/403/422/201-blocked）；验收须 DB 证据（恰 1 delivered turn + 1 completed dispatch + 结果 marker）；终局失败 revert 注册表并回读，revert 失败明示不假报。
+- 命名差异：脚本头注释标 R3，与台账「R10.3 Fix3」口径不一致，复审时以 sha256 锁定版本为准，建议统一标注。
+
+## Adapter 验证（本地假传输）
+- 实现仓 HEAD c985a1d，`tests/test_manus_adapter.py + test_adapters.py` **50 passed**（5.27s）。覆盖 BaseAdapter 全接口与错误映射；真实 Manus 未调用。
+
+## 复审准备清单（给 ChatGPT）
+1. 锁定两脚本 sha256（上）复审，重点：Key 通道、原子替换、回滚分级、outcome_unknown 不重派、DB 恰好一次证据。
+2. 复审 PASS + 用户批准后，用户本人 VPS 注入（新 Key 名 amos-vps，与连接器分开）。
+3. L1 绑定→L2 派发→L3 回收→L4 异常（错 Key/429/取消/SIGKILL）→L5 三次 E2E，口径见 cue-adapter.md。
+- 当前阻塞：脚本独立复审未过、生产注入未授权。今日到「一键注入就绪」为止。
