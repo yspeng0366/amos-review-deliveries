@@ -23,6 +23,13 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path.home() / "workspace" / "amos-review-deliveries"))
 
+from stage1_integration import (  # noqa: E402
+    MemberPlan,
+    Stage1ConflictError,
+    Stage1ExpiredError,
+    Stage1Integration,
+    Stage1ValidationError,
+)
 from orchestration.adapter_contract import (  # noqa: E402
     AdapterErrorClass,
     AdapterResult,
@@ -51,13 +58,6 @@ from orchestration.quota_selector import (  # noqa: E402
     SelectorPolicy,
 )
 
-from stage1_integration import (  # noqa: E402
-    MemberPlan,
-    Stage1ConflictError,
-    Stage1ExpiredError,
-    Stage1Integration,
-    Stage1ValidationError,
-)
 
 NOW = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
 PROVIDER = "mock-provider"

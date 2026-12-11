@@ -10,13 +10,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path.home() / "workspace" / "amos-review-deliveries"))
 
+from stage1_integration import (  # noqa: E402
+    DEPENDENCY_COMMIT, DEPENDENCY_ROOT, DEPENDENCY_SHA256, MemberPlan,
+    Stage1Integration, verify_dependency_pins)
 from orchestration.bounded import BoundedOrchestrator  # noqa: E402
 from orchestration.context_fingerprint import ContextDeduper  # noqa: E402
 from orchestration.quota_selector import (  # noqa: E402
     AccountKind, AccountQuota, QuotaSelector)
-from stage1_integration import (  # noqa: E402
-    DEPENDENCY_COMMIT, DEPENDENCY_ROOT, DEPENDENCY_SHA256, MemberPlan,
-    Stage1Integration, verify_dependency_pins)
 
 NOW = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
 
@@ -119,3 +119,35 @@ class PinBeforeImportTests(unittest.TestCase):
             self.assertIn("pinned dependency mismatch", proc.stderr)
             self.assertFalse(sentinel.exists(),
                              "tampered dependency code executed!")
+
+
+class PreloadedPackageTests(unittest.TestCase):
+    """S1-R3-R1: preloaded unverified orchestration is rejected."""
+
+    def test_preloaded_tampered_package_rejected(self):
+        import os
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pkg = root / "orchestration"
+            pkg.mkdir()
+            for rel in list(DEPENDENCY_SHA256) + [
+                    "orchestration/stage1_integration.py"]:
+                shutil.copyfile(DEPENDENCY_ROOT / rel, root / rel)
+            sentinel = root / "SENTINEL_PRELOADED"
+            with open(pkg / "__init__.py", "a") as fh:
+                fh.write(f"\nopen({str(sentinel)!r}, 'w').write('x')\n")
+            env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+            code = ("import sys; sys.path.insert(0, sys.argv[1]);"
+                    "sys.path.insert(0, sys.argv[2]);"
+                    "import orchestration;"  # preload (sentinel runs)
+                    "import stage1_integration")
+            proc = subprocess.run(
+                [sys.executable, "-c", code, str(root), str(pkg)],
+                capture_output=True, text=True, env=env, timeout=60)
+            # Sentinel already ran at preload: we do NOT claim protection
+            # for that; supported API must reject the unverified state.
+            self.assertTrue(sentinel.exists())
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("preloaded orchestration failed pin verification",
+                          proc.stderr)

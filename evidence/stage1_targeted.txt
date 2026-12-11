@@ -1,6 +1,6 @@
 command: /home/hatch/workspace/amos-hub-impl/.venv/bin/python -m pytest orchestration/test_stage1_integration.py orchestration/test_stage1_persistence.py orchestration/test_stage1_rev2.py -q
 Python 3.12.3
 pytest 9.2.0
-......................................................................................................               [100%]
-102 passed, 28 subtests passed in 3.94s
+.......................................................................................................              [100%]
+103 passed, 28 subtests passed in 3.99s
 exit_status=0

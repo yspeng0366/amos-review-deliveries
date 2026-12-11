@@ -133,9 +133,32 @@ def _bootstrap_orchestration():
     If orchestration was already imported by the caller, its root must
     still match the pins or import of this module fails closed."""
     loaded = sys.modules.get("orchestration")
-    if loaded is not None and getattr(loaded, "__file__", None):
+    if loaded is not None:
+        # S1-R3-R1 preloaded policy: the package __init__ already ran.
+        # Accept only if every pinned file on disk still hashes to the
+        # pin (so the executed package code is the pinned code, barring
+        # a post-import file swap, which is outside the supported
+        # contract) and every already-loaded submodule lives under that
+        # same root.  Any mismatch rejects: a tampered preloaded
+        # package is never treated as verified.  Cold start (import
+        # stage1_integration first) remains the fully verified path.
+        if not getattr(loaded, "__file__", None):
+            raise ImportError(
+                "preloaded orchestration has no file provenance; refusing")
         root = Path(loaded.__file__).resolve().parent.parent
-        return verify_dependency_pins(root)
+        try:
+            verify_dependency_pins(root)
+        except ImportError as exc:
+            raise ImportError(
+                "preloaded orchestration failed pin verification "
+                f"(already-executed code is not trusted): {exc}") from exc
+        for name, mod in list(sys.modules.items()):
+            if name.startswith("orchestration.") and getattr(
+                    mod, "__file__", None):
+                if root not in Path(mod.__file__).resolve().parents:
+                    raise ImportError(
+                        f"preloaded submodule {name} outside pinned root")
+        return root
     candidates = []
     env = os.environ.get("AMOS_ORCHESTRATION_PARENT")
     if env:
@@ -170,6 +193,8 @@ def _bootstrap_orchestration():
 
 
 DEPENDENCY_ROOT = _bootstrap_orchestration()
+import orchestration as _orchestration_pkg  # noqa: E402
+_orchestration_pkg._amos_stage1_pin_verified_root = str(DEPENDENCY_ROOT)
 
 from orchestration.adapter_contract import (  # noqa: E402
     AdapterErrorClass,

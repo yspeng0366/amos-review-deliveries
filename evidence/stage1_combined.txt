@@ -3,10 +3,28 @@ Python 3.12.3
 ................................................................................................................................ [ 21%]
 ................................................................................................................... [ 40%]
 ..................................................... [ 49%]
-................................................................................... [ 63%]
+..................................................................................F [ 63%]
 ........................................... [ 70%]
-..................................................................................................... [ 87%]
+.................................... [ 76%]
+................................................................. [ 87%]
 ................................................................. [ 98%]
-........                                                                 [100%]
-596 passed, 276 subtests passed in 53.22s
-exit_status=0
+.........                                                                [100%]
+=================================== FAILURES ===================================
+_____________________ test_concurrent_append_unique_chain ______________________
+
+tmp_path = PosixPath('/tmp/pytest-of-root/pytest-8/test_concurrent_append_unique_0')
+
+    def test_concurrent_append_unique_chain(tmp_path):
+        db=str(tmp_path/'l.db'); Channel(db,keys=KEYS)
+        ps=[multiprocessing.Process(target=_worker,args=(db,i)) for i in range(1,17)]
+        [p.start() for p in ps]; [p.join() for p in ps]
+        assert all(p.exitcode==0 for p in ps)
+>       c=Channel(db,keys=KEYS); assert c.head()['seq']==16; assert c.verify_chain()
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       assert 15 == 16
+
+channel/tests/test_channel_rev2.py:26: AssertionError
+=========================== short test summary info ============================
+FAILED channel/tests/test_channel_rev2.py::test_concurrent_append_unique_chain
+1 failed, 596 passed, 276 subtests passed in 54.23s
+exit_status=1
