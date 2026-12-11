@@ -1,0 +1,10 @@
+baseline counts {'tasks': 40, 'dispatches': 18, 'turns': 24, 'delivered': 15, 'succeeded': 34, 'unknown': 0, 'in_flight': 0, 'alembic': '005'} cue {'agent_id': 'cue', 'adapter_type': 'rest', 'status': 'healthy', 'revision': 6, 'verified_at': '2026-12-11T12:39:39.822323+00:00'} credits 1300
+backup /root/amos-backups/amos-db-cue-batch4-20261211T173903Z.dump 75528 fda0457a9e1d0814 ;     TOC Entries: 45
+wave1 task1 并发租约冲突排查清单 ticket=AMOS-OPS-20261212-af986097 planned http=201
+wave1 task2 恰好一次对账三路说明 ticket=AMOS-OPS-20261212-69584f47 planned http=201
+wave1 task1 terminal succeeded/succeeded elapsed=81.1s
+wave1 task2 terminal succeeded/succeeded elapsed=149.9s
+wave1 task1 reconciliation pass=False problems=[]
+wave1 task2 reconciliation pass=False problems=["turns ['cue|dTxmctzOmfzDs4dmjLqQ1N|deferred', 'cue|dTxmctzOmfzDs4dmjLqQ1N|delivered']"]
+wave1 delta={'tasks': 4, 'dispatches': 2, 'turns': 3, 'delivered': 2, 'succeeded': 4, 'unknown': 0, 'in_flight': 0} credits 1300->1300 wave_problems=["wave global delta {'tasks': 4, 'dispatches': 2, 'turns': 3, 'delivered': 2, 'succeeded': 4, 'unknown': 0, 'in_flight': 0} != {'tasks': 4, 'dispatches': 2, 'turns': 2, 'delivered': 2, 'succeeded': 4, 'unknown': 0, 'in_flight': 0}"]
+STOP: wave1 reconciliation/stop: wave=["wave global delta {'tasks': 4, 'dispatches': 2, 'turns': 3, 'delivered': 2, 'succeeded': 4, 'unknown': 0, 'in_flight': 0} != {'tasks': 4, 'dispatches': 2, 'turns': 2, 'delivered': 2, 'succeeded': 4, 'unknown': 0, 'in_flight': 0}"] tasks=[[], ["turns ['cue|dTxmctzOmfzDs4dmjLqQ1N|deferred', 'cue|dTxmctzOmfzDs4dmjLqQ1N|delivered']"]]

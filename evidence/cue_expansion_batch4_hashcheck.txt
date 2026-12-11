@@ -1,0 +1,4 @@
+parallel/CUE_EXPANSION_BATCH4_REPORT.md: OK
+evidence/cue_expansion_batch4_ledger.json: OK
+evidence/cue_expansion_batch4_confirmations.md: OK
+evidence/cue_expansion_batch4_orchestrator.log: OK

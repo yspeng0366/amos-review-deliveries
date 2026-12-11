@@ -1,0 +1,2 @@
+- task1 wave1 2026-12-12T01:39:07+08:00 ticket=AMOS-OPS-20261212-af986097 title=并发租约冲突排查清单 confirmer=operator (MM subagent) under user authorization 2026-12-12 01:37 CST fourth expansion batch summary=请列出并发派发时租约冲突的 5 个排查点（租约持有者、过期回收、重复领取、会话锁、终局合成），每项给出信号与动作，一句话一项。只输出清单本身，不要执行任何操作。
+- task2 wave1 2026-12-12T01:39:09+08:00 ticket=AMOS-OPS-20261212-69584f47 title=恰好一次对账三路说明 confirmer=operator (MM subagent) under user authorization 2026-12-12 01:37 CST fourth expansion batch summary=请写一段说明：恰好一次对账的三路证据（数据库路、全局增量路、provider 路）各核对什么，每路一句话。只输出说明本身，不要执行任何操作。
