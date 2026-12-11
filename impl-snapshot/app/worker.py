@@ -29,7 +29,7 @@ _PROVISIONAL_MARKER_RE = re.compile(
 def is_provisional_marker_task(db, task) -> bool:
     """True only for the strict verification-marker child of a
     configured, not-yet-submit-verified machine agent."""
-    if not task.agent_id or not _PROVISIONAL_MARKER_RE.fullmatch(task.objective or ""):
+    if task.agent_id != "cue" or not _PROVISIONAL_MARKER_RE.fullmatch(task.objective or ""):
         return False
     from .models import Agent, AgentCapability
     agent = db.get(Agent, task.agent_id)

@@ -1,0 +1,24 @@
+== verify state ==
+{"marker": "AMOS-CUE-VERIFY-d92cc3f9e442", "phase": "done", "parent_task_id": "8e926a52c4f0452c9fb3201da77b9078", "child_task_id": "86df8bc86be343f5be94714d5412315c", "evidence": {"child_status": "succeeded", "marker_in_result": true, "db_evidence_ok": true}}
+== verify log tail ==
+persisted phase=None marker=None
+MANUS_API_KEY in .env: SET
+GET /health -> 200 ok
+registry cue: adapter=rest status=configured caps_verified={'manual_handoff': True, 'submit': False}
+state: phase=intent marker=AMOS-CUE-VERIFY-d92cc3f9e442 parent=None child=None
+binding check: {"health": "healthy", "detail": "Manus API reachable; credential accepted. Credits available: 1300.", "binding": {"bound": true, "agent_task_id": "dTxmctzOmfzDs4dmjLqQ1N", "note": "bound agent visible in account"}}
+registry now: status=configured submit_verified=False
+POST /coordinator/plan -> 201 status=planned selected=['cue'] problems=[]
+child status: draft
+child status: queued
+child status: unknown
+UNKNOWN task outcome; manual inspection, no resubmit.
+== registry cue ==
+ cue      | healthy |        6 | 2026-12-11 12:39:39.822323+00
+
+== marker tasks ==
+ 8e926a52c4f0452c9fb3201da77b9078 | planned   |          |                        | 2026-12-11 12:27:30.757595+00 | 
+ 86df8bc86be343f5be94714d5412315c | succeeded | cue      | dTxmctzOmfzDs4dmjLqQ1N | 2026-12-11 12:27:30.809146+00 | 2026-12-11 12:38:28.119982+00
+
+== health ==
+{"status":"ok","trace_id":"5cd456b084e04045a119b99b17fe18d1"}

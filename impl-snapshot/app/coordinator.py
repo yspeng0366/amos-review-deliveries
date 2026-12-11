@@ -125,7 +125,8 @@ class Coordinator:
         # Provisional path is separate from dispatchable: auto-selection
         # (which reads dispatchable) can never pick it up.
         facts["provisional_dispatchable"] = bool(
-            not facts["blocked"]
+            agent.agent_id == "cue"
+            and not facts["blocked"]
             and agent.adapter_type != "manual_handoff"
             and agent.status == "configured"
             and submit is not None and not submit.verified

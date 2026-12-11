@@ -37,3 +37,12 @@
 ## 边界
 
 钥匙明文未进聊天、报告与日志；未读钥匙值。生产仅 Cue 注入与上述最小补丁；生产接线未授权未动。
+
+## Revision 2（复审 r1 REVISE 修复）
+
+实现提交更新：`03f6ced9d5d274fbda89bace172c50288eef1d96`。
+
+1. provisional 门禁收紧为 Cue 专属：coordinator 与 worker 双侧均要求 `agent_id == "cue"`；新增负向测试 `tests/test_provisional_cue_only.py`（其他 configured 未验证 agent 经 plan 与 worker 均被拒，cue 放行），4 passed。
+2. 回归红绿对账：r1 的 4 项失败系本地旧工作区状态污染；干净基线 `766a598` 同四项 4 passed（`evidence/cue_baseline_failures.txt`，含基线 SHA/命令/原始输出），补丁后干净工作区全套相关套件 **82 passed / 2 skipped exit=0**（`evidence/cue_closed_loop_tests.txt`）。r1 红输出已被本轮绿输出取代并在此说明，不再声称旧套件通过。
+3. L1–L3 原始证据：`evidence/cue_l1_l3_raw.txt`（verify 状态、binding 日志、plan 响应、unknown 冻结、registry healthy revision 6、marker 任务行、health，均脱敏无凭据）。
+4. 授权口径收窄：用户授权系对话中口头批准（2026-12-11 18:55 选「先 Cue 注入」），本交付无独立可审计授权记录，仅作 asserted 记录；后续凭据/生产动作仍须单独明确授权。
