@@ -1,69 +1,108 @@
-"""GitHub delivery-repo formal channel protocol (non-production).
-Task/result envelopes with schema validation, hash-linked audit chain,
-replay protection via nonce+idempotency registry, watcher scan trigger.
+"""Formal channel protocol Rev2 (non-production).
+CH-1 HMAC-SHA256 signature binds actor to per-actor key.
+CH-2 BEGIN IMMEDIATE atomic ledger append.
+CH-4 signed checkpoint anchor (separate checkpoint key).
 """
-import hashlib, json, re, sqlite3, time
-SHA_RE=re.compile(r'^[0-9a-f]{40}$')
-VERDICTS={'PASS','REVISE','NEEDS REVISION','FAIL','BLOCKED'}
-KINDS={'task','delivery','review','cancel','result'}
+import hashlib,hmac,json,re,sqlite3
+SHA_RE=re.compile(r"^[0-9a-f]{40}$")
+VERDICTS={"PASS","REVISE","NEEDS REVISION","FAIL","BLOCKED"}
+KINDS={"task","delivery","review","cancel","result"}
+ACTORS={"chatgpt","muse","admin"}
+PAYLOAD_FIELDS={
+ "task":{"objective","base_sha"},"delivery":{"summary","base_sha"},
+ "result":{"summary","base_sha"},"review":{"verdict","delivery_sha","blockers"},
+ "cancel":{"target_id"}}
 class ProtocolError(ValueError): pass
 def _req(env,fields):
     for f in fields:
-        if f not in env or env[f] in (None,''): raise ProtocolError(f'missing {f}')
+        if f not in env or env[f] in (None,""): raise ProtocolError(f"missing {f}")
 def validate_envelope(env):
-    if not isinstance(env,dict): raise ProtocolError('envelope must be object')
-    _req(env,['schema_version','kind','id','nonce','idempotency_key','actor','created_at','payload'])
-    if env['schema_version']!='1.0': raise ProtocolError('schema_version')
-    if env['kind'] not in KINDS: raise ProtocolError('kind')
-    if env['actor'] not in ('chatgpt','muse','admin'): raise ProtocolError('actor')
-    if not isinstance(env['payload'],dict): raise ProtocolError('payload')
-    if len(str(env['nonce']))<16: raise ProtocolError('nonce too short')
-    p=env['payload']
-    if env['kind']=='review':
-        _req(p,['verdict','delivery_sha'])
-        if p['verdict'] not in VERDICTS: raise ProtocolError('verdict enum')
-        if not SHA_RE.match(p['delivery_sha']): raise ProtocolError('delivery_sha format')
-        for b in p.get('blockers',[]):
-            if not re.match(r'^[A-Z][A-Z0-9_-]*$',str(b)): raise ProtocolError('blocker id format')
-    if env['kind'] in ('task','delivery','result'):
-        _req(p,['objective'] if env['kind']=='task' else ['summary'])
-        if 'base_sha' in p and not SHA_RE.match(p['base_sha']): raise ProtocolError('base_sha format')
-    if env['kind']=='cancel': _req(p,['target_id'])
-    extra=set(env)-{'schema_version','kind','id','nonce','idempotency_key','actor','created_at','payload'}
-    if extra: raise ProtocolError(f'unknown fields {extra}')
+    if not isinstance(env,dict): raise ProtocolError("envelope must be object")
+    _req(env,["schema_version","kind","id","nonce","idempotency_key","actor","created_at","payload","signature"])
+    if env["schema_version"]!="1.0": raise ProtocolError("schema_version")
+    if env["kind"] not in KINDS: raise ProtocolError("kind")
+    if env["actor"] not in ACTORS: raise ProtocolError("actor")
+    for f in ("id","nonce","idempotency_key","created_at","signature"):
+        if not isinstance(env[f],str) or not env[f]: raise ProtocolError(f"{f} type")
+    if len(env["nonce"])<16: raise ProtocolError("nonce too short")
+    if not isinstance(env["payload"],dict): raise ProtocolError("payload")
+    p=env["payload"]
+    extra_p=set(p)-PAYLOAD_FIELDS[env["kind"]]
+    if extra_p: raise ProtocolError(f"unknown payload fields {extra_p}")
+    if env["kind"]=="review":
+        _req(p,["verdict","delivery_sha"])
+        if p["verdict"] not in VERDICTS: raise ProtocolError("verdict enum")
+        if not isinstance(p["delivery_sha"],str) or not SHA_RE.match(p["delivery_sha"]): raise ProtocolError("delivery_sha format")
+        if not isinstance(p.get("blockers",[]),list): raise ProtocolError("blockers type")
+        for b in p.get("blockers",[]):
+            if not isinstance(b,str) or not re.match(r"^[A-Z][A-Z0-9_-]*$",b): raise ProtocolError("blocker id format")
+    if env["kind"] in ("task","delivery","result"):
+        _req(p,["objective"] if env["kind"]=="task" else ["summary"])
+        if "base_sha" in p and (not isinstance(p["base_sha"],str) or not SHA_RE.match(p["base_sha"])): raise ProtocolError("base_sha format")
+    if env["kind"]=="cancel": _req(p,["target_id"])
+    extra=set(env)-{"schema_version","kind","id","nonce","idempotency_key","actor","created_at","payload","signature"}
+    if extra: raise ProtocolError(f"unknown fields {extra}")
     return env
-def canonical(env): return json.dumps(env,sort_keys=True,separators=(',',':')).encode()
+def canonical(env): return json.dumps(env,sort_keys=True,separators=(",",":")).encode()
+def _unsigned(env): return {k:v for k,v in env.items() if k!="signature"}
+def sign(env,key):
+    return hmac.new(key.encode(),canonical(_unsigned(env)),hashlib.sha256).hexdigest()
 def content_hash(env): return hashlib.sha256(canonical(env)).hexdigest()
 class Channel:
-    def __init__(self,db=':memory:'):
-        self.db=sqlite3.connect(db); self.db.execute(
-          'CREATE TABLE IF NOT EXISTS ledger(seq INTEGER PRIMARY KEY,hash TEXT,prev TEXT,nonce TEXT UNIQUE,idem TEXT UNIQUE,body TEXT)')
+    def __init__(self,db=":memory:",keys=None,checkpoint_key=None):
+        self.keys=keys or {}; self.checkpoint_key=checkpoint_key
+        self.db=sqlite3.connect(db,timeout=30,isolation_level=None)
+        self.db.execute("PRAGMA journal_mode=WAL"); self.db.execute("PRAGMA busy_timeout=30000")
+        self.db.execute("CREATE TABLE IF NOT EXISTS ledger(seq INTEGER PRIMARY KEY,hash TEXT,prev TEXT,nonce TEXT UNIQUE,idem TEXT UNIQUE,body TEXT)")
+    def _authenticate(self,env):
+        key=self.keys.get(env["actor"])
+        if not key: raise ProtocolError("unauthenticated actor: no key")
+        if not hmac.compare_digest(sign(env,key),env["signature"]):
+            raise ProtocolError("bad signature")
     def submit(self,env):
-        validate_envelope(env); h=content_hash(env)
-        row=self.db.execute('SELECT hash,body FROM ledger WHERE idem=?',(env['idempotency_key'],)).fetchone()
-        if row:
-            if content_hash(json.loads(row[1]))==h: return {'status':'replay_ok','hash':row[0]}
-            raise ProtocolError('idempotency_key reuse with different content')
-        if self.db.execute('SELECT 1 FROM ledger WHERE nonce=?',(env['nonce'],)).fetchone():
-            raise ProtocolError('nonce replay')
-        prev=self.db.execute('SELECT hash FROM ledger ORDER BY seq DESC LIMIT 1').fetchone()
-        prev=prev[0] if prev else '0'*64
-        chain=hashlib.sha256((prev+h).encode()).hexdigest()
+        validate_envelope(env); self._authenticate(env); h=content_hash(env)
+        self.db.execute("BEGIN IMMEDIATE")
         try:
-            self.db.execute('INSERT INTO ledger(hash,prev,nonce,idem,body) VALUES(?,?,?,?,?)',
-                (chain,prev,env['nonce'],env['idempotency_key'],canonical(env).decode()))
-            self.db.commit()
-        except sqlite3.IntegrityError as e: raise ProtocolError(f'replay: {e}')
-        return {'status':'accepted','hash':chain,'prev':prev}
-    def verify_chain(self):
-        prev='0'*64
-        for chain,p,body in self.db.execute('SELECT hash,prev,body FROM ledger ORDER BY seq'):
+            row=self.db.execute("SELECT hash,body FROM ledger WHERE idem=?",(env["idempotency_key"],)).fetchone()
+            if row:
+                self.db.execute("COMMIT")
+                if content_hash(json.loads(row[1]))==h: return {"status":"replay_ok","hash":row[0]}
+                raise ProtocolError("idempotency_key reuse with different content")
+            if self.db.execute("SELECT 1 FROM ledger WHERE nonce=?",(env["nonce"],)).fetchone():
+                self.db.execute("ROLLBACK"); raise ProtocolError("nonce replay")
+            prev=self.db.execute("SELECT hash FROM ledger ORDER BY seq DESC LIMIT 1").fetchone()
+            prev=prev[0] if prev else "0"*64
+            chain=hashlib.sha256((prev+h).encode()).hexdigest()
+            self.db.execute("INSERT INTO ledger(hash,prev,nonce,idem,body) VALUES(?,?,?,?,?)",
+                (chain,prev,env["nonce"],env["idempotency_key"],canonical(env).decode()))
+            self.db.execute("COMMIT")
+        except ProtocolError: raise
+        except sqlite3.IntegrityError as e:
+            self.db.execute("ROLLBACK"); raise ProtocolError(f"replay: {e}")
+        return {"status":"accepted","hash":chain,"prev":prev}
+    def head(self):
+        r=self.db.execute("SELECT seq,hash FROM ledger ORDER BY seq DESC LIMIT 1").fetchone()
+        return {"seq":r[0],"hash":r[1]} if r else {"seq":0,"hash":"0"*64}
+    def checkpoint(self):
+        """CH-4: signed anchor of ledger head, for storage in independent domain."""
+        if not self.checkpoint_key: raise ProtocolError("no checkpoint key")
+        cp=self.head()
+        cp["signature"]=hmac.new(self.checkpoint_key.encode(),canonical(cp),hashlib.sha256).hexdigest()
+        return cp
+    def verify_chain(self,checkpoint=None):
+        prev="0"*64; seq=0
+        for s,chain,p,body in self.db.execute("SELECT seq,hash,prev,body FROM ledger ORDER BY seq"):
             if p!=prev: return False
             if hashlib.sha256((prev+content_hash(json.loads(body))).encode()).hexdigest()!=chain: return False
-            prev=chain
+            prev=chain; seq=s
+        if checkpoint is not None:
+            if not self.checkpoint_key: return False
+            sig=checkpoint.get("signature","")
+            expect=hmac.new(self.checkpoint_key.encode(),canonical({"seq":checkpoint["seq"],"hash":checkpoint["hash"]}),hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(sig,expect): return False
+            if checkpoint["seq"]!=seq or checkpoint["hash"]!=prev: return False
         return True
 def scan_inbox(files,seen):
-    """Watcher trigger: return new valid envelope filenames not in seen."""
     out=[]
     for name,env in files.items():
         if name in seen: continue
