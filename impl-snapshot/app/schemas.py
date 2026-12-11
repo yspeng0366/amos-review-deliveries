@@ -91,3 +91,9 @@ def agent_to_out(a) -> dict:
             for c in a.capabilities
         ],
     }
+
+class AgentTransition(BaseModel):
+    expected_revision: int
+    expected_status: str
+    status: str
+    capabilities: list[CapabilityIn]

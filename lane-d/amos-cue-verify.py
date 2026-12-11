@@ -179,34 +179,29 @@ def set_registry(token, verified, status, note, max_rounds=6):
             if (obs_status, obs_verified) == (goal_status, goal_verified):
                 return True
             try:
-                if goal_verified:
-                    if obs_verified:
-                        # verified=true with wrong status: kill the
-                        # flag first (invariant), then rebuild safely.
-                        mutate("PUT", "/agents/cue/capabilities",
-                               _caps_for(cue, False,
-                                         "TRANSITION: clearing stale "
-                                         "verified flag before promotion."),
-                               "PUT capabilities verified=false")
-                    elif obs_status != "healthy":
-                        mutate("POST", "/agents/cue/status",
-                               {"status": "healthy"}, "POST status healthy")
-                    else:
-                        mutate("PUT", "/agents/cue/capabilities",
-                               _caps_for(cue, True, goal_note),
-                               "PUT capabilities verified=true")
-                else:
-                    if obs_verified:
-                        mutate("PUT", "/agents/cue/capabilities",
-                               _caps_for(cue, False, goal_note),
-                               "PUT capabilities verified=false")
-                    elif obs_status != goal_status:
-                        mutate("POST", "/agents/cue/status",
-                               {"status": goal_status},
-                               f"POST status {goal_status}")
-                    else:
-                        return True
-            except Ambiguous as e:
+                # Rev4 D-REV3-1: ONE atomic CAS transition
+                # (expected revision+status -> goal status+caps).
+                # No read-then-write window; a concurrent writer
+                # bumps revision and we get 409, then re-read.
+                code, _ = api("POST", "/agents/cue/transition", token, {
+                    "expected_revision": cue.get("revision"),
+                    "expected_status": obs_status,
+                    "status": goal_status,
+                    "capabilities": _caps_for(cue, goal_verified,
+                                              goal_note)})
+                if code == 409:
+                    print("registry CAS conflict (concurrent writer); "
+                          "re-reading to reconcile")
+                    continue
+                if code >= 500 or code in (408, 429):
+                    raise Ambiguous(f"POST transition -> HTTP {code} "
+                                    "(may have committed)")
+                if code != 200:
+                    raise Failed(f"POST transition -> HTTP {code} "
+                                 "(definitive rejection)")
+            except Uncertain as e:
+                if not isinstance(e, Ambiguous):
+                    e = Ambiguous(f"POST transition: response lost ({e})")
                 last_ambiguous = e
                 print(f"registry mutation ambiguous ({e}); re-reading "
                       "server state to reconcile, not inferring")

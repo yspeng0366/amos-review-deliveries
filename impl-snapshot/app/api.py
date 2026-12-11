@@ -3,7 +3,7 @@ from fastapi import FastAPI, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from .db import get_db, init_db, SessionLocal
 from . import registry as reg
-from .schemas import AgentCreate, AgentUpdate, StatusChange, CapabilityIn, agent_to_out
+from .schemas import AgentCreate, AgentUpdate, StatusChange, CapabilityIn, AgentTransition, agent_to_out
 from .adapters import ManualHandoffAdapter, MockAPIAdapter
 from .principal_auth import require_principal
 from .handoff_store import DBHandoffStore
@@ -119,6 +119,22 @@ def change_status(agent_id: str, body: StatusChange, db: Session = Depends(get_d
 @app.put("/agents/{agent_id}/capabilities", dependencies=[AUTH_AGENTS])
 def put_caps(agent_id: str, caps: list[CapabilityIn], db: Session = Depends(get_db)):
     try: return agent_to_out(reg.replace_capabilities(db, agent_id, [c.model_dump() for c in caps]))
+    except Exception as e: _err(e)
+
+@app.post("/agents/{agent_id}/transition", dependencies=[AUTH_AGENTS])
+def transition(agent_id: str, body: AgentTransition, db: Session = Depends(get_db)):
+    """Atomic CAS registry transition: status+capabilities in one
+    transaction conditional on expected revision/status. 409 on
+    conflict with current revision/status for client reconcile."""
+    try:
+        a = reg.transition_agent(db, agent_id, body.expected_revision,
+                                 body.expected_status, body.status,
+                                 [c.model_dump() for c in body.capabilities])
+        return agent_to_out(a)
+    except reg.RegistryConflict as e:
+        raise HTTPException(409, {"code": "registry_conflict",
+                                  "current_revision": e.current_revision,
+                                  "current_status": e.current_status})
     except Exception as e: _err(e)
 
 # --- Adapter endpoints (Milestone 1 scope: manual + mock only, no real accounts) ---

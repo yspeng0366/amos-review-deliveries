@@ -113,6 +113,12 @@ def set_status(db: Session, agent_id: str, status: str, actor="system") -> Agent
     if a.status == "revoked" and status != "revoked":
         raise RegistryError("revoked agent cannot return to a live status via the status endpoint; re-register instead")
     a.status = status; a.revision += 1
+    if status != "healthy":
+        # Invariant on every write path: leaving healthy clears
+        # submit.verified in the same transaction (D-REV3-1).
+        for c in a.capabilities:
+            if c.name == "submit" and c.verified:
+                c.verified = False
     if status in ("healthy", "configured"):
         a.verified_at = datetime.now(timezone.utc)
     try:
@@ -126,11 +132,17 @@ def set_status(db: Session, agent_id: str, status: str, actor="system") -> Agent
 def disable_agent(db, agent_id, actor="system"): return set_status(db, agent_id, "disabled", actor)
 def revoke_agent(db, agent_id, actor="system"): return set_status(db, agent_id, "revoked", actor)
 
+def _check_submit_invariant(status, caps):
+    for c in caps:
+        if c.get("name") == "submit" and c.get("verified") and status != "healthy":
+            raise RegistryError("submit.verified=true requires status=healthy")
+
 def replace_capabilities(db: Session, agent_id: str, caps: list[dict], actor="system") -> Agent:
     a = db.get(Agent, agent_id)
     if not a: raise RegistryError(f"agent not found: {agent_id}")
     if a.status == "revoked": raise RegistryError("revoked agent cannot be modified; re-register instead")
     validate_capabilities(caps)
+    _check_submit_invariant(a.status, caps)
     for old in list(a.capabilities): db.delete(old)
     db.flush()
     for c in caps: db.add(AgentCapability(agent_id=agent_id, **c))
@@ -150,3 +162,57 @@ def list_agents(db: Session, status: str | None = None):
 
 def get_agent(db: Session, agent_id: str):
     return db.get(Agent, agent_id)
+
+class RegistryConflict(RegistryError):
+    """CAS conflict: expected revision/status no longer current."""
+    def __init__(self, agent_id, current_revision, current_status):
+        super().__init__(f"registry conflict for {agent_id}: current revision={current_revision} status={current_status}")
+        self.current_revision = current_revision
+        self.current_status = current_status
+
+
+def transition_agent(db: Session, agent_id: str, expected_revision: int,
+                     expected_status: str, new_status: str,
+                     caps: list[dict], actor="system") -> Agent:
+    """Atomic CAS registry transition (Lane D Rev4, D-REV3-1).
+
+    One DB transaction: conditional UPDATE on (agent_id, revision,
+    status) + capability replacement + audit. A concurrent writer
+    bumps revision, so the loser's UPDATE matches 0 rows -> conflict,
+    never a silent overwrite and never non-healthy+verified=true."""
+    if new_status not in AGENT_STATUSES:
+        raise RegistryError(f"invalid status: {new_status}")
+    validate_capabilities(caps)
+    _check_submit_invariant(new_status, caps)
+    from sqlalchemy import update as sa_update
+    now = datetime.now(timezone.utc)
+    values = {"status": new_status, "revision": Agent.revision + 1}
+    if new_status in ("healthy", "configured"):
+        values["verified_at"] = now
+    res = db.execute(sa_update(Agent).where(
+        Agent.agent_id == agent_id,
+        Agent.revision == expected_revision,
+        Agent.status == expected_status,
+        Agent.status != "revoked",
+    ).values(**values))
+    if res.rowcount != 1:
+        db.rollback()
+        cur = db.get(Agent, agent_id)
+        if cur is None:
+            raise RegistryError(f"agent not found: {agent_id}")
+        raise RegistryConflict(agent_id, cur.revision, cur.status)
+    a = db.get(Agent, agent_id)
+    for old in list(a.capabilities):
+        db.delete(old)
+    db.flush()
+    for c in caps:
+        db.add(AgentCapability(agent_id=agent_id, **c))
+    try:
+        _validate_agent_row(db, a)
+    except Exception:
+        db.rollback(); raise
+    _audit(db, "agent.transition", agent_id,
+           {"from_status": expected_status, "to_status": new_status,
+            "expected_revision": expected_revision})
+    db.commit(); db.refresh(a)
+    return a

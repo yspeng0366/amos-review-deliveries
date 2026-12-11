@@ -40,3 +40,10 @@
 - 脚本 sha256：inject `5d2253140cf5d84c88119332aa6c3d14e51146a8418b5f0f34d8ea778a271043`、verify `1ca2a827a25eb98e0816dea4045fe1ff815934e115109bdc296d7145d70de9c4`；清单 `lane-d/MANIFEST_LANE_D_REV3.sha256`（源码+测试+原始输出逐字节）。
 - 状态不变（诚实标注）：未注入 Key、未调用真实 Manus、未改生产，非生产隔离证据；Cue unverified、L1 FAILED、L2–L5 UNVERIFIED；CI BLOCKED、PG PARTIAL 与本泳道无关照实保留。脚本复审 PASS + 用户单独授权前不注入。
 - 实现 SHA 说明：两脚本正本即交付仓 `lane-d/`（非实现仓代码）；Adapter 快照与实现仓逐字节 cmp 一致，Adapter 源码最后变更实现 SHA `974f6c3914291ec1d4635af7ea33b2addf7cf211`。
+
+## Revision 4（2026-12-11，Rev3 REVISE D-REV3-1 修复）
+- **Hub 原子 CAS 注册表接口**（实现 `1d2a6ea318e885b80c12589ebe2d2a69dcfb822a`）：`POST /agents/{id}/transition`，body 带 `expected_revision`+`expected_status`+目标 `status`+`capabilities`；服务端单事务条件 UPDATE（agent_id+revision+status，revoked 除外）+capability 替换+审计，冲突回 **409 registry_conflict** 带当前 revision/status 供客户端回读对账。`submit.verified=true` 且 status≠healthy 服务端直接拒绝。
+- **旧写入路径同守不变量**：`set_status` 离开 healthy 同事务清 submit.verified；`PUT capabilities` 非 healthy 拒绝 verified=true。并发第二写入者无论走哪条路都不能留下（非healthy,true）。
+- **verifier 改单次 CAS**：`set_registry` 每轮 GET 后一次 transition 直达目标态（无读后写窗口、无中间态）；409 回读对账，模糊结果（传输丢失/408/429/5xx）仍按 Rev3 观察态对账。verify sha256 `c8e347eb2ff2fd26a6243df87617549e91bdf9cf416dc4c0d3e216bcad8b879c`，inject 不变 `5d2253140cf5d84c88119332aa6c3d14e51146a8418b5f0f34d8ea778a271043`。
+- **双进程并发测试** `impl-snapshot/tests/test_lane_d_rev4_cas.py` **4 passed**（`evidence/lane_d_rev4_cas_tests.txt`）：两独立进程同 expected_revision 竞争 promotion vs downgrade，恰一 WIN 一 CONFLICT、revision 只 bump 一次、不变量成立；第二写入者在读与 CAS 间降级→409 不覆盖；旧路径不变量。脚本测试 **47 passed**（`evidence/lane_d_rev4_script_tests.txt`，含 CAS 冲突对账新测）。清单 `lane-d/MANIFEST_LANE_D_REV4.sha256`。
+- 状态不变（诚实标注）：未注入 Key、未调用真实 Manus、未改生产；Cue unverified、L1 FAILED、L2–L5 UNVERIFIED；CI/PG 状态以泳道B为准。复审 PASS + 用户单独授权前不注入。
