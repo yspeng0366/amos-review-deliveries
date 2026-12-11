@@ -13,3 +13,9 @@
 - PARTIAL：骨架级。OAuth code/token 为内存存储，生产须持久化+refresh 策略+真实 authorize 同意页；未做 streaming SSE 长连接、MCP Inspector 实测、真实 ChatGPT 平台连通（G0 资格未实测，Free BLOCKED_BY_PLAN_FREE）。
 - 未注册平台、未创建 Tunnel、未改生产、未发放真实身份。CI BLOCKED、PG PARTIAL 不变。
 - 回滚：删除 app/gateway.py 与测试即完全回退，Hub 既有路径未改。
+
+## REVISE 补交（2026-12-11，回应 REVIEWS/LANE_A_GATEWAY_REVIEW_20261211.md A-REV1）
+- SHA 更正：Lane A 交付提交为 be51dec；指针误报的 607e0e6 实为 Lane D 交付，故复审基线对不上。实现 SHA c985a1d5f89cd5691dd97a466e8771a454ac8c50 不变。
+- 源码补齐：`impl-snapshot/app/gateway.py`（sha256 175d2b45…，与 c985a1d 原文件逐字节一致）+ `impl-snapshot/tests/test_gateway_lane_a.py`（sha256 0e1de94a…，自 c985a1d 提取）。
+- 证据：`evidence/lane_a_gateway_tests.txt` 原始输出 3 passed + Python/依赖版本；`evidence/MANIFEST_LANE_A.sha256` 清单。
+- 复审 §3 开放项不变：OAuth 持久化/refresh/同意页、MCP streaming+Inspector、principal 映射防覆盖、对抗测试，均未做，不宣称生产就绪。CI BLOCKED、PG PARTIAL、未改生产。
