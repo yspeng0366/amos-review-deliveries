@@ -68,3 +68,39 @@ def test_file_sqlite_uses_wal(tmp_path):
     r = sqlite3.connect(dbfile, timeout=0.2)
     assert r.execute("SELECT count(*) FROM t").fetchone()[0] == 0
     r.close(); w.rollback(); w.close()
+
+
+def test_middleware_auth_lock_error_is_503_not_500(env, monkeypatch):
+    # Rev3: UploadAuthMiddleware is outer ASGI; FastAPI's
+    # OperationalError handler cannot catch errors raised here.
+    # authenticate() hitting "database is locked" must surface as
+    # structured 503 through the real middleware stack.
+    tid, c = claimed(env)
+    def locked_auth(db, authorization):
+        raise OperationalError("SELECT", {}, sqlite3.OperationalError(
+            "database is locked"))
+    monkeypatch.setattr(p0c_artifacts, "authenticate", locked_auth)
+    r = upload(env, tid, c)
+    assert r.status_code == 503, r.text
+    assert r.json()["detail"]["code"] == "database_unavailable"
+
+
+def test_app_engine_file_sqlite_wal_and_memory_untouched(tmp_path):
+    # Rev3: verify app.db's connect listener on the real engine,
+    # not manual PRAGMA. Subprocess so DATABASE_URL is read fresh.
+    import subprocess, sys
+    code = (
+        "from app.db import engine\n"
+        "with engine.connect() as c:\n"
+        "    print(c.exec_driver_sql('PRAGMA journal_mode').scalar())\n")
+    base_env = {**os.environ, "AMOS_PEPPER_V1": "test-pepper-not-a-real-secret"}
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                       text=True, env={**base_env, "DATABASE_URL":
+                       f"sqlite:///{tmp_path}/app.sqlite"})
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == "wal", r.stdout
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                       text=True, env={**base_env, "DATABASE_URL":
+                       "sqlite:///:memory:"})
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() != "wal", r.stdout

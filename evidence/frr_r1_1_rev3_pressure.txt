@@ -1,0 +1,12 @@
+impl_sha=766a598cc3c3027ad414552d191ba9decf5f680e
+date=2026-12-11T07:17:12+00:00
+cmd: 4 rounds x 4 concurrent 50MB JSON uploads, real uvicorn, file SQLite
+/home/hatch/workspace/amos-frr-wt/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+round1 statuses=[201, 201, 201, 201] spool_empty=True
+round2 statuses=[201, 201, 201, 201] spool_empty=True
+round3 statuses=[201, 201, 201, 201] spool_empty=True
+round4 statuses=[201, 201, 201, 201] spool_empty=True
+VmHWM_kB 104544
+HARNESS_DONE
+EXIT=0

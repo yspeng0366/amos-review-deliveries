@@ -1,0 +1,50 @@
+impl_sha=766a598cc3c3027ad414552d191ba9decf5f680e
+date=2026-12-11T07:17:53+00:00
+Python 3.12.3
+env: isolated PG16.2 127.0.0.1:54334 REDIS_URL unset
+--- collect ---
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+451 tests collected in 2.37s
+--- run ---
+........................................................................ [ 15%]
+........................................................................ [ 31%]
+.......................s................................................ [ 47%]
+........................................................................ [ 63%]
+........................................................................ [ 79%]
+........................................................................ [ 95%]
+...................                                                      [100%]
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /home/hatch/workspace/amos-frr-wt/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+app/api.py:39
+  /home/hatch/workspace/amos-frr-wt/tests/../app/api.py:39: DeprecationWarning: 
+          on_event is deprecated, use lifespan dependencies instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Dependencies](https://fastapi.tiangolo.com/advanced/lifespan/).
+          
+    @app.on_event("startup")
+
+.venv/lib/python3.12/site-packages/fastapi/applications.py:5036
+  /home/hatch/workspace/amos-frr-wt/.venv/lib/python3.12/site-packages/fastapi/applications.py:5036: DeprecationWarning: 
+          on_event is deprecated, use lifespan dependencies instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Dependencies](https://fastapi.tiangolo.com/advanced/lifespan/).
+          
+    return self.router.on_event(event_type)  # ty: ignore[deprecated]
+
+tests/test_p0c2_artifacts.py::test_reclaim_orphan_and_fencing
+  /usr/lib/python3.12/multiprocessing/popen_fork.py:66: DeprecationWarning: This process (pid=2936) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+tests/test_p0c2_artifacts.py::test_minio_multipart_and_reclaim
+  /home/hatch/workspace/amos-frr-wt/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:1192: DeprecationWarning: The default datetime adapter is deprecated as of Python 3.12; see the sqlite3 documentation for suggested replacement recipes
+    cursor.execute(statement, parameters)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+450 passed, 1 skipped, 5 warnings in 410.49s (0:06:50)
+EXIT=0

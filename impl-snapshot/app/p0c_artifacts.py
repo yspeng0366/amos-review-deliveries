@@ -142,6 +142,13 @@ class UploadAuthMiddleware:
                 return await _send_json(send, 503, "spool_capacity")
             if not _acquire_slot(ctx.principal_id):
                 return await _send_json(send, 503, "upload_concurrency")
+        except OperationalError:
+            # FRR-R1-1 Rev3: this middleware runs OUTSIDE FastAPI's
+            # exception-handler layer, so a DB lock error in
+            # authenticate()/rate check would escape as a bare 500.
+            # Map to the same retryable 503 contract as the API layer.
+            db.rollback()
+            return await _send_json(send, 503, "database_unavailable")
         finally:
             db.close()
         scope["amos_principal"] = ctx

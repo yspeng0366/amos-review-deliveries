@@ -46,3 +46,15 @@
 - 环境：Python 3.12.3，隔离 PG 16.2（127.0.0.1:54334），AMOS_PG_TEST_ALLOW_RESET=YES，AMOS_ALLOW_DESTRUCTIVE_TEST_DB=1，REDIS_URL 未设（与 CI 差异如实标注）。
 - 实测：449 collect，448 passed, 1 skipped, EXIT=0（393.64s）。原始输出 evidence/full_regression_rerun_rev2.txt（含 collect 清单与逐项结果）。原失败项 test_http_memory_bound_50mb_and_concurrent 在套内 PASS。
 - FRR-R1-3（CI 独立核验）不在本轮范围，维持 REPORTED SUCCESS / PARTIAL 边界。
+
+## Revision 3（FRR-R1-1 中间件层关闭，2026-12-11）
+
+状态：全套绿（450 passed / 1 skipped / EXIT=0）；项目整体仍 PARTIAL（平台连通 BLOCKED_BY_PLAN_FREE、Cue 闭环未注入、CI 独立核验 PARTIAL 不变）；非生产，未改生产、未注入密钥、未部署。测试未跳过、断言未降低，新增 2 项回归测试。
+
+### 复审阻塞逐条关闭（REVIEWS/FULL_REGRESSION_RERUN_REVISION2_REVIEW_20261211.md）
+1. 中间件层 503：`UploadAuthMiddleware` 预检块（authenticate/审计拒绝/限流检查）外层显式捕获 SQLAlchemy `OperationalError`，rollback 后返回结构化 503 `database_unavailable`（与 API 层契约一致）；session 在 finally 释放。该中间件位于 FastAPI 异常处理器外层，此前认证锁错误可裸 500，现已堵。
+2. ASGI 层回归测试：`test_middleware_auth_lock_error_is_503_not_500` 让中间件内 `authenticate()` 抛 OperationalError（database is locked），经真实中间件栈断言客户端收到 503 + `database_unavailable` 稳定错误体，非 endpoint monkeypatch。
+3. WAL engine 验证：`test_app_engine_file_sqlite_wal_and_memory_untouched` 子进程以 file SQLite DATABASE_URL 启动应用实际 engine，`PRAGMA journal_mode` 断言 `wal`；内存 SQLite 断言非 wal，未被意外切换。替代此前手动 PRAGMA 的语义测试作为钩子生效证据（原测试保留）。
+4. 压力重跑：同四路并发条件，4 轮 × 4 并发 50MB JSON（真实 uvicorn、文件 SQLite）：16/16 全 201，spool 每轮空，server VmHWM 104544 kB（evidence/frr_r1_1_rev3_pressure.txt）。
+5. 全套重跑：实现 766a598cc3c3027ad414552d191ba9decf5f680e（5cf4da1 + 本修复，已推 amos-hub-impl master 并 ls-remote 回读）；环境 Python 3.12.3、隔离 PG 16.2（127.0.0.1:54334）、REDIS_URL 未设（与 CI 差异如实标注）；451 collect，450 passed, 1 skipped, EXIT=0（410.49s，evidence/full_regression_rerun_rev3.txt）。Rev2 的 449 collect + 新增 2 项 = 451，口径一致。
+- FRR-R1-3（CI 独立核验）不在本轮范围，维持 REPORTED SUCCESS / PARTIAL 边界。
