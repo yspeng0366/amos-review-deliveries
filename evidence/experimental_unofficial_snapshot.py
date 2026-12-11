@@ -167,16 +167,25 @@ class _ExperimentalBase(BaseAdapter):
             self._ledger[task_id] = rec
             return SubmitResult(rec["provider_ref"], "outcome_unknown",
                                 {"reason": "accepted_without_ref"})
-        rec = {"provider_ref": f"{self.provider}:{ref}", "status": "running",
+        provider_ref = f"{self.provider}:{ref}"
+        if any(r["provider_ref"] == provider_ref for r in self._ledger.values()):
+            rec = {"provider_ref": f"{self.provider}:conflict:{task_id}",
+                   "status": "outcome_unknown", "objective": objective,
+                   "task_id": task_id}
+            self._ledger[task_id] = rec
+            return SubmitResult(rec["provider_ref"], "outcome_unknown",
+                                {"reason": "provider_ref_conflict"})
+        rec = {"provider_ref": provider_ref, "status": "running",
                "objective": objective, "task_id": task_id}
         self._ledger[task_id] = rec
         return SubmitResult(rec["provider_ref"], "running",
                             {"experimental_unofficial": True})
 
     def _poll(self, provider_ref):
-        rec = next((r for r in self._ledger.values()
-                    if r["provider_ref"] == provider_ref), None)
-        if rec is None:  # unknown/wrong ref: fail closed, no request
+        matches = [r for r in self._ledger.values()
+                   if r["provider_ref"] == provider_ref]
+        rec = matches[0] if len(matches) == 1 else None
+        if rec is None:  # unknown/wrong/ambiguous ref: fail closed, no request
             return {"status": "unknown", "reason": "unknown_provider_ref",
                     "provider_ref": provider_ref}
         reason = self._ready()
@@ -197,8 +206,9 @@ class _ExperimentalBase(BaseAdapter):
 
     def _evaluate(self, provider_ref, body):
         """Conservative mapping; succeeded needs terminal + reply evidence."""
-        rec = next((r for r in self._ledger.values()
-                    if r["provider_ref"] == provider_ref), None)
+        matches = [r for r in self._ledger.values()
+                   if r["provider_ref"] == provider_ref]
+        rec = matches[0] if len(matches) == 1 else None
         if rec is None:
             return {"status": "unknown", "provider_ref": provider_ref,
                     "reason": "unknown_provider_ref"}
@@ -214,18 +224,34 @@ class _ExperimentalBase(BaseAdapter):
             return {"status": "running" if not terminal else "unknown",
                     "provider_ref": provider_ref, "reason": "marker_not_seen"}
         if terminal and replies:
-            attributable = (
-                body.get("provider_ref") == provider_ref
-                or body.get("task_id") == rec.get("task_id")
-                or any(isinstance(m, dict) and m.get("role") == "assistant"
-                       and (m.get("provider_ref") == provider_ref
-                            or m.get("task_id") == rec.get("task_id"))
-                       for m in messages))
-            if not attributable:
+            # identity fields, when provided, must ALL agree (no OR loophole)
+            for field, want in (("provider_ref", provider_ref),
+                                ("task_id", rec.get("task_id"))):
+                if body.get(field) is not None and body.get(field) != want:
+                    return {"status": "unknown", "provider_ref": provider_ref,
+                            "reason": "identity_conflict"}
+            body_attributed = (body.get("provider_ref") == provider_ref
+                               or body.get("task_id") == rec.get("task_id"))
+            selected = []
+            for m in messages:
+                if not (isinstance(m, dict) and m.get("role") == "assistant"):
+                    continue
+                conflict = any(m.get(f) is not None and m.get(f) != w
+                               for f, w in (("provider_ref", provider_ref),
+                                            ("task_id", rec.get("task_id"))))
+                if conflict:
+                    continue  # other task's message: never selected
+                if (m.get("provider_ref") == provider_ref
+                        or m.get("task_id") == rec.get("task_id")
+                        or (body_attributed and m.get("provider_ref") is None
+                            and m.get("task_id") is None)):
+                    selected.append(str(m.get("content") or ""))
+            if not selected:
                 return {"status": "unknown", "provider_ref": provider_ref,
                         "reason": "unattributable_reply"}
             return {"status": "succeeded", "provider_ref": provider_ref,
-                    "result": replies[-1], "evidence": "terminal_plus_attributable_reply"}
+                    "result": selected[-1],
+                    "evidence": "terminal_plus_attributable_reply"}
         if terminal:
             return {"status": "unknown", "provider_ref": provider_ref,
                     "reason": "terminal_without_reply"}

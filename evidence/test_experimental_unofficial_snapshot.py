@@ -190,3 +190,35 @@ def test_two_tasks_no_cross_success():
     assert a.collect_result(ra.provider_ref)["status"] == "succeeded"
     out_b = a.collect_result(rb.provider_ref)
     assert out_b["status"] == "unknown" and out_b["reason"] == "unattributable_reply"
+
+
+def test_mixed_messages_result_bound_to_attributed():
+    t = FakeTransport([(200, {"id": "m1"}),
+                       (200, {"state": "completed", "messages": [
+                           {"role": "assistant", "content": "mine", "provider_ref": "hark:m1"},
+                           {"role": "assistant", "content": "theirs", "provider_ref": "hark:other"}]})])
+    a = HarkExperimentalAdapter("hark", CFG, transport=t)
+    r = a.submit({"task_id": "t1", "objective": "hi"})
+    out = a.collect_result(r.provider_ref)
+    assert out["status"] == "succeeded" and out["result"] == "mine"
+
+
+def test_duplicate_provider_ref_conflict_fail_closed():
+    t = FakeTransport([(200, {"id": "same"}), (200, {"id": "same"})])
+    a = HarkExperimentalAdapter("hark", CFG, transport=t)
+    r1 = a.submit({"task_id": "t1", "objective": "one"})
+    r2 = a.submit({"task_id": "t2", "objective": "two"})
+    assert r1.status == "running"
+    assert r2.status == "outcome_unknown" and r2.detail["reason"] == "provider_ref_conflict"
+    assert a.collect_result(r2.provider_ref)["status"] == "unknown"
+
+
+def test_identity_conflict_rejected():
+    t = FakeTransport([(200, {"id": "m1"}),
+                       (200, {"state": "completed", "provider_ref": "hark:m1",
+                              "task_id": "other-task",
+                              "messages": [{"role": "assistant", "content": "x"}]})])
+    a = HarkExperimentalAdapter("hark", CFG, transport=t)
+    r = a.submit({"task_id": "t1", "objective": "hi"})
+    out = a.collect_result(r.provider_ref)
+    assert out["status"] == "unknown" and out["reason"] == "identity_conflict"
