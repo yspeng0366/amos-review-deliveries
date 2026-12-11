@@ -422,11 +422,24 @@ def decide_action(pointer, seen_keys):
     """
     if not isinstance(pointer, dict):
         return "SKIP_INVALID_OR_UNPROVEN"
-    try:
-        key = dedup_key(pointer)
-    except (KeyError, TypeError):
+    # Identity fields must be well-typed before they form a dedup key:
+    # a present-but-unhashable value (e.g. task_id as a list) must fail
+    # closed cleanly, never raise out of the selector (Rev4 review note).
+    task_id = pointer.get("task_id")
+    delivery_sha = pointer.get("delivery_sha")
+    review_round = pointer.get("review_round")
+    if not (isinstance(task_id, str) and task_id
+            and isinstance(delivery_sha, str) and delivery_sha
+            and isinstance(review_round, int)
+            and not isinstance(review_round, bool)
+            and 1 <= review_round <= 999):
         return "SKIP_INVALID_OR_UNPROVEN"
-    if key in seen_keys:
+    key = (task_id, delivery_sha, review_round)
+    try:
+        seen = key in seen_keys
+    except TypeError:
+        return "SKIP_INVALID_OR_UNPROVEN"
+    if seen:
         return "SKIP_REPLAY"
     if pointer.get("status") != "pending":
         return "SKIP_NOT_PENDING"

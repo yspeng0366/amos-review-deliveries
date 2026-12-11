@@ -1,0 +1,20 @@
+# P2 deploy+drill on cloud runner 2026-12-11T08:19:00+00:00
+== drill_restart (deployed code) ==
+{"check": "children_claimed_then_killed", "pass": true, "detail": "fencing=1 started=True"}
+{"check": "unsubmitted_takeover_after_restart", "pass": true, "detail": "fencing=2 status={'state': 'claimed', 'fencing': 2, 'run_id': 'run-drill-3', 'result_ref': None, 'last_error': None, 'phase': 'claimed_not_submitted', 'error_code': None, 'retryable': None, 'attempt': 2, 'next_retry_at': None, 'lease_until': 1796978944.5118568}"}
+{"check": "started_becomes_unknown_never_reclaimed", "pass": true, "detail": "claim=None status={'state': 'failed', 'fencing': 1, 'run_id': 'run-drill-2', 'result_ref': None, 'last_error': 'lease expired after submission_started', 'phase': 'submission_unknown', 'error_code': 'SUBMISSION_UNKNOWN', 'retryable': False, 'attempt': 1, 'next_retry_at': None, 'lease_until': 1796977144.295862}"}
+{"check": "done_replay_refused", "pass": true, "detail": "done=True replay_claim=None"}
+{"check": "serial_lock_death_releases", "pass": true, "detail": "held=True refused=True after_kill=True"}
+{"drill": "restart_recovery", "all_pass": true, "checks": 5}
+DRILL_EXIT=0
+== probe ==
+{"ts": "2026-12-11T03:19:08-0500", "state": "logged_in", "detail": "https://chatgpt.com/c/6b1ba009-ab54-83e8-b80a-f8b86a76bf45", "since": "2026-12-11T00:17:40-0500"}
+PROBE_EXIT=0
+== heartbeat.json ==
+{
+ "ts": "2026-12-11T08:19:08.417468+00:00",
+ "state": "idle",
+ "online": true,
+ "detail": "probe: logged_in",
+ "current_task": null
+}

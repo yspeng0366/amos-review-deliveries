@@ -1,0 +1,655 @@
+# P2 identity tests on Rev4 validator (expect RED)
+......                                            [100%]
+=================================== FAILURES ===================================
+_ MalformedIdentityFailClosed.test_unhashable_delivery_sha (delivery_sha=['aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa']) _
+
+self = <test_validate_pointer_p2.MalformedIdentityFailClosed testMethod=test_unhashable_delivery_sha>
+
+    def test_unhashable_delivery_sha(self):
+        for bad in (["a" * 40], {"sha": 1}):
+            with self.subTest(delivery_sha=bad):
+>               self.assert_skip_invalid(pending(delivery_sha=bad))
+
+/tmp/p2-red/channel/test_validate_pointer_p2.py:32: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/p2-red/channel/test_validate_pointer_p2.py:21: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, seen or set()),
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+pointer = {'schema_version': '1.1', 'task_id': 'ZERO-COST-CONTRACT-20261211', 'delivery_sha': ['aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'], 'review_round': 1, ...}
+seen_keys = set()
+
+    def decide_action(pointer, seen_keys):
+        """Watcher decision for a freshly observed pointer.
+    
+        seen_keys: dedup keys this watcher (persistently) already claimed.
+        Returns EXECUTE only for a pending pointer whose key was never claimed
+        and whose attempt state is provably safe to (re)submit; every replay,
+        every non-pending status, and every unproven/malformed attempt state
+        is a no-op SKIP.
+    
+        Rev4 A-3: this selector fails closed on its own, without relying on
+        validate_pointer() having run first. attempt == 0 executes only with
+        submission null; attempt >= 1 executes only with a complete
+        not_started proof (_has_not_submitted_proof: full structure,
+        attempt_id bound to run_id, claim_checkpoint evidence, valid
+        timestamp/detail). Missing, malformed, or misbound proof returns
+        SKIP_INVALID_OR_UNPROVEN; a started/submitted/unknown phase keeps the
+        distinct SKIP_SUBMITTED_HISTORY. Malformed attempt values (non-int,
+        bool, negative, > MAX_ATTEMPT, missing) also fail closed.
+        """
+        if not isinstance(pointer, dict):
+            return "SKIP_INVALID_OR_UNPROVEN"
+        try:
+            key = dedup_key(pointer)
+        except (KeyError, TypeError):
+            return "SKIP_INVALID_OR_UNPROVEN"
+>       if key in seen_keys:
+           ^^^^^^^^^^^^^^^^
+E       TypeError: unhashable type: 'list'
+
+/tmp/p2-red/channel/validate_pointer.py:429: TypeError
+_ MalformedIdentityFailClosed.test_unhashable_delivery_sha (delivery_sha={'sha': 1}) _
+
+self = <test_validate_pointer_p2.MalformedIdentityFailClosed testMethod=test_unhashable_delivery_sha>
+
+    def test_unhashable_delivery_sha(self):
+        for bad in (["a" * 40], {"sha": 1}):
+            with self.subTest(delivery_sha=bad):
+>               self.assert_skip_invalid(pending(delivery_sha=bad))
+
+/tmp/p2-red/channel/test_validate_pointer_p2.py:32: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/p2-red/channel/test_validate_pointer_p2.py:21: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, seen or set()),
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+pointer = {'schema_version': '1.1', 'task_id': 'ZERO-COST-CONTRACT-20261211', 'delivery_sha': {'sha': 1}, 'review_round': 1, ...}
+seen_keys = set()
+
+    def decide_action(pointer, seen_keys):
+        """Watcher decision for a freshly observed pointer.
+    
+        seen_keys: dedup keys this watcher (persistently) already claimed.
+        Returns EXECUTE only for a pending pointer whose key was never claimed
+        and whose attempt state is provably safe to (re)submit; every replay,
+        every non-pending status, and every unproven/malformed attempt state
+        is a no-op SKIP.
+    
+        Rev4 A-3: this selector fails closed on its own, without relying on
+        validate_pointer() having run first. attempt == 0 executes only with
+        submission null; attempt >= 1 executes only with a complete
+        not_started proof (_has_not_submitted_proof: full structure,
+        attempt_id bound to run_id, claim_checkpoint evidence, valid
+        timestamp/detail). Missing, malformed, or misbound proof returns
+        SKIP_INVALID_OR_UNPROVEN; a started/submitted/unknown phase keeps the
+        distinct SKIP_SUBMITTED_HISTORY. Malformed attempt values (non-int,
+        bool, negative, > MAX_ATTEMPT, missing) also fail closed.
+        """
+        if not isinstance(pointer, dict):
+            return "SKIP_INVALID_OR_UNPROVEN"
+        try:
+            key = dedup_key(pointer)
+        except (KeyError, TypeError):
+            return "SKIP_INVALID_OR_UNPROVEN"
+>       if key in seen_keys:
+           ^^^^^^^^^^^^^^^^
+E       TypeError: unhashable type: 'dict'
+
+/tmp/p2-red/channel/validate_pointer.py:429: TypeError
+_ MalformedIdentityFailClosed.test_unhashable_review_round (review_round=[1]) __
+
+self = <test_validate_pointer_p2.MalformedIdentityFailClosed testMethod=test_unhashable_review_round>
+
+    def test_unhashable_review_round(self):
+        for bad in ([1], {"round": 1}):
+            with self.subTest(review_round=bad):
+>               self.assert_skip_invalid(pending(review_round=bad))
+
+/tmp/p2-red/channel/test_validate_pointer_p2.py:37: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/p2-red/channel/test_validate_pointer_p2.py:21: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, seen or set()),
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+pointer = {'schema_version': '1.1', 'task_id': 'ZERO-COST-CONTRACT-20261211', 'delivery_sha': '78f4b3c647142db9c82b7a1cd6057a6d926dd623', 'review_round': [1], ...}
+seen_keys = set()
+
+    def decide_action(pointer, seen_keys):
+        """Watcher decision for a freshly observed pointer.
+    
+        seen_keys: dedup keys this watcher (persistently) already claimed.
+        Returns EXECUTE only for a pending pointer whose key was never claimed
+        and whose attempt state is provably safe to (re)submit; every replay,
+        every non-pending status, and every unproven/malformed attempt state
+        is a no-op SKIP.
+    
+        Rev4 A-3: this selector fails closed on its own, without relying on
+        validate_pointer() having run first. attempt == 0 executes only with
+        submission null; attempt >= 1 executes only with a complete
+        not_started proof (_has_not_submitted_proof: full structure,
+        attempt_id bound to run_id, claim_checkpoint evidence, valid
+        timestamp/detail). Missing, malformed, or misbound proof returns
+        SKIP_INVALID_OR_UNPROVEN; a started/submitted/unknown phase keeps the
+        distinct SKIP_SUBMITTED_HISTORY. Malformed attempt values (non-int,
+        bool, negative, > MAX_ATTEMPT, missing) also fail closed.
+        """
+        if not isinstance(pointer, dict):
+            return "SKIP_INVALID_OR_UNPROVEN"
+        try:
+            key = dedup_key(pointer)
+        except (KeyError, TypeError):
+            return "SKIP_INVALID_OR_UNPROVEN"
+>       if key in seen_keys:
+           ^^^^^^^^^^^^^^^^
+E       TypeError: unhashable type: 'list'
+
+/tmp/p2-red/channel/validate_pointer.py:429: TypeError
+_ MalformedIdentityFailClosed.test_unhashable_review_round (review_round={'round': 1}) _
+
+self = <test_validate_pointer_p2.MalformedIdentityFailClosed testMethod=test_unhashable_review_round>
+
+    def test_unhashable_review_round(self):
+        for bad in ([1], {"round": 1}):
+            with self.subTest(review_round=bad):
+>               self.assert_skip_invalid(pending(review_round=bad))
+
+/tmp/p2-red/channel/test_validate_pointer_p2.py:37: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/p2-red/channel/test_validate_pointer_p2.py:21: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, seen or set()),
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+pointer = {'schema_version': '1.1', 'task_id': 'ZERO-COST-CONTRACT-20261211', 'delivery_sha': '78f4b3c647142db9c82b7a1cd6057a6d926dd623', 'review_round': {'round': 1}, ...}
+seen_keys = set()
+
+    def decide_action(pointer, seen_keys):
+        """Watcher decision for a freshly observed pointer.
+    
+        seen_keys: dedup keys this watcher (persistently) already claimed.
+        Returns EXECUTE only for a pending pointer whose key was never claimed
+        and whose attempt state is provably safe to (re)submit; every replay,
+        every non-pending status, and every unproven/malformed attempt state
+        is a no-op SKIP.
+    
+        Rev4 A-3: this selector fails closed on its own, without relying on
+        validate_pointer() having run first. attempt == 0 executes only with
+        submission null; attempt >= 1 executes only with a complete
+        not_started proof (_has_not_submitted_proof: full structure,
+        attempt_id bound to run_id, claim_checkpoint evidence, valid
+        timestamp/detail). Missing, malformed, or misbound proof returns
+        SKIP_INVALID_OR_UNPROVEN; a started/submitted/unknown phase keeps the
+        distinct SKIP_SUBMITTED_HISTORY. Malformed attempt values (non-int,
+        bool, negative, > MAX_ATTEMPT, missing) also fail closed.
+        """
+        if not isinstance(pointer, dict):
+            return "SKIP_INVALID_OR_UNPROVEN"
+        try:
+            key = dedup_key(pointer)
+        except (KeyError, TypeError):
+            return "SKIP_INVALID_OR_UNPROVEN"
+>       if key in seen_keys:
+           ^^^^^^^^^^^^^^^^
+E       TypeError: unhashable type: 'dict'
+
+/tmp/p2-red/channel/validate_pointer.py:429: TypeError
+_____ MalformedIdentityFailClosed.test_unhashable_task_id (task_id=['x']) ______
+
+self = <test_validate_pointer_p2.MalformedIdentityFailClosed testMethod=test_unhashable_task_id>
+
+    def test_unhashable_task_id(self):
+        for bad in (["x"], {"x": 1}, {"x"}):
+            with self.subTest(task_id=bad):
+>               self.assert_skip_invalid(pending(task_id=bad))
+
+/tmp/p2-red/channel/test_validate_pointer_p2.py:27: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/p2-red/channel/test_validate_pointer_p2.py:21: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, seen or set()),
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+pointer = {'schema_version': '1.1', 'task_id': ['x'], 'delivery_sha': '78f4b3c647142db9c82b7a1cd6057a6d926dd623', 'review_round': 1, ...}
+seen_keys = set()
+
+    def decide_action(pointer, seen_keys):
+        """Watcher decision for a freshly observed pointer.
+    
+        seen_keys: dedup keys this watcher (persistently) already claimed.
+        Returns EXECUTE only for a pending pointer whose key was never claimed
+        and whose attempt state is provably safe to (re)submit; every replay,
+        every non-pending status, and every unproven/malformed attempt state
+        is a no-op SKIP.
+    
+        Rev4 A-3: this selector fails closed on its own, without relying on
+        validate_pointer() having run first. attempt == 0 executes only with
+        submission null; attempt >= 1 executes only with a complete
+        not_started proof (_has_not_submitted_proof: full structure,
+        attempt_id bound to run_id, claim_checkpoint evidence, valid
+        timestamp/detail). Missing, malformed, or misbound proof returns
+        SKIP_INVALID_OR_UNPROVEN; a started/submitted/unknown phase keeps the
+        distinct SKIP_SUBMITTED_HISTORY. Malformed attempt values (non-int,
+        bool, negative, > MAX_ATTEMPT, missing) also fail closed.
+        """
+        if not isinstance(pointer, dict):
+            return "SKIP_INVALID_OR_UNPROVEN"
+        try:
+            key = dedup_key(pointer)
+        except (KeyError, TypeError):
+            return "SKIP_INVALID_OR_UNPROVEN"
+>       if key in seen_keys:
+           ^^^^^^^^^^^^^^^^
+E       TypeError: unhashable type: 'list'
+
+/tmp/p2-red/channel/validate_pointer.py:429: TypeError
+____ MalformedIdentityFailClosed.test_unhashable_task_id (task_id={'x': 1}) ____
+
+self = <test_validate_pointer_p2.MalformedIdentityFailClosed testMethod=test_unhashable_task_id>
+
+    def test_unhashable_task_id(self):
+        for bad in (["x"], {"x": 1}, {"x"}):
+            with self.subTest(task_id=bad):
+>               self.assert_skip_invalid(pending(task_id=bad))
+
+/tmp/p2-red/channel/test_validate_pointer_p2.py:27: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/p2-red/channel/test_validate_pointer_p2.py:21: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, seen or set()),
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+pointer = {'schema_version': '1.1', 'task_id': {'x': 1}, 'delivery_sha': '78f4b3c647142db9c82b7a1cd6057a6d926dd623', 'review_round': 1, ...}
+seen_keys = set()
+
+    def decide_action(pointer, seen_keys):
+        """Watcher decision for a freshly observed pointer.
+    
+        seen_keys: dedup keys this watcher (persistently) already claimed.
+        Returns EXECUTE only for a pending pointer whose key was never claimed
+        and whose attempt state is provably safe to (re)submit; every replay,
+        every non-pending status, and every unproven/malformed attempt state
+        is a no-op SKIP.
+    
+        Rev4 A-3: this selector fails closed on its own, without relying on
+        validate_pointer() having run first. attempt == 0 executes only with
+        submission null; attempt >= 1 executes only with a complete
+        not_started proof (_has_not_submitted_proof: full structure,
+        attempt_id bound to run_id, claim_checkpoint evidence, valid
+        timestamp/detail). Missing, malformed, or misbound proof returns
+        SKIP_INVALID_OR_UNPROVEN; a started/submitted/unknown phase keeps the
+        distinct SKIP_SUBMITTED_HISTORY. Malformed attempt values (non-int,
+        bool, negative, > MAX_ATTEMPT, missing) also fail closed.
+        """
+        if not isinstance(pointer, dict):
+            return "SKIP_INVALID_OR_UNPROVEN"
+        try:
+            key = dedup_key(pointer)
+        except (KeyError, TypeError):
+            return "SKIP_INVALID_OR_UNPROVEN"
+>       if key in seen_keys:
+           ^^^^^^^^^^^^^^^^
+E       TypeError: unhashable type: 'dict'
+
+/tmp/p2-red/channel/validate_pointer.py:429: TypeError
+_____ MalformedIdentityFailClosed.test_unhashable_task_id (task_id={'x'}) ______
+
+self = <test_validate_pointer_p2.MalformedIdentityFailClosed testMethod=test_unhashable_task_id>
+
+    def test_unhashable_task_id(self):
+        for bad in (["x"], {"x": 1}, {"x"}):
+            with self.subTest(task_id=bad):
+>               self.assert_skip_invalid(pending(task_id=bad))
+
+/tmp/p2-red/channel/test_validate_pointer_p2.py:27: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/p2-red/channel/test_validate_pointer_p2.py:21: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, seen or set()),
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+pointer = {'schema_version': '1.1', 'task_id': {'x'}, 'delivery_sha': '78f4b3c647142db9c82b7a1cd6057a6d926dd623', 'review_round': 1, ...}
+seen_keys = set()
+
+    def decide_action(pointer, seen_keys):
+        """Watcher decision for a freshly observed pointer.
+    
+        seen_keys: dedup keys this watcher (persistently) already claimed.
+        Returns EXECUTE only for a pending pointer whose key was never claimed
+        and whose attempt state is provably safe to (re)submit; every replay,
+        every non-pending status, and every unproven/malformed attempt state
+        is a no-op SKIP.
+    
+        Rev4 A-3: this selector fails closed on its own, without relying on
+        validate_pointer() having run first. attempt == 0 executes only with
+        submission null; attempt >= 1 executes only with a complete
+        not_started proof (_has_not_submitted_proof: full structure,
+        attempt_id bound to run_id, claim_checkpoint evidence, valid
+        timestamp/detail). Missing, malformed, or misbound proof returns
+        SKIP_INVALID_OR_UNPROVEN; a started/submitted/unknown phase keeps the
+        distinct SKIP_SUBMITTED_HISTORY. Malformed attempt values (non-int,
+        bool, negative, > MAX_ATTEMPT, missing) also fail closed.
+        """
+        if not isinstance(pointer, dict):
+            return "SKIP_INVALID_OR_UNPROVEN"
+        try:
+            key = dedup_key(pointer)
+        except (KeyError, TypeError):
+            return "SKIP_INVALID_OR_UNPROVEN"
+>       if key in seen_keys:
+           ^^^^^^^^^^^^^^^^
+E       TypeError: unhashable type: 'set'
+
+/tmp/p2-red/channel/validate_pointer.py:429: TypeError
+_ MalformedIdentityFailClosed.test_wrong_identity_types (over={'task_id': 123}) _
+
+self = <test_validate_pointer_p2.MalformedIdentityFailClosed testMethod=test_wrong_identity_types>
+
+    def test_wrong_identity_types(self):
+        for over in ({"task_id": 123}, {"task_id": None}, {"task_id": ""},
+                     {"delivery_sha": 123}, {"delivery_sha": None},
+                     {"delivery_sha": ""},
+                     {"review_round": "1"}, {"review_round": 1.0},
+                     {"review_round": True}, {"review_round": 0},
+                     {"review_round": -1}, {"review_round": 1000},
+                     {"review_round": None}):
+            with self.subTest(over=over):
+>               self.assert_skip_invalid(pending(**over))
+
+/tmp/p2-red/channel/test_validate_pointer_p2.py:48: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/p2-red/channel/test_validate_pointer_p2.py:21: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, seen or set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ MalformedIdentityFailClosed.test_wrong_identity_types (over={'task_id': None}) _
+
+self = <test_validate_pointer_p2.MalformedIdentityFailClosed testMethod=test_wrong_identity_types>
+
+    def test_wrong_identity_types(self):
+        for over in ({"task_id": 123}, {"task_id": None}, {"task_id": ""},
+                     {"delivery_sha": 123}, {"delivery_sha": None},
+                     {"delivery_sha": ""},
+                     {"review_round": "1"}, {"review_round": 1.0},
+                     {"review_round": True}, {"review_round": 0},
+                     {"review_round": -1}, {"review_round": 1000},
+                     {"review_round": None}):
+            with self.subTest(over=over):
+>               self.assert_skip_invalid(pending(**over))
+
+/tmp/p2-red/channel/test_validate_pointer_p2.py:48: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/p2-red/channel/test_validate_pointer_p2.py:21: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, seen or set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ MalformedIdentityFailClosed.test_wrong_identity_types (over={'task_id': ''}) _
+
+self = <test_validate_pointer_p2.MalformedIdentityFailClosed testMethod=test_wrong_identity_types>
+
+    def test_wrong_identity_types(self):
+        for over in ({"task_id": 123}, {"task_id": None}, {"task_id": ""},
+                     {"delivery_sha": 123}, {"delivery_sha": None},
+                     {"delivery_sha": ""},
+                     {"review_round": "1"}, {"review_round": 1.0},
+                     {"review_round": True}, {"review_round": 0},
+                     {"review_round": -1}, {"review_round": 1000},
+                     {"review_round": None}):
+            with self.subTest(over=over):
+>               self.assert_skip_invalid(pending(**over))
+
+/tmp/p2-red/channel/test_validate_pointer_p2.py:48: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/p2-red/channel/test_validate_pointer_p2.py:21: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, seen or set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ MalformedIdentityFailClosed.test_wrong_identity_types (over={'delivery_sha': 123}) _
+
+self = <test_validate_pointer_p2.MalformedIdentityFailClosed testMethod=test_wrong_identity_types>
+
+    def test_wrong_identity_types(self):
+        for over in ({"task_id": 123}, {"task_id": None}, {"task_id": ""},
+                     {"delivery_sha": 123}, {"delivery_sha": None},
+                     {"delivery_sha": ""},
+                     {"review_round": "1"}, {"review_round": 1.0},
+                     {"review_round": True}, {"review_round": 0},
+                     {"review_round": -1}, {"review_round": 1000},
+                     {"review_round": None}):
+            with self.subTest(over=over):
+>               self.assert_skip_invalid(pending(**over))
+
+/tmp/p2-red/channel/test_validate_pointer_p2.py:48: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/p2-red/channel/test_validate_pointer_p2.py:21: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, seen or set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ MalformedIdentityFailClosed.test_wrong_identity_types (over={'delivery_sha': None}) _
+
+self = <test_validate_pointer_p2.MalformedIdentityFailClosed testMethod=test_wrong_identity_types>
+
+    def test_wrong_identity_types(self):
+        for over in ({"task_id": 123}, {"task_id": None}, {"task_id": ""},
+                     {"delivery_sha": 123}, {"delivery_sha": None},
+                     {"delivery_sha": ""},
+                     {"review_round": "1"}, {"review_round": 1.0},
+                     {"review_round": True}, {"review_round": 0},
+                     {"review_round": -1}, {"review_round": 1000},
+                     {"review_round": None}):
+            with self.subTest(over=over):
+>               self.assert_skip_invalid(pending(**over))
+
+/tmp/p2-red/channel/test_validate_pointer_p2.py:48: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/p2-red/channel/test_validate_pointer_p2.py:21: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, seen or set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ MalformedIdentityFailClosed.test_wrong_identity_types (over={'delivery_sha': ''}) _
+
+self = <test_validate_pointer_p2.MalformedIdentityFailClosed testMethod=test_wrong_identity_types>
+
+    def test_wrong_identity_types(self):
+        for over in ({"task_id": 123}, {"task_id": None}, {"task_id": ""},
+                     {"delivery_sha": 123}, {"delivery_sha": None},
+                     {"delivery_sha": ""},
+                     {"review_round": "1"}, {"review_round": 1.0},
+                     {"review_round": True}, {"review_round": 0},
+                     {"review_round": -1}, {"review_round": 1000},
+                     {"review_round": None}):
+            with self.subTest(over=over):
+>               self.assert_skip_invalid(pending(**over))
+
+/tmp/p2-red/channel/test_validate_pointer_p2.py:48: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/p2-red/channel/test_validate_pointer_p2.py:21: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, seen or set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ MalformedIdentityFailClosed.test_wrong_identity_types (over={'review_round': '1'}) _
+
+self = <test_validate_pointer_p2.MalformedIdentityFailClosed testMethod=test_wrong_identity_types>
+
+    def test_wrong_identity_types(self):
+        for over in ({"task_id": 123}, {"task_id": None}, {"task_id": ""},
+                     {"delivery_sha": 123}, {"delivery_sha": None},
+                     {"delivery_sha": ""},
+                     {"review_round": "1"}, {"review_round": 1.0},
+                     {"review_round": True}, {"review_round": 0},
+                     {"review_round": -1}, {"review_round": 1000},
+                     {"review_round": None}):
+            with self.subTest(over=over):
+>               self.assert_skip_invalid(pending(**over))
+
+/tmp/p2-red/channel/test_validate_pointer_p2.py:48: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/p2-red/channel/test_validate_pointer_p2.py:21: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, seen or set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ MalformedIdentityFailClosed.test_wrong_identity_types (over={'review_round': 1.0}) _
+
+self = <test_validate_pointer_p2.MalformedIdentityFailClosed testMethod=test_wrong_identity_types>
+
+    def test_wrong_identity_types(self):
+        for over in ({"task_id": 123}, {"task_id": None}, {"task_id": ""},
+                     {"delivery_sha": 123}, {"delivery_sha": None},
+                     {"delivery_sha": ""},
+                     {"review_round": "1"}, {"review_round": 1.0},
+                     {"review_round": True}, {"review_round": 0},
+                     {"review_round": -1}, {"review_round": 1000},
+                     {"review_round": None}):
+            with self.subTest(over=over):
+>               self.assert_skip_invalid(pending(**over))
+
+/tmp/p2-red/channel/test_validate_pointer_p2.py:48: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/p2-red/channel/test_validate_pointer_p2.py:21: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, seen or set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ MalformedIdentityFailClosed.test_wrong_identity_types (over={'review_round': True}) _
+
+self = <test_validate_pointer_p2.MalformedIdentityFailClosed testMethod=test_wrong_identity_types>
+
+    def test_wrong_identity_types(self):
+        for over in ({"task_id": 123}, {"task_id": None}, {"task_id": ""},
+                     {"delivery_sha": 123}, {"delivery_sha": None},
+                     {"delivery_sha": ""},
+                     {"review_round": "1"}, {"review_round": 1.0},
+                     {"review_round": True}, {"review_round": 0},
+                     {"review_round": -1}, {"review_round": 1000},
+                     {"review_round": None}):
+            with self.subTest(over=over):
+>               self.assert_skip_invalid(pending(**over))
+
+/tmp/p2-red/channel/test_validate_pointer_p2.py:48: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/p2-red/channel/test_validate_pointer_p2.py:21: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, seen or set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ MalformedIdentityFailClosed.test_wrong_identity_types (over={'review_round': 0}) _
+
+self = <test_validate_pointer_p2.MalformedIdentityFailClosed testMethod=test_wrong_identity_types>
+
+    def test_wrong_identity_types(self):
+        for over in ({"task_id": 123}, {"task_id": None}, {"task_id": ""},
+                     {"delivery_sha": 123}, {"delivery_sha": None},
+                     {"delivery_sha": ""},
+                     {"review_round": "1"}, {"review_round": 1.0},
+                     {"review_round": True}, {"review_round": 0},
+                     {"review_round": -1}, {"review_round": 1000},
+                     {"review_round": None}):
+            with self.subTest(over=over):
+>               self.assert_skip_invalid(pending(**over))
+
+/tmp/p2-red/channel/test_validate_pointer_p2.py:48: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/p2-red/channel/test_validate_pointer_p2.py:21: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, seen or set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ MalformedIdentityFailClosed.test_wrong_identity_types (over={'review_round': -1}) _
+
+self = <test_validate_pointer_p2.MalformedIdentityFailClosed testMethod=test_wrong_identity_types>
+
+    def test_wrong_identity_types(self):
+        for over in ({"task_id": 123}, {"task_id": None}, {"task_id": ""},
+                     {"delivery_sha": 123}, {"delivery_sha": None},
+                     {"delivery_sha": ""},
+                     {"review_round": "1"}, {"review_round": 1.0},
+                     {"review_round": True}, {"review_round": 0},
+                     {"review_round": -1}, {"review_round": 1000},
+                     {"review_round": None}):
+            with self.subTest(over=over):
+>               self.assert_skip_invalid(pending(**over))
+
+/tmp/p2-red/channel/test_validate_pointer_p2.py:48: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/p2-red/channel/test_validate_pointer_p2.py:21: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, seen or set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ MalformedIdentityFailClosed.test_wrong_identity_types (over={'review_round': 1000}) _
+
+self = <test_validate_pointer_p2.MalformedIdentityFailClosed testMethod=test_wrong_identity_types>
+
+    def test_wrong_identity_types(self):
+        for over in ({"task_id": 123}, {"task_id": None}, {"task_id": ""},
+                     {"delivery_sha": 123}, {"delivery_sha": None},
+                     {"delivery_sha": ""},
+                     {"review_round": "1"}, {"review_round": 1.0},
+                     {"review_round": True}, {"review_round": 0},
+                     {"review_round": -1}, {"review_round": 1000},
+                     {"review_round": None}):
+            with self.subTest(over=over):
+>               self.assert_skip_invalid(pending(**over))
+
+/tmp/p2-red/channel/test_validate_pointer_p2.py:48: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/p2-red/channel/test_validate_pointer_p2.py:21: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, seen or set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ MalformedIdentityFailClosed.test_wrong_identity_types (over={'review_round': None}) _
+
+self = <test_validate_pointer_p2.MalformedIdentityFailClosed testMethod=test_wrong_identity_types>
+
+    def test_wrong_identity_types(self):
+        for over in ({"task_id": 123}, {"task_id": None}, {"task_id": ""},
+                     {"delivery_sha": 123}, {"delivery_sha": None},
+                     {"delivery_sha": ""},
+                     {"review_round": "1"}, {"review_round": 1.0},
+                     {"review_round": True}, {"review_round": 0},
+                     {"review_round": -1}, {"review_round": 1000},
+                     {"review_round": None}):
+            with self.subTest(over=over):
+>               self.assert_skip_invalid(pending(**over))
+
+/tmp/p2-red/channel/test_validate_pointer_p2.py:48: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/p2-red/channel/test_validate_pointer_p2.py:21: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, seen or set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+=========================== short test summary info ============================
+SUBFAILED(delivery_sha=['aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa']) ../../../../tmp/p2-red/channel/test_validate_pointer_p2.py::MalformedIdentityFailClosed::test_unhashable_delivery_sha
+SUBFAILED(delivery_sha={'sha': 1}) ../../../../tmp/p2-red/channel/test_validate_pointer_p2.py::MalformedIdentityFailClosed::test_unhashable_delivery_sha
+SUBFAILED(review_round=[1]) ../../../../tmp/p2-red/channel/test_validate_pointer_p2.py::MalformedIdentityFailClosed::test_unhashable_review_round
+SUBFAILED(review_round={'round': 1}) ../../../../tmp/p2-red/channel/test_validate_pointer_p2.py::MalformedIdentityFailClosed::test_unhashable_review_round
+SUBFAILED(task_id=['x']) ../../../../tmp/p2-red/channel/test_validate_pointer_p2.py::MalformedIdentityFailClosed::test_unhashable_task_id
+SUBFAILED(task_id={'x': 1}) ../../../../tmp/p2-red/channel/test_validate_pointer_p2.py::MalformedIdentityFailClosed::test_unhashable_task_id
+SUBFAILED(task_id={'x'}) ../../../../tmp/p2-red/channel/test_validate_pointer_p2.py::MalformedIdentityFailClosed::test_unhashable_task_id
+SUBFAILED(over={'task_id': 123}) ../../../../tmp/p2-red/channel/test_validate_pointer_p2.py::MalformedIdentityFailClosed::test_wrong_identity_types
+SUBFAILED(over={'task_id': None}) ../../../../tmp/p2-red/channel/test_validate_pointer_p2.py::MalformedIdentityFailClosed::test_wrong_identity_types
+SUBFAILED(over={'task_id': ''}) ../../../../tmp/p2-red/channel/test_validate_pointer_p2.py::MalformedIdentityFailClosed::test_wrong_identity_types
+SUBFAILED(over={'delivery_sha': 123}) ../../../../tmp/p2-red/channel/test_validate_pointer_p2.py::MalformedIdentityFailClosed::test_wrong_identity_types
+SUBFAILED(over={'delivery_sha': None}) ../../../../tmp/p2-red/channel/test_validate_pointer_p2.py::MalformedIdentityFailClosed::test_wrong_identity_types
+SUBFAILED(over={'delivery_sha': ''}) ../../../../tmp/p2-red/channel/test_validate_pointer_p2.py::MalformedIdentityFailClosed::test_wrong_identity_types
+SUBFAILED(over={'review_round': '1'}) ../../../../tmp/p2-red/channel/test_validate_pointer_p2.py::MalformedIdentityFailClosed::test_wrong_identity_types
+SUBFAILED(over={'review_round': 1.0}) ../../../../tmp/p2-red/channel/test_validate_pointer_p2.py::MalformedIdentityFailClosed::test_wrong_identity_types
+SUBFAILED(over={'review_round': True}) ../../../../tmp/p2-red/channel/test_validate_pointer_p2.py::MalformedIdentityFailClosed::test_wrong_identity_types
+SUBFAILED(over={'review_round': 0}) ../../../../tmp/p2-red/channel/test_validate_pointer_p2.py::MalformedIdentityFailClosed::test_wrong_identity_types
+SUBFAILED(over={'review_round': -1}) ../../../../tmp/p2-red/channel/test_validate_pointer_p2.py::MalformedIdentityFailClosed::test_wrong_identity_types
+SUBFAILED(over={'review_round': 1000}) ../../../../tmp/p2-red/channel/test_validate_pointer_p2.py::MalformedIdentityFailClosed::test_wrong_identity_types
+SUBFAILED(over={'review_round': None}) ../../../../tmp/p2-red/channel/test_validate_pointer_p2.py::MalformedIdentityFailClosed::test_wrong_identity_types
+20 failed, 6 passed, 3 subtests passed in 0.22s
+EXIT=1

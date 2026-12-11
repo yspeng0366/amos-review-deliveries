@@ -1,0 +1,13 @@
+# P2 resident Chrome restart drill 2026-12-11T08:19:15+00:00
+before: 515035 Thu 2026-12-10 23:35:32 EST 
+restart_exit=0
+after: 628644 active Fri 2026-12-11 03:19:18 EST 
+{"ts": "2026-12-11T03:19:34-0500", "state": "logged_in", "detail": "https://chatgpt.com/g/g-p-6b1acfc2ac488191b2f3f6bc33a78b43/project", "since": "2026-12-11T00:17:40-0500"}
+PROBE_EXIT=0
+{
+ "ts": "2026-12-11T08:19:34.988098+00:00",
+ "state": "idle",
+ "online": true,
+ "detail": "probe: logged_in",
+ "current_task": null
+}
