@@ -1,2 +1,7 @@
-sample validation: PASS
-note: sample is illustrative; real run replaces every field with captured values and file hashes
+positive_sample: exit=0 expected=0 -> PASS
+neg_reply_mismatch: exit=1 expected=1 -> FAIL: reply_text != marker
+neg_over_180s: exit=1 expected=1 -> FAIL: reply after 180s deadline
+neg_poll_interval: exit=1 expected=1 -> FAIL: poll interval not in (0,15]s
+neg_succeeded_unknown_submit: exit=1 expected=1 -> FAIL: succeeded with submit_state != visible_in_thread
+neg_duplicate_role: exit=1 expected=1 -> FAIL: screenshots must be exactly one baseline/submit/end
+neg_baseline_hash: exit=1 expected=1 -> FAIL: baseline screenshot/hash mismatch

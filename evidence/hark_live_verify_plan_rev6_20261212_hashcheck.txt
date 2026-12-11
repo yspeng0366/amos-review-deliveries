@@ -1,0 +1,9 @@
+parallel/HARK_LIVE_VERIFY_PLAN_REV6_20261212.md: OK
+evidence/hark_plan_rev6_dispatch_input.md: OK
+evidence/hark_plan_rev6_dispatch_gate.txt: OK
+evidence/dispatch_gate_script_snapshot.py: OK
+evidence/hark_stageA_evidence_validator.py: OK
+evidence/hark_stageA_evidence_validation.txt: OK
+evidence/hark_stageA_evidence_schema.json: OK
+evidence/hark_stageA_evidence_sample.json: OK
+evidence/hark_browser_task_records_20261212.md: OK

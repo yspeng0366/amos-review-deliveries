@@ -1,0 +1,25 @@
+run_id: gate-2dc0d334774d
+script_sha256: 649973508fa0d05555c6e68d8af05a29abdf4050e4935be8b4d4fe808dfa5c43
+input_path: /home/hatch/workspace/goals/amos-multi-agent-hub-and-cue-integration/hidden_files/hark-plan-rev6-dispatch-20261212.md
+input_sha256: cda316156058ae8bc522fd8c75982e893cc9b0bccc8354e32bea84ee72004f2b
+python: 3.12.3
+started_at: 2026-12-11T19:41:36.524163+00:00
+scope: plan-review
+[positive_review_plan-review] exit=0
+PASS  /home/hatch/workspace/goals/amos-multi-agent-hub-and-cue-integration/hidden_files/hark-plan-rev6-dispatch-20261212.md（sha256:cda316156058，五段齐全、无凭据形态、只读/执行已分开）
+dispatch-gate: PASS scope=plan-review：本次仅允许方案材料提交/送审，不授权真实登录、标记派发或生产操作
+
+[neg_omitted_scope] exit=2
+FAIL  缺少 --scope（必填，可选 plan-review/dispatch/publish/cron）
+
+[neg_publish_plan-review] exit=2
+FAIL  scope=plan-review 不许可 kind=publish（仅许可 review）
+
+[neg_dispatch_plan-review] exit=2
+FAIL  scope=plan-review 不许可 kind=dispatch（仅许可 review）
+
+[neg_cron_plan-review] exit=2
+FAIL  scope=plan-review 不许可 kind=cron（仅许可 review）
+
+[neg_review_dispatch] exit=2
+FAIL  scope=dispatch 不许可 kind=review（仅许可 dispatch）

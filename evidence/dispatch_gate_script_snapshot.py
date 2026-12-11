@@ -3,11 +3,12 @@
 
 目的不是绕过任何拦截，而是把「先拆分再动手」从口头承诺变成机械检查：
 草稿没写清拆分结构、混了只读与执行、带了密钥形态或一长串远程命令，
-直接 FAIL，不许发送/落盘。PASS 才许发，且每次运行记一行台账，
+直接 FAIL。PASS 只许可 --scope 明示的动作集，不构成其他授权；每次运行记一行台账，
 事后能查「这条发之前到底过没过门」。
 
 用法:
-  dispatch-gate.py <草稿文件> [--kind dispatch|cron|publish]
+  dispatch-gate.py <草稿文件> --kind=dispatch|cron|publish|review --scope=dispatch|cron|publish|plan-review
+  scope 必填且须与 kind 匹配（plan-review 只配 review），错配/缺失直接拒绝
   dispatch-gate.py -            # 从 stdin 读草稿
 
 草稿必须含五个小标题（缺一 FAIL）:
@@ -107,6 +108,28 @@ def check(text):
     return fails
 
 
+PAYLOAD_RISK = {
+    "真实主机名": r"\b(?![a-z0-9.-]*example)[a-z0-9-]+\.[a-z0-9-]+\.(?:org|com|net|io|cc|ci)\b",
+    "生产路径": r"/(?:opt|root|srv)/[A-Za-z0-9_./-]+",
+    "凭据变量名": r"\b[A-Z][A-Z0-9_]*_(?:API_KEY|TOKEN|SECRET|PASSWORD)\b",
+    "活通道词": r"(?i)\b(?:inject|tunnel|receiver|oneshot)\b",
+}
+
+def check_payload(text):
+    """载荷风险预判: 草稿脱敏不等于载荷脱敏。
+
+    2026-12-12 教训: 派活草稿五段脱敏 PASS, 但实际写入的载荷文件含
+    真实主机+生产路径+凭据变量名组合, 被平台层拦截。门禁此前只查
+    草稿载体, 没查载荷本身。命中 >=3 类直接 FAIL, 要求拆分:
+    设计/模拟与真实登记分开载体, 或交另一执行方。
+    """
+    hit = [name for name, pat in PAYLOAD_RISK.items() if re.search(pat, text)]
+    if len(hit) >= 3:
+        return [f"载荷含真实目的地组合（{'/'.join(hit)}）——草稿脱敏不等于载荷脱敏, "
+                "先拆分: 设计/模拟与真实登记分开, 或交另一执行方"]
+    return []
+
+
 SCOPES = {
     "plan-review": "本次仅允许方案材料提交/送审，不授权真实登录、标记派发或生产操作",
     "dispatch": "本次仅允许按草稿边界派发，不授权超出草稿的动作",
@@ -117,7 +140,8 @@ SCOPES = {
 
 def main(argv):
     args = [a for a in argv[1:] if not a.startswith("--kind")
-            and not a.startswith("--scope")]
+            and not a.startswith("--scope") and not a.startswith("--payload")]
+    payloads = [a.split("=", 1)[1] for a in argv[1:] if a.startswith("--payload=")]
     kind = "dispatch"
     scope = None
     for a in argv[1:]:
@@ -125,8 +149,17 @@ def main(argv):
             kind = a.split("=", 1)[1]
         if a.startswith("--scope="):
             scope = a.split("=", 1)[1]
-    if scope is not None and scope not in SCOPES:
+    if scope is None:
+        print("FAIL  缺少 --scope（必填，可选 " + "/".join(SCOPES) + "）")
+        return 2
+    if scope not in SCOPES:
         print(f"FAIL  未知 scope: {scope}（可选 {'/'.join(SCOPES)}）")
+        return 2
+    allowed = {"plan-review": {"review"}, "dispatch": {"dispatch"},
+               "publish": {"publish"}, "cron": {"cron"}}
+    if kind not in allowed[scope]:
+        print(f"FAIL  scope={scope} 不许可 kind={kind}"
+              f"（仅许可 {'/'.join(sorted(allowed[scope]))}）")
         return 2
     if len(args) != 1:
         print(__doc__)
@@ -143,6 +176,12 @@ def main(argv):
         text = p.read_text(encoding="utf-8", errors="replace")
         label = str(p)
     fails = check(text)
+    for payload in payloads:
+        pp = Path(payload).expanduser()
+        if not pp.is_file():
+            fails.append(f"载荷文件不存在: {payload}")
+        else:
+            fails += check_payload(pp.read_text(encoding="utf-8", errors="replace"))
     digest = hashlib.sha256(text.encode()).hexdigest()[:12]
     result = "PASS" if not fails else "FAIL"
     LOG.parent.mkdir(parents=True, exist_ok=True)
@@ -155,10 +194,7 @@ def main(argv):
         print(f"dispatch-gate: FAIL（sha256:{digest}），修完重跑，不许直接发")
         return 1
     print(f"PASS  {label}（sha256:{digest}，五段齐全、无凭据形态、只读/执行已分开）")
-    if scope:
-        print(f"dispatch-gate: PASS scope={scope}：{SCOPES[scope]}")
-    else:
-        print("dispatch-gate: PASS，可以发送/落盘")
+    print(f"dispatch-gate: PASS scope={scope}：{SCOPES[scope]}")
     return 0
 
 
