@@ -1,0 +1,21 @@
+{
+  "artifact_refs": [
+    "parallel/CUE_UNKNOWN_RECOVERY_FIX_REPORT.md",
+    "evidence/MANIFEST_CUE_UNKNOWN_RECOVERY.sha256",
+    "evidence/cue_unknown_recovery_hashcheck.txt",
+    "evidence/cue_unknown_recovery_log_binding.txt"
+  ],
+  "attempt": 0,
+  "delivery_sha": "85cf4c2042a1e5c0e3501256c3e7dadea7521b74",
+  "last_error": null,
+  "requested_at": "2026-12-11T16:04:51Z",
+  "result_ref": null,
+  "review_commit_sha": null,
+  "review_round": 1,
+  "run_id": null,
+  "schema_version": "1.1",
+  "status": "pending",
+  "submission": null,
+  "task_id": "cue-unknown-recovery-fix-20261211",
+  "updated_at": "2026-12-11T16:04:51Z"
+}
