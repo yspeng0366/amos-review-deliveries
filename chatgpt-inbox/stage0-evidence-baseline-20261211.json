@@ -3,17 +3,25 @@
     "parallel/STAGE0_EVIDENCE_BASELINE_REPORT.md",
     "evidence/stage0_reconcile.txt"
   ],
-  "attempt": 0,
+  "attempt": 1,
   "delivery_sha": "e2fcb1ec5d526d5329c317379e7c81c8039de03b",
   "last_error": null,
   "requested_at": "2026-12-11T11:00:05Z",
-  "result_ref": null,
-  "review_commit_sha": null,
+  "result_ref": "REVIEWS/stage0-evidence-baseline-20261211-r1-run-stage0-evidence-baseline-20261211-r1-1.md",
+  "review_commit_sha": "e33402c7014939314bab271d243a808938c12942",
   "review_round": 1,
-  "run_id": null,
+  "run_id": "run-stage0-evidence-baseline-20261211-r1-1",
   "schema_version": "1.1",
-  "status": "pending",
-  "submission": null,
+  "status": "replied",
+  "submission": {
+    "phase": "submitted",
+    "attempt_id": "run-stage0-evidence-baseline-20261211-r1-1",
+    "evidence": {
+      "kind": "ui_confirmed",
+      "at": "2026-12-11T11:05:09Z",
+      "detail": "The resident AMOS runner submitted this run_id pointer text into this ChatGPT UI conversation; the composer cleared, confirming submission; generation completed with a stable reply; this review is that reply."
+    }
+  },
   "task_id": "stage0-evidence-baseline-20261211",
-  "updated_at": "2026-12-11T11:00:05Z"
+  "updated_at": "2026-12-11T11:05:09Z"
 }
