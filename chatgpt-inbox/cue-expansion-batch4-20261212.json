@@ -1,28 +1,20 @@
 {
-  "schema_version": "1.1",
-  "task_id": "cue-expansion-batch4-20261212",
-  "delivery_sha": "ed0071270f0af211278a4a547aa25327d41dbe70",
-  "review_round": 8,
-  "artifact_refs": [
-    "parallel/CUE_EXPANSION_BATCH4_REMAINING6_PLAN.md",
-    "evidence/MANIFEST_CUE_EXPANSION_BATCH4_PLAN.sha256",
-    "evidence/cue_expansion_batch4_plan_hashcheck.txt"
-  ],
-  "requested_at": "2026-12-11T18:31:26Z",
-  "status": "replied",
-  "attempt": 1,
-  "run_id": "run-cue-expansion-batch4-20261212-r8-1",
-  "result_ref": "REVIEWS/cue-expansion-batch4-20261212-r8-run-cue-expansion-batch4-20261212-r8-1.md",
-  "review_commit_sha": "b18cf4334a5387cc849d67fdf894328fcc6e0305",
-  "submission": {
-    "phase": "submitted",
-    "attempt_id": "run-cue-expansion-batch4-20261212-r8-1",
-    "evidence": {
-      "kind": "ui_confirmed",
-      "at": "2026-12-11T18:32:46Z",
-      "detail": "The resident AMOS runner submitted this run_id pointer text into this ChatGPT UI conversation; the composer cleared confirming submission, generation completed with a stable reply, and this review is that reply."
-    }
-  },
-  "last_error": null,
-  "updated_at": "2026-12-11T18:32:46Z"
+ "schema_version": "1.1",
+ "task_id": "cue-expansion-batch4-20261212",
+ "delivery_sha": "9d92cd3b163789448a23b96fa2b04c850c85be32",
+ "review_round": 9,
+ "artifact_refs": [
+  "parallel/CUE_EXPANSION_BATCH4_REMAINING6_PLAN_REV9.md",
+  "evidence/MANIFEST_CUE_EXPANSION_BATCH4_PLAN_REV9.sha256",
+  "evidence/cue_expansion_batch4_plan_rev9_hashcheck.txt"
+ ],
+ "requested_at": "2026-12-11T18:41:04Z",
+ "status": "pending",
+ "attempt": 0,
+ "run_id": null,
+ "result_ref": null,
+ "review_commit_sha": null,
+ "submission": null,
+ "last_error": null,
+ "updated_at": "2026-12-11T18:41:04Z"
 }
