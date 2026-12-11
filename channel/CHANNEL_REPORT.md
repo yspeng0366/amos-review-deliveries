@@ -21,3 +21,10 @@
 - CH-4 独立锚点：channel/anchor.py 签名 checkpoint 只提交锚点路径并 push 远端，验证从 git ref 读锚点（非本地 DB）；verify_chain 改前缀锚定（锚后增长可验、锚前重写/截断被检）。裸仓远端 E2E：push→fresh clone 读锚→增长通过→重写历史被检。真实运行锚点由 watcher 持 checkpoint_key 时推仓，密钥不入仓。
 - 测试 19 passed（Rev1 6 + Rev2 5 + Rev3 8），evidence/channel_rev3_tests.txt，manifest evidence/MANIFEST_CHANNEL_REV3.sha256。
 状态：非生产未改生产；CI BLOCKED、PG PARTIAL 不变。
+
+## Revision 4（CH-3 执行端持久幂等/真实崩溃、CH-4 远端锚点权限新鲜度、文档/schema 同步）
+- CH-3：新增 channel/executor.py DurableExecutor 独立进程执行端，副作用与幂等记录同事务；崩溃注入 before_commit（进程死、回滚、重试恰一次）/after_commit（响应丢失、重试回存储结果）；8 进程并发同 key 恰一副作用；fencing 传执行端、stale 拒绝（exit 3）。watcher 改传 fencing，job identity=(文件名,内容hash) 同名新内容不跳过，状态迁移加合法前置约束。watcher+executor 双重启恢复测试（仅持久 DB）。
+- CH-4：anchor 改 plumbing 只含锚点文件 commit 推专用 ref channel-anchor，未推本地提交不搭车（负向测试）；read 先 fetch 最新 ref，seq 单调、回滚拒绝、竞态重试、缺失/不可达 fail closed。远端 ref 保护为托管侧配置如实标注未冒充；HMAC key 持有边界写入协议。
+- 文档/schema：CHANNEL_PROTOCOL.md 同步 v2.0（签名/权限矩阵/状态机/锚点/边界）；严格 schema 补 created_at 解析、signature 64hex、nonce 格式、objective/summary/target_id 类型长度。
+- 测试 26 passed（Rev1 6+Rev2 5+Rev3 8+Rev4 7），evidence/channel_rev4_tests.txt，manifest evidence/MANIFEST_CHANNEL_REV4.sha256。Rev3 锚点测试改读专用 ref（supersede origin/master 读法）。
+状态：非生产未改生产；CI BLOCKED、PG PARTIAL 不变（如实，CI workflow 已入实现仓但本通道未宣称绿跑）。

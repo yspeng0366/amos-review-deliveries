@@ -82,7 +82,7 @@ def test_anchor_pushed_to_remote_detects_rewrite(tmp_path):
     # fresh clone = independent read of anchor from remote
     clone=tmp_path/'clone'
     subprocess.run(['git','clone',str(bare),str(clone)],check=True,capture_output=True)
-    assert read_anchor(str(clone),'channel/anchors/checkpoint.json','origin/master')==cp
+    assert read_anchor(str(clone),'channel/anchors/checkpoint.json')==cp
     assert verify_against_anchor(c,str(clone),'channel/anchors/checkpoint.json')
     c.submit(env(2))  # growth past anchor still verifies (prefix)
     assert verify_against_anchor(c,str(clone),'channel/anchors/checkpoint.json')

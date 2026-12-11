@@ -3,7 +3,7 @@ CH-1 HMAC-SHA256 signature binds actor to per-actor key.
 CH-2 BEGIN IMMEDIATE atomic ledger append.
 CH-4 signed checkpoint anchor (separate checkpoint key).
 """
-import hashlib,hmac,json,re,sqlite3
+import datetime,hashlib,hmac,json,re,sqlite3
 SHA_RE=re.compile(r"^[0-9a-f]{40}$")
 VERDICTS={"PASS","REVISE","NEEDS REVISION","FAIL","BLOCKED"}
 KINDS={"task","delivery","review","cancel","result"}
@@ -30,22 +30,31 @@ def validate_envelope(env):
     if env["actor"] not in ACTORS: raise ProtocolError("actor")
     for f in ("id","nonce","idempotency_key","created_at","signature"):
         if not isinstance(env[f],str) or not env[f]: raise ProtocolError(f"{f} type")
-    if len(env["nonce"])<16: raise ProtocolError("nonce too short")
+    if len(env["nonce"])<16 or len(env["nonce"])>128 or not re.match(r"^[A-Za-z0-9_-]+$",env["nonce"]):
+        raise ProtocolError("nonce format")
+    if not re.match(r"^[0-9a-f]{64}$",env["signature"]): raise ProtocolError("signature format")
+    if len(env["id"])>128 or len(env["idempotency_key"])>128: raise ProtocolError("id too long")
+    try: datetime.datetime.fromisoformat(env["created_at"].replace("Z","+00:00"))
+    except Exception: raise ProtocolError("created_at not ISO8601")
     if not isinstance(env["payload"],dict): raise ProtocolError("payload")
     p=env["payload"]
     extra_p=set(p)-PAYLOAD_FIELDS[env["kind"]]
     if extra_p: raise ProtocolError(f"unknown payload fields {extra_p}")
     if env["kind"]=="review":
         _req(p,["verdict","delivery_sha"])
-        if p["verdict"] not in VERDICTS: raise ProtocolError("verdict enum")
+        if not isinstance(p["verdict"],str) or p["verdict"] not in VERDICTS: raise ProtocolError("verdict enum")
         if not isinstance(p["delivery_sha"],str) or not SHA_RE.match(p["delivery_sha"]): raise ProtocolError("delivery_sha format")
         if not isinstance(p.get("blockers",[]),list): raise ProtocolError("blockers type")
         for b in p.get("blockers",[]):
             if not isinstance(b,str) or not re.match(r"^[A-Z][A-Z0-9_-]*$",b): raise ProtocolError("blocker id format")
     if env["kind"] in ("task","delivery","result"):
         _req(p,["objective"] if env["kind"]=="task" else ["summary"])
+        _f="objective" if env["kind"]=="task" else "summary"
+        if not isinstance(p[_f],str) or not (1<=len(p[_f])<=2000): raise ProtocolError(f"{_f} type/length")
         if "base_sha" in p and (not isinstance(p["base_sha"],str) or not SHA_RE.match(p["base_sha"])): raise ProtocolError("base_sha format")
-    if env["kind"]=="cancel": _req(p,["target_id"])
+    if env["kind"]=="cancel":
+        _req(p,["target_id"])
+        if not isinstance(p["target_id"],str) or len(p["target_id"])>128: raise ProtocolError("target_id type")
     extra=set(env)-{"schema_version","kind","id","nonce","idempotency_key","actor","created_at","payload","signature"}
     if extra: raise ProtocolError(f"unknown fields {extra}")
     return env
