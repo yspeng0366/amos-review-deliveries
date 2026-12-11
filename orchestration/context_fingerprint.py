@@ -34,13 +34,16 @@ Design
       fingerprint changed: payload carries only the changed
       sections plus the new fingerprint / previous fingerprint.
     - ``full``        -- *definitely* no history (ledger file absent,
-      valid empty ledger, or no rows for this task+agent): full
-      snapshot.
+      valid empty ledger -- application schema present, no rows --
+      or no rows for this task+agent): full snapshot.
   Records are keyed by task + agent, so identical context is never
   reused across tasks or agents.
 * History that exists but cannot be judged -- corrupt/unreadable
-  ledger, malformed record, checksum/hash mismatch, foreign schema
-  -- is *indeterminate*, not "no history": ``plan``/``deliver``
+  ledger, malformed record, checksum/hash mismatch, foreign schema,
+  or an existing ledger file with no application schema at all
+  (zero-byte/truncated, empty SQLite, interrupted initialisation;
+  Rev3 P1-A-R2-1) -- is *indeterminate*, not "no history":
+  ``plan``/``deliver``
   raise :class:`HistoryIndeterminateError` and never auto-resend,
   because a previous delivery may already have landed. The only
   unlock is operator-confirmed ``discard_untrusted_history`` after
@@ -530,12 +533,30 @@ class ContextDeduper:
                     " AND name NOT LIKE 'sqlite_%'")}
             except sqlite3.Error:
                 raise indeterminate("ledger_unreadable")
-            if not tables:
-                return {"prev": None, "pending": None}
             has_deliveries = "context_deliveries" in tables
             has_attempts = "context_delivery_attempts" in tables
-            if not has_deliveries and not has_attempts:
+            if not has_deliveries:
+                # Rev3 (P1-A-R2-1): the ledger path exists (absent
+                # path returned above) but carries no delivered-
+                # history table -- zero-byte/truncated file, empty
+                # SQLite database, foreign schema, or interrupted
+                # initialisation (attempts only). History may have
+                # existed and been lost, so this is indeterminate,
+                # never definite no-history. A valid empty ledger
+                # is one whose application schema is present with
+                # no rows; the only unlock here is operator-
+                # confirmed discard_untrusted_history.
                 raise indeterminate("ledger_schema_missing")
+            if has_attempts:
+                attempt_cols = {r[1] for r in conn.execute(
+                    "PRAGMA table_info(context_delivery_attempts)")}
+                required_attempt_cols = {
+                    "attempt_id", "idempotency_key", "attempt_no",
+                    "task_id", "agent_id", "context_revision",
+                    "fingerprint", "section_hashes_json", "action",
+                    "state"}
+                if not required_attempt_cols.issubset(attempt_cols):
+                    raise indeterminate("ledger_schema_missing")
             prev = None
             pending = None
             try:
@@ -551,14 +572,6 @@ class ContextDeduper:
                         (task_id, agent_id)).fetchone()
                     if row is not None:
                         pending = self._validate_attempt(row, indeterminate)
-                    if not has_deliveries:
-                        # Attempts exist but the delivered-history
-                        # table is gone: history is unjudgeable.
-                        any_attempt = conn.execute(
-                            "SELECT 1 FROM context_delivery_attempts"
-                            " LIMIT 1").fetchone()
-                        if any_attempt is not None:
-                            raise indeterminate("ledger_schema_missing")
                 if has_deliveries:
                     cols = {r[1] for r in conn.execute(
                         "PRAGMA table_info(context_deliveries)")}

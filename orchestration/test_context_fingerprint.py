@@ -739,3 +739,99 @@ def test_legacy_pre_rev2_ledger_migrates(ledger):
     ).fetchall()
     conn.close()
     assert attempts == [("delivered", dec.idempotency_key)]
+
+
+# -- Rev3 (review P1-A-R2-1): existing file, no application schema ----
+
+def _assert_fail_closed_no_send(path):
+    sent = []
+    with pytest.raises(HistoryIndeterminateError) as excinfo:
+        ContextDeduper(path).plan("task-1", "agent-a", bundle())
+    assert excinfo.value.reason == "ledger_schema_missing"
+    with pytest.raises(HistoryIndeterminateError):
+        ContextDeduper(path).deliver(
+            "task-1", "agent-a", bundle(), sent.append)
+    assert sent == []
+    with pytest.raises(HistoryIndeterminateError):
+        ContextDeduper(path).mark_delivered("task-1", "agent-a", bundle())
+    assert sent == []
+
+
+def test_zero_byte_existing_ledger_fail_closed(tmp_path):
+    # A previously used ledger truncated to 0 bytes: the file exists,
+    # so history may have been lost -- not definite no-history.
+    path = tmp_path / "truncated.sqlite3"
+    path.write_bytes(b"")
+    assert path.exists() and path.stat().st_size == 0
+    _assert_fail_closed_no_send(path)
+
+
+def test_empty_sqlite_existing_ledger_fail_closed(tmp_path):
+    # Valid SQLite database with no application tables at the ledger
+    # path (e.g. left by a restore/init process).
+    path = tmp_path / "empty.sqlite3"
+    conn = sqlite3.connect(path)
+    conn.execute("PRAGMA user_version=1")
+    conn.commit(); conn.close()
+    assert path.exists() and path.stat().st_size > 0
+    _assert_fail_closed_no_send(path)
+
+
+@pytest.mark.parametrize("ddl", [
+    # Interrupted init: attempts table created, deliveries missing
+    # (empty attempts must not read as definite no-history).
+    "CREATE TABLE context_delivery_attempts ("
+    " attempt_id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL,"
+    " attempt_no INTEGER NOT NULL, task_id TEXT NOT NULL,"
+    " agent_id TEXT NOT NULL, context_revision TEXT NOT NULL,"
+    " fingerprint TEXT NOT NULL, section_hashes_json TEXT NOT NULL,"
+    " action TEXT NOT NULL, previous_fingerprint TEXT,"
+    " state TEXT NOT NULL, detail TEXT, created_at TEXT NOT NULL,"
+    " updated_at TEXT NOT NULL)",
+    # Partial schema: deliveries table missing required columns.
+    "CREATE TABLE context_deliveries (task_id TEXT, agent_id TEXT)",
+    # Partial schema: both names present but attempts malformed.
+    "CREATE TABLE context_deliveries ("
+    " task_id TEXT NOT NULL, agent_id TEXT NOT NULL,"
+    " context_revision TEXT NOT NULL, fingerprint TEXT NOT NULL,"
+    " section_hashes_json TEXT NOT NULL,"
+    " record_checksum TEXT NOT NULL, delivered_at TEXT NOT NULL,"
+    " idempotency_key TEXT,"
+    " PRIMARY KEY (task_id, agent_id, context_revision));"
+    "CREATE TABLE context_delivery_attempts (attempt_id TEXT)",
+])
+def test_partial_initialization_ledger_fail_closed(tmp_path, ddl):
+    path = tmp_path / "partial.sqlite3"
+    conn = sqlite3.connect(path)
+    conn.executescript(ddl)
+    conn.commit(); conn.close()
+    _assert_fail_closed_no_send(path)
+
+
+def test_absent_ledger_still_first_full_delivery(tmp_path):
+    # The Rev3 fix must not break the definite-new-ledger path.
+    path = tmp_path / "brand-new.sqlite3"
+    assert not path.exists()
+    sent = []
+    dec = ContextDeduper(path).deliver(
+        "task-1", "agent-a", bundle(), sent.append)
+    assert (dec.action, dec.reason) == ("full", "no_history")
+    assert len(sent) == 1
+    # And the now-initialised ledger dedups normally.
+    assert ContextDeduper(path).plan(
+        "task-1", "agent-a", bundle()).action == "reference"
+
+
+def test_operator_discard_unlocks_empty_existing_ledger(tmp_path):
+    # Documented unlock: operator-confirmed discard after external
+    # confirmation that a full resend is safe.
+    path = tmp_path / "empty.sqlite3"
+    path.write_bytes(b"")
+    d = ContextDeduper(path)
+    with pytest.raises(HistoryIndeterminateError):
+        d.plan("task-1", "agent-a", bundle())
+    d.discard_untrusted_history("task-1", "agent-a",
+                                operator_confirmed=True)
+    sent = []
+    dec = d.deliver("task-1", "agent-a", bundle(), sent.append)
+    assert dec.action == "full" and len(sent) == 1

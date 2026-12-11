@@ -70,3 +70,16 @@
 - 新测试旧代码红：车道A 15 failed/21 passed；车道B 55 tests FAILED（failures=27, errors=15）。
 - 合并后 orchestration **92 passed, 29 subtests**；channel+watcher+orchestration **374 passed, 160 subtests，EXIT=0**。原始输出 `evidence/p1_diehao_rev2_orchestration_tests.txt`、`evidence/p1_diehao_rev2_full_tests.txt`，清单 `evidence/MANIFEST_P1_DIEHAO_REV2.sha256`。
 - 边界不变：Mock/离线，未接真实账号、未改生产、未注入密钥、零费用；P2 不在本轮。
+
+## Revision 3（2026-12-11，关闭复审 REVISE 0daffdf / P1-A-R2-1）
+
+### 已有空 SQLite 文件误判确定无历史 → fail-closed
+- `ContextDeduper._read_state()` 严格区分「ledger 路径不存在（确定新账本，full/no_history）」与「路径已存在但无应用 schema」：后者一律抛 `HistoryIndeterminateError(reason="ledger_schema_missing")`，`plan()`/`deliver()`/`mark_delivered()` 均不规划 full、不调用 send_fn。覆盖零字节/截断文件、空 SQLite 数据库、foreign schema、初始化中断（仅 attempts 表、无 deliveries 表）。
+- 部分 schema 一并 fail-closed：deliveries 缺必填列、attempts 缺必填列（此前 attempts 畸形走 ledger_unreadable，现统一 ledger_schema_missing）。
+- 合法已初始化空账本的判定改为「应用 schema 存在且无行」；pre-Rev2 legacy deliveries-only 账本（含行）迁移行为保留不变。
+- 解锁路径不变：operator 确认外部可安全全量重发后 `discard_untrusted_history(operator_confirmed=True)`，随后 full 投递。
+
+### Rev3 实测
+- 新增 7 项回归测试（零字节、空 SQLite、3 类部分初始化参数化、路径不存在仍首次 full、operator discard 解锁）：旧代码 **5 failed, 2 passed**（红），修复后 **7 passed**；每类均断言 plan/deliver/mark_delivered fail-closed 且 send_fn 调用次数为 0。
+- orchestration **99 passed, 29 subtests**；channel+watcher+orchestration **380 passed, 1 skipped, 160 subtests，EXIT=0**。原始输出 `evidence/p1_diehao_rev3_orchestration_tests.txt`、`evidence/p1_diehao_rev3_full_tests.txt`，清单 `evidence/MANIFEST_P1_DIEHAO_REV3.sha256`。
+- 边界不变：Mock/离线，未接真实账号、未改生产、未注入密钥、零费用；P2 不在本轮。
