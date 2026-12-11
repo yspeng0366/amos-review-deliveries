@@ -18,16 +18,42 @@ rejected outbox record, claimed the same way.
 Honest limit: executor must honour idempotency_key dedupe (documented
 contract); ChatGPT side still triggered by repo writes + pointer.
 """
-import hashlib,json,os,sqlite3,sys,time,uuid
+import hashlib,inspect,json,os,sqlite3,sys,time,uuid
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from protocol import Channel,ProtocolError,sign
 
 class CrashInjected(Exception): pass
 
+def adapt_executor(executor):
+    """Resolve executor arity ONCE at registration (Rev5 CH4-R4-2).
+
+    Current contract: executor(env, idempotency_key, fencing). A legacy
+    2-arg executor is wrapped explicitly here, before any side effect;
+    runtime TypeErrors from inside an executor are never reinterpreted
+    as signature mismatch and never trigger a second call.
+    """
+    if not callable(executor): raise TypeError("executor is not callable")
+    try: sig=inspect.signature(executor)
+    except (TypeError,ValueError): return executor  # assume current contract
+    try:
+        sig.bind(object(),object(),1); return executor
+    except TypeError:
+        pass
+    try:
+        sig.bind(object(),object())
+    except TypeError:
+        raise TypeError("executor must accept (env, idempotency_key, fencing) "
+                        "or legacy (env, idempotency_key)") from None
+    def legacy(env,key,fencing):
+        return executor(env,key)
+    legacy.legacy_executor=True
+    return legacy
+
 class Watcher:
     def __init__(self,inbox,outbox,db,keys,executor,checkpoint_path=None,
                  checkpoint_key=None,owner=None,lease_seconds=30,crash_at=None):
-        self.inbox,self.outbox,self.executor=inbox,outbox,executor
+        self.inbox,self.outbox=inbox,outbox
+        self.executor=adapt_executor(executor)
         self.channel=Channel(db,keys=keys,checkpoint_key=checkpoint_key)
         self.keys=keys; self.checkpoint_path=checkpoint_path
         self.owner=owner or uuid.uuid4().hex
@@ -104,8 +130,10 @@ class Watcher:
                     self._transition(name,fencing,"executed",json.dumps(out,sort_keys=True),chash)
                     self._write(name,out); self._transition(name,fencing,"done",chash=chash)
                     continue
-                try: result=self.executor(env,env["idempotency_key"],fencing)
-                except TypeError: result=self.executor(env,env["idempotency_key"])
+                # Single call, fencing always passed. Any exception
+                # (incl. TypeError after a side effect) propagates;
+                # recovery replays via lease takeover + same idem key.
+                result=self.executor(env,env["idempotency_key"],fencing)
                 self._crash("after_executor")
                 out={"schema_version":"1.0","kind":"result","id":env["id"]+"-result",
                      "nonce":env["nonce"]+"-result-nonce","idempotency_key":env["idempotency_key"]+"-result",

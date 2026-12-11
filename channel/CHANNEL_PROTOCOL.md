@@ -1,4 +1,4 @@
-# GitHub 交付仓正式通道协议 v2.0（自研，非生产，Rev4）
+# GitHub 交付仓正式通道协议 v2.0（自研，非生产，Rev5）
 套餐不升级（用户定）：Free 无自定义 MCP write，正式通道=本仓协议，MCP Gateway 备着。
 ChatGPT 侧仍需仓写入/极简指针触发，不支持平台级无人值守唤醒；延迟分钟级。
 
@@ -17,7 +17,7 @@ ledger BEGIN IMMEDIATE 原子追加，哈希链 prev→chain=sha256(prev+content
 job identity=(inbox 文件名, 内容 sha256)，同名新内容是新 job。
 状态机 claimed→executed→done，合法前置状态约束；claim 单事务+租约+fencing，接管 fencing+1，旧 owner 转移被拒。
 结果信封先持久化再写 outbox（tmp+os.replace）；executed 恢复不重执行。
-执行端 DurableExecutor（独立进程）：副作用与幂等记录同一 SQLite 事务提交——提交前崩溃两者皆无可安全重试；提交后响应丢失重试回存储结果不重复副作用。fencing 传执行端，低于已见最大值拒绝；同 key 并发 BEGIN IMMEDIATE 串行恰一副作用。
+执行端 DurableExecutor（独立进程）：副作用与幂等记录同一 SQLite 事务提交——提交前崩溃两者皆无可安全重试；提交后响应丢失重试回存储结果不重复副作用。fencing 传执行端，低于已见最大值拒绝；更高 fencing 重放既有 key 时须在同一事务内原子推进持久化最大值后才返回既有结果，旧 owner 随后即 stale；executor 接口统一 (env,idempotency_key,fencing)，旧 2 参适配器只在注册阶段显式包装，运行时 TypeError 永不触发二次调用或丢 fencing；同 key 并发 BEGIN IMMEDIATE 串行恰一副作用。
 保证边界：exactly-once 仅对接入 DurableExecutor 事务模型的副作用成立；外部系统须原生幂等键或同事务记录，否则为 at-least-once+幂等契约。
 ## 锚点（CH-4）
 checkpoint={seq,hash,HMAC(checkpoint_key)}，前缀锚定：锚后增长可验，锚前重写/截断被检。

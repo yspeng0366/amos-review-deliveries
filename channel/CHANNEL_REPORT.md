@@ -28,3 +28,9 @@
 - 文档/schema：CHANNEL_PROTOCOL.md 同步 v2.0（签名/权限矩阵/状态机/锚点/边界）；严格 schema 补 created_at 解析、signature 64hex、nonce 格式、objective/summary/target_id 类型长度。
 - 测试 26 passed（Rev1 6+Rev2 5+Rev3 8+Rev4 7），evidence/channel_rev4_tests.txt，manifest evidence/MANIFEST_CHANNEL_REV4.sha256。Rev3 锚点测试改读专用 ref（supersede origin/master 读法）。
 状态：非生产未改生产；CI BLOCKED、PG PARTIAL 不变（如实，CI workflow 已入实现仓但本通道未宣称绿跑）。
+
+## Revision 5（CH4-R4-1 fencing 持久推进 / CH4-R4-2 TypeError 不二次调用）
+- CH4-R4-1：DurableExecutor 对已存在 idempotency key 的更高 fencing 重放，在同一 BEGIN IMMEDIATE 事务内原子 UPDATE 推进持久化 max fencing 后才返回既有结果；序列测试 fencing=5 执行→6 重放推进→5 再调用 stale 拒绝（exit 3），另 8 进程 6/7/8 竞态后 max=8、7/5 均拒绝、副作用恰一次。
+- CH4-R4-2：移除 watcher 捕获运行时 TypeError 的旧签名回退；executor 接口统一 (env,idempotency_key,fencing)，旧 2 参适配器仅在 Watcher 初始化/注册阶段经 adapt_executor 签名判定显式包装，不兼容 arity 在构造期报错。故障注入：executor 记录副作用后抛内部 TypeError，watcher 只调用一次、fencing 不丢失、异常上抛。
+- 测试 30 passed（Rev1 6+Rev2 5+Rev3 8+Rev4 7+Rev5 4），evidence/channel_rev5_tests.txt，manifest evidence/MANIFEST_CHANNEL_REV5.sha256。
+状态：非生产未改生产；CI BLOCKED、PG PARTIAL 不变（如实，本通道 SQLite 不宣称 PG/CI 验收）；外部副作用 exactly-once 边界、ref protection、密钥治理仍为生产前置项。

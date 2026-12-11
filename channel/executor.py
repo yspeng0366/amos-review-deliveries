@@ -1,4 +1,4 @@
-"""Durable executor (Rev4): persistent idempotency + fencing, real process.
+"""Durable executor (Rev5): persistent idempotency + fencing, real process.
 
 Side effect and idempotency record commit in ONE SQLite transaction
 (BEGIN IMMEDIATE): crash before commit -> neither happened, retry is safe;
@@ -29,6 +29,17 @@ class DurableExecutor:
             if row:
                 if fencing<row[0]:
                     self.db.execute("ROLLBACK"); raise StaleFencing(f"fencing {fencing}<{row[0]}")
+                if fencing>row[0]:
+                    # Rev5 CH4-R4-1: replay by a newer owner must durably
+                    # advance max fencing in this same transaction, so the
+                    # old owner is stale afterwards even though no new
+                    # effect/result is produced by this call.
+                    cur=self.db.execute(
+                        "UPDATE executions SET fencing=? WHERE idem=? AND fencing<?",
+                        (fencing,key,fencing))
+                    if cur.rowcount!=1:
+                        self.db.execute("ROLLBACK")
+                        raise StaleFencing(f"fencing {fencing} not advanced")
                 self.db.execute("COMMIT"); return row[1]
             # effect + idempotency record: same transaction
             self.db.execute("INSERT INTO effects VALUES(?,?)",(key,detail))
