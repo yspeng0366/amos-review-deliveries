@@ -11,12 +11,20 @@
     "evidence/stage4_regression.txt"
   ],
   "requested_at": "2026-12-11T14:56:06Z",
-  "updated_at": "2026-12-11T14:56:06Z",
-  "status": "pending",
-  "run_id": null,
-  "result_ref": null,
-  "review_commit_sha": null,
-  "attempt": 0,
-  "submission": null,
+  "updated_at": "2026-12-11T14:58:18Z",
+  "status": "replied",
+  "run_id": "run-stage4-decision-package-20261211-r3-1",
+  "result_ref": "REVIEWS/stage4-decision-package-20261211-r3-run-stage4-decision-package-20261211-r3-1.md",
+  "review_commit_sha": "0697ba072c828b264a8c20172b584ad1f50e0143",
+  "attempt": 1,
+  "submission": {
+    "phase": "submitted",
+    "attempt_id": "run-stage4-decision-package-20261211-r3-1",
+    "evidence": {
+      "kind": "ui_confirmed",
+      "at": "2026-12-11T14:58:18Z",
+      "detail": "Resident AMOS runner submitted this run_id pointer text into this ChatGPT UI conversation; the composer cleared confirming submission, generation completed with a stable reply, and this review is that reply."
+    }
+  },
   "last_error": null
 }
