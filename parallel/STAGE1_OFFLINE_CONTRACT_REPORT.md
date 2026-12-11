@@ -63,3 +63,8 @@ Fail closed：畸形 plan/bundle/snapshot 全 run 原子 preflight 拒绝；过�
 - 预加载信任规则：**拒绝一切 un-attested 预加载**。唯一接受的预加载须带 pre-import attestation：`stage1_attestation.attest(root)` 在 import orchestration 之前逐文件验 pin，成功才记录绑定 root+commit+五哈希的 attestation；stage1_integration 校验 attestation 与实际加载根一致才接受，post-import 磁盘哈希不再作信任依据。仓库根 `conftest.py` 在 pytest 收集前 attest，测试会话走 attested 路径；冷启动先 import stage1_integration 仍为完整验后执行路径。
 - 测试：un-attested 预加载（pin 即使匹配）子进程拒绝、attested 预加载子进程接受、篡改预加载拒绝、冷启动 sentinel 保留。
 - 三份 raw 证据重跑：targeted 105 passed/28 subtests、orchestration 317 passed/145 subtests、combined 599 passed/276 subtests，exit 0（交付方实跑）。
+
+## Revision 6（关 Rev5 REVISE `a5d05bb` S1-R5-R1）
+- 取消 attestation 机制（删除 stage1_attestation.py）：进程内 marker 可伪造，不作信任依据。**拒绝一切预加载 orchestration**，无例外；支持契约仅冷启动先 import stage1_integration（验 pin 后才 import 依赖）。仓库根 conftest 改为收集前冷启动 import stage1_integration，pytest 会话由此走验后执行路径。
+- 测试：伪造 attestation marker + 预加载子进程拒绝；un-attested/篡改预加载拒绝；冷启动 sentinel 保留。
+- 三份 raw 证据重跑：targeted 105 passed/28 subtests、orchestration 317 passed/145 subtests、combined 599 passed/276 subtests，exit 0（交付方实跑）。

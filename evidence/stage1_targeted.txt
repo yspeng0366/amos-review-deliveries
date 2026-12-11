@@ -2,5 +2,5 @@ command: /home/hatch/workspace/amos-hub-impl/.venv/bin/python -m pytest orchestr
 Python 3.12.3
 pytest 9.2.0
 .........................................................................................................            [100%]
-105 passed, 28 subtests passed in 4.39s
+105 passed, 28 subtests passed in 4.36s
 exit_status=0

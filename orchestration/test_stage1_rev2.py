@@ -149,7 +149,7 @@ class PreloadedPackageTests(unittest.TestCase):
             # for that; supported API must reject the unverified state.
             self.assertTrue(sentinel.exists())
             self.assertNotEqual(proc.returncode, 0)
-            self.assertIn("un-attested preloaded",
+            self.assertIn("preloaded orchestration package rejected",
                           proc.stderr)
 
 
@@ -172,16 +172,18 @@ class AttestationTests(unittest.TestCase):
             "import orchestration; import stage1_integration",
             DEPENDENCY_ROOT, DEPENDENCY_ROOT / "orchestration")
         self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("un-attested preloaded", proc.stderr)
+        self.assertIn("preloaded orchestration package rejected", proc.stderr)
 
-    def test_attested_preload_accepted(self):
+    def test_forged_attestation_marker_rejected(self):
+        # S1-R5-R1: a planted sys.modules attestation proves nothing.
         proc = self._run(
-            "import sys; sys.path.insert(0, sys.argv[1]);"
+            "import sys, types; sys.path.insert(0, sys.argv[1]);"
             "sys.path.insert(0, sys.argv[2]);"
-            "import stage1_attestation;"
-            "stage1_attestation.attest(sys.argv[1]);"
-            "import orchestration; import stage1_integration;"
-            "print('ATTESTED_OK')",
+            "m=types.ModuleType('amos_stage1_attestation');"
+            "m.root=sys.argv[1]; m.commit='x'; m.sha256={};"
+            "sys.modules['amos_stage1_attestation']=m;"
+            "import orchestration; import stage1_integration",
             DEPENDENCY_ROOT, DEPENDENCY_ROOT / "orchestration")
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("ATTESTED_OK", proc.stdout)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("preloaded orchestration package rejected",
+                      proc.stderr)

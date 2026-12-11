@@ -6,7 +6,44 @@ Python 3.12.3
 ................................................................................... [ 63%]
 ........................................... [ 70%]
 .................................... [ 76%]
-................................................................. [ 87%]
+....................................................F............ [ 87%]
 ............................................................................                                                              [100%]
-599 passed, 276 subtests passed in 55.97s
-exit_status=0
+=================================== FAILURES ===================================
+____________ LegacyMigration.test_concurrent_first_upgrade_no_race _____________
+
+self = <test_runner_state_rev2.LegacyMigration testMethod=test_concurrent_first_upgrade_no_race>
+
+    def test_concurrent_first_upgrade_no_race(self):
+        # C-1 lesson: many connections upgrading an old-schema DB at once
+        # must not die on duplicate-column ALTERs.
+        errors = []
+        barrier = threading.Barrier(8)
+    
+        def open_ledger():
+            try:
+                barrier.wait(timeout=10)
+                led = TaskLedger(self.db)
+                assert led.status("t-done", SHA, 1)["phase"] == "done"
+            except Exception as e:  # noqa: BLE001 - collected and asserted
+                errors.append(e)
+    
+        threads = [threading.Thread(target=open_ledger) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=30)
+>       self.assertEqual(errors, [])
+E       AssertionError: Lists differ: [OperationalError('database is locked')] != []
+E       
+E       First list contains 1 additional elements.
+E       First extra element 0:
+E       OperationalError('database is locked')
+E       
+E       - [OperationalError('database is locked')]
+E       + []
+
+watcher/tests/test_runner_state_rev2.py:302: AssertionError
+=========================== short test summary info ============================
+FAILED watcher/tests/test_runner_state_rev2.py::LegacyMigration::test_concurrent_first_upgrade_no_race
+1 failed, 598 passed, 276 subtests passed in 54.33s
+exit_status=1
