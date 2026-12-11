@@ -164,3 +164,77 @@ def test_limiter_concurrent_exact():
     threads = [threading.Thread(target=hit, args=(i,)) for i in range(20)]
     [t.start() for t in threads]; [t.join() for t in threads]
     assert results.count(True) == 5, results
+
+
+def _seed_namespace(backend, ns, n):
+    with backend._conn() as c:
+        c.execute("DELETE FROM gw_rate_hits WHERE key LIKE %s", (ns + ":%",))
+        c.execute("DELETE FROM gw_rate_keys WHERE key LIKE %s", (ns + ":%",))
+    lim = PgBackend(DSN).limiter(100, max_keys=1000, namespace=ns)
+    for i in range(n):
+        assert lim.allow([f"seed-{i}"])
+
+
+def _ns_counts(backend, ns):
+    with backend._conn() as c:
+        keys = c.execute(
+            "SELECT count(*) AS n FROM gw_rate_keys WHERE key LIKE %s",
+            (ns + ":%",)).fetchone()["n"]
+        hits = c.execute(
+            "SELECT count(*) AS n FROM gw_rate_hits WHERE key LIKE %s",
+            (ns + ":%",)).fetchone()["n"]
+    return keys, hits
+
+
+@requires_pg
+def test_limiter_capacity_race_distinct_new_keys():
+    # MR-R1-1: namespace at max_keys-1, two independent limiter
+    # instances (separate PG connections) race distinct new keys for
+    # the last slot: exactly one wins, total never exceeds max_keys.
+    backend = PgBackend(DSN)
+    ns, max_keys = "caprace", 8
+    _seed_namespace(backend, ns, max_keys - 1)
+    lims = [PgBackend(DSN).limiter(100, max_keys=max_keys, namespace=ns)
+            for _ in range(2)]
+    barrier = threading.Barrier(2)
+    results = {}
+    def hit(i):
+        barrier.wait(timeout=10)
+        results[i] = lims[i].allow([f"contender-{i}"])
+    threads = [threading.Thread(target=hit, args=(i,)) for i in range(2)]
+    [t.start() for t in threads]; [t.join(timeout=30) for t in threads]
+    assert sorted(results.values()) == [False, True], results
+    keys, hits = _ns_counts(backend, ns)
+    assert keys == max_keys, (keys, hits)
+    assert hits == max_keys, (keys, hits)  # seeds + exactly one winner
+
+
+@requires_pg
+def test_limiter_capacity_race_multikey_no_partial():
+    # MR-R1-1: mixed multi-key requests race for the last slot.
+    # Each request needs 1 new key (plus one existing seed key);
+    # exactly one succeeds all-or-nothing, the loser leaves no
+    # partial key or hit behind.
+    backend = PgBackend(DSN)
+    ns, max_keys = "capmix", 8
+    _seed_namespace(backend, ns, max_keys - 1)
+    lims = [PgBackend(DSN).limiter(100, max_keys=max_keys, namespace=ns)
+            for _ in range(2)]
+    barrier = threading.Barrier(2)
+    results = {}
+    def hit(i):
+        barrier.wait(timeout=10)
+        results[i] = lims[i].allow(["seed-0", f"mix-new-{i}"])
+    threads = [threading.Thread(target=hit, args=(i,)) for i in range(2)]
+    [t.start() for t in threads]; [t.join(timeout=30) for t in threads]
+    assert sorted(results.values()) == [False, True], results
+    keys, hits = _ns_counts(backend, ns)
+    assert keys == max_keys, (keys, hits)
+    # seeds (7 hits) + winner's 2 hits; loser contributed nothing.
+    assert hits == (max_keys - 1) + 2, (keys, hits)
+    loser = [i for i, ok in results.items() if not ok][0]
+    with backend._conn() as c:
+        n = c.execute(
+            "SELECT count(*) AS n FROM gw_rate_keys WHERE key LIKE %s",
+            (f"{ns}:%mix-new-{loser}%",)).fetchone()["n"]
+    assert n == 0

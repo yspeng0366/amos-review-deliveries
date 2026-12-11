@@ -1,0 +1,35 @@
+impl_sha=7c8f260964ed3631f66e39c2afe198a3e0afd3b2
+date=2026-12-11T06:18:29+00:00
+PG: PostgreSQL 16.2 isolated 127.0.0.1:54334 db=amos_h3_test
+cmd: AMOS_PG_TEST_URL=postgresql+psycopg://postgres@127.0.0.1:54334/amos_h3_test pytest tests/test_multi_replica.py -v
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/hatch/workspace/amos-hub-impl/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/hatch/workspace/amos-mr-wt
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collecting ... collected 4 items
+
+tests/test_multi_replica.py::test_two_replicas_one_gateway PASSED        [ 25%]
+tests/test_multi_replica.py::test_limiter_concurrent_exact PASSED        [ 50%]
+tests/test_multi_replica.py::test_limiter_capacity_race_distinct_new_keys PASSED [ 75%]
+tests/test_multi_replica.py::test_limiter_capacity_race_multikey_no_partial PASSED [100%]
+
+============================== 4 passed in 4.16s ===============================
+EXIT=0
+--- capacity race x10 repeat ---
+2 passed, 2 deselected in 1.70s
+2 passed, 2 deselected in 2.01s
+2 passed, 2 deselected in 1.44s
+2 passed, 2 deselected in 1.91s
+2 passed, 2 deselected in 1.76s
+2 passed, 2 deselected in 1.59s
+2 passed, 2 deselected in 1.57s
+2 passed, 2 deselected in 1.66s
+2 passed, 2 deselected in 1.83s
+2 passed, 2 deselected in 2.20s
+--- regression gateway+platform+integration ---
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+66 passed, 3 warnings in 15.40s
+EXIT=0

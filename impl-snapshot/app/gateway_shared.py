@@ -10,7 +10,8 @@ N gateway replicas on different hosts behave as one:
    client-bound revoke), atomic via row locks / DELETE..RETURNING.
 2. Rate limiting — PgSlidingWindow, same allow(keys) contract as
    BoundedSlidingWindow (all-or-nothing multi-key, bounded key space,
-   fail-closed on new keys when full), atomic via per-key advisory
+   fail-closed on new keys when full), atomic via a namespace
+   advisory transaction lock (capacity gate) plus per-key advisory
    transaction locks. A hit recorded by replica A counts on replica B.
 3. MCP sessions + event buffer — PgSessionStore: session row
    (principal/protocol/seq) and a bounded event ring in PG, so a
@@ -236,6 +237,14 @@ class PgSlidingWindow:
         now = time.time() if now is None else now
         keys = [self._key(k) for k in dict.fromkeys(keys)]
         with self.b._conn() as c:
+            # Namespace capacity gate first (MR-R1-1): max_keys is a
+            # namespace-global bound, so capacity check + new-key
+            # allocation must serialize across replicas even when
+            # concurrent requests carry disjoint new keys. Every
+            # allow() in this namespace takes this lock before any
+            # key lock, so lock order is uniform (no deadlock).
+            c.execute("SELECT pg_advisory_xact_lock(hashtext(%s))",
+                      ("gw_rate_ns:" + self.ns,))
             # Serialize per key across replicas (sorted: no deadlock).
             for k in sorted(keys):
                 c.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (k,))

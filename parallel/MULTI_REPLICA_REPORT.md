@@ -40,3 +40,21 @@
 - **PASS**：共享后端三件套隔离实测——OAuth/限流/会话跨副本一致，双实例行为如一。
 - **PARTIAL**：整体仍 PARTIAL（平台原生连通 BLOCKED_BY_PLAN_FREE、Cue 闭环未注入、CI 独立核验边界不变）。本车道只解除「缺共享限流/会话后端」这一项工程阻塞。
 - **未做/清单**：① 生产部署接线（gateway_main 传 shared_backend、DSN 注入、副本数/负载均衡）须部署授权，未做；② 会话 TTL 清理靠 get 时惰性过期+cleanup，未挂定时任务；③ SSE 跨副本延迟为轮询间隔 0.25s 量级（可换 LISTEN/NOTIFY，非必需）；④ 实现在分支 `agent/multi-replica-shared-backend`，合并 master 待复审后按序进行。
+
+## Revision 2（2026-12-11，关闭 MR-R1-1）
+
+- 实现 SHA：`7c8f260964ed3631f66e39c2afe198a3e0afd3b2`（分支 `agent/multi-replica-shared-backend`，基线 58b4778；合并 master 待复审 PASS 后）
+- 复审：`REVIEWS/MULTI_REPLICA_REVISION1_REVIEW_20261211.md` REVISE，阻塞项 MR-R1-1
+- 证据：`evidence/multi_replica_rev2_tests.txt`；manifest：`evidence/MANIFEST_MULTI_REPLICA_REV2.sha256`
+- 边界不变：未改生产、未注入密钥、未部署生产；隔离 PG 16.2（127.0.0.1:54334，db=amos_h3_test）。整体仍 PARTIAL，生产接线/TTL 清理/SSE 负载/DB 运维仍为部署前置项，未与本修复混做。
+
+### 修复
+
+`PgSlidingWindow.allow()` 在 per-key advisory lock 之前，先获取 namespace 级 advisory transaction lock（`pg_advisory_xact_lock(hashtext('gw_rate_ns:' || namespace))`）。同 namespace 所有 allow() 先过同一容量门，再按排序取 key locks——锁序全局一致无死锁；容量检查（prune → count → new keys 判定）与新 key 占位在同一事务、同一 namespace 串行段内完成，不同新 key 并发不再同时通过检查。all-or-nothing、活跃 key 不驱逐、满时新 key fail-closed 语义不变（插入仍在全部检查通过后，失败事务不留部分 key/hit）。
+
+### 新增真实 PG 争抢测试（双 limiter 实例、独立连接、Barrier 同步起跑）
+
+1. `test_limiter_capacity_race_distinct_new_keys`：namespace 预置 max_keys-1=7（max_keys=8），两个实例同时提交不同新 key 抢最后槽位。实测：恰好 1 成功 1 拒绝，最终 key 数=8=max_keys，hit 数=8（7 seed + 1 winner），不超限。连跑 10 轮全过（证据文件含逐轮结果）。
+2. `test_limiter_capacity_race_multikey_no_partial`：多 key 混合请求（已有 seed key + 1 新 key）双实例抢最后槽位。实测：恰好 1 成功 1 拒绝，最终 key 数=8，hit 数=9（7 seed + winner 2），失败方新 key 在 `gw_rate_keys` 中 0 行，无部分残留。
+
+回归有效性：新测试在旧实现 58b4778 上为红——distinct-keys 争抢 3/3 轮双双放行（`[True, True]`，即复审所述超限复现）；multikey 因共享 seed key 的 per-key lock 在旧代码亦串行而通过。修复后 `tests/test_multi_replica.py` **4 passed EXIT=0**；Gateway+platform+integration 回归 **66 passed EXIT=0**，无退化。
