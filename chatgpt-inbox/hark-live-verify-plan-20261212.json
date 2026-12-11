@@ -1,20 +1,28 @@
 {
- "schema_version": "1.1",
- "task_id": "hark-live-verify-plan-20261212",
- "delivery_sha": "07f34031c42a543132f1ab29359746cb0fe94ddc",
- "review_round": 1,
- "artifact_refs": [
-  "parallel/HARK_LIVE_VERIFY_PLAN_20261212.md",
-  "evidence/MANIFEST_HARK_LIVE_VERIFY_PLAN_20261212.sha256",
-  "evidence/hark_live_verify_plan_20261212_hashcheck.txt"
- ],
- "requested_at": "2026-12-11T19:15:30Z",
- "status": "pending",
- "attempt": 0,
- "run_id": null,
- "result_ref": null,
- "review_commit_sha": null,
- "submission": null,
- "last_error": null,
- "updated_at": "2026-12-11T19:15:30Z"
+  "schema_version": "1.1",
+  "task_id": "hark-live-verify-plan-20261212",
+  "delivery_sha": "07f34031c42a543132f1ab29359746cb0fe94ddc",
+  "review_round": 1,
+  "artifact_refs": [
+    "parallel/HARK_LIVE_VERIFY_PLAN_20261212.md",
+    "evidence/MANIFEST_HARK_LIVE_VERIFY_PLAN_20261212.sha256",
+    "evidence/hark_live_verify_plan_20261212_hashcheck.txt"
+  ],
+  "requested_at": "2026-12-11T19:15:30Z",
+  "status": "replied",
+  "attempt": 1,
+  "run_id": "run-hark-live-verify-plan-20261212-r1-1",
+  "result_ref": "REVIEWS/hark-live-verify-plan-20261212-r1-run-hark-live-verify-plan-20261212-r1-1.md",
+  "review_commit_sha": "9f6b5929284326822683757407b88e0400bb4b37",
+  "submission": {
+    "phase": "submitted",
+    "attempt_id": "run-hark-live-verify-plan-20261212-r1-1",
+    "evidence": {
+      "kind": "ui_confirmed",
+      "at": "2026-12-11T19:16:32.000Z",
+      "detail": "The resident AMOS runner submitted this run_id pointer text into this ChatGPT UI conversation; the composer cleared confirming submission, generation completed with a stable reply, and this review is that reply."
+    }
+  },
+  "last_error": null,
+  "updated_at": "2026-12-11T19:16:32.000Z"
 }
