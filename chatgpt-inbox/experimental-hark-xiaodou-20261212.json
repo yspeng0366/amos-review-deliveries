@@ -1,0 +1,20 @@
+{
+  "artifact_refs": [
+    "parallel/EXPERIMENTAL_HARK_XIAODOU_ADAPTER_REPORT.md",
+    "evidence/MANIFEST_EXPERIMENTAL_HARK_XIAODOU.sha256",
+    "evidence/experimental_hark_xiaodou_tests.txt"
+  ],
+  "attempt": 0,
+  "delivery_sha": "96539abc03b3577e1b8ba986ae2ba72d10c2925c",
+  "last_error": null,
+  "requested_at": "2026-12-11T17:53:40Z",
+  "result_ref": null,
+  "review_commit_sha": null,
+  "review_round": 1,
+  "run_id": null,
+  "schema_version": "1.1",
+  "status": "pending",
+  "submission": null,
+  "task_id": "experimental-hark-xiaodou-20261212",
+  "updated_at": "2026-12-11T17:53:40Z"
+}
