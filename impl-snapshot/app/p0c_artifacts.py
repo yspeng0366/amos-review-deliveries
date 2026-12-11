@@ -598,11 +598,20 @@ def _reset_db_timeouts(db):
     restore the sqlite3 default so a bounded request does not poison
     the pooled connection for the next one. PG SET LOCAL expires with
     the transaction, nothing to reset."""
+    if db.bind.dialect.name == "postgresql":
+        return
     try:
-        if db.bind.dialect.name != "postgresql":
-            db.execute(text("PRAGMA busy_timeout = 5000"))
+        db.execute(text("PRAGMA busy_timeout = 5000"))
     except Exception:
-        pass
+        # session may be in pending-rollback state (e.g. deny/audit
+        # commit hit the bound under lock): roll back and retry, else
+        # the poisoned timeout would survive pool return (C2-I1-R4).
+        # Call sites are request-end / post-commit only.
+        try:
+            db.rollback()
+            db.execute(text("PRAGMA busy_timeout = 5000"))
+        except Exception:
+            pass
 
 def _failure_audit_bounded(db, proc_start, ctx, action, resource_type,
                            resource_id, failure_reason):
@@ -754,6 +763,10 @@ async def upload_artifact(task_id: str, request: Request, db: Session = Depends(
         raise HTTPException(503, detail={"code": "process_budget_exceeded",
                                          "audit_written": audit_written})
     finally:
+        # C2-I1-R4: every exit after _bound_db_timeouts (success,
+        # idempotent replay, deny, storage/audit failure, timeout)
+        # restores the pooled connection's busy_timeout.
+        _reset_db_timeouts(db)
         try: os.unlink(spool_path)
         except OSError: pass
 
@@ -849,10 +862,20 @@ async def download_artifact(artifact_id: str, request: Request,
         enqueue(db, ctx, "artifact.download", "artifact", artifact_id, "failed",
                 "integrity_check_failed"); db.commit()
         raise HTTPException(503, detail={"code": "integrity_check_failed"})
-    _bound_db_timeouts(db, proc_start)  # before enqueue: its flush can block
-    enqueue(db, ctx, "artifact.download", "artifact", artifact_id)
-    db.commit()  # audit commit inside processing budget timer
-    _reset_db_timeouts(db)
+    try:
+        _bound_db_timeouts(db, proc_start)  # before enqueue: its flush can block
+        enqueue(db, ctx, "artifact.download", "artifact", artifact_id)
+        db.commit()  # audit commit inside processing budget timer
+    except Exception:
+        try: db.rollback()
+        except Exception: pass
+        try: os.unlink(spool_path)
+        except OSError: pass
+        raise HTTPException(503, detail={"code": "audit_unavailable"})
+    finally:
+        # C2-I1-R4: restore even when enqueue/commit raises, so the
+        # pooled connection never carries this request's bound.
+        _reset_db_timeouts(db)
     if time.monotonic() - proc_start > process_budget():
         os.unlink(spool_path)
         raise HTTPException(503, detail={"code": "process_budget_exceeded"})

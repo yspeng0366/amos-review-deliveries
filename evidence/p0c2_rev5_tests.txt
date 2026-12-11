@@ -1,0 +1,6 @@
+P0-C2 Revision 5 (C2-I1-R4) test summary
+impl HEAD 6d05db2ba7fdec238b0fd5a2bee3c05b250bd1c2
+matrix (rev5+rev4+rev3+rev2+artifacts): 52 passed (evidence/p0c2_rev5_matrix.txt)
+full suite excl test_postgres_integration: 328 passed, 6 skipped (evidence/p0c2_rev5_full_suite.txt)
+regression: tests/test_p0c2_rev5.py (2 tests) - PRAGMA busy_timeout ==5000 before/after upload success, idempotent replay, download success, injected download-audit exception; subprocess file-DB competing-lock wait proof. Both fail on Revision 4 code, pass with fix.
+CI BLOCKED, PG PARTIAL (SQLite evidence only, not PG proof)
