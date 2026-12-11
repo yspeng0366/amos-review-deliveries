@@ -1,0 +1,17 @@
+{
+ "task_results": [
+  {
+   "index": 1,
+   "task_pass": true,
+   "problems": []
+  },
+  {
+   "index": 2,
+   "task_pass": true,
+   "problems": []
+  }
+ ],
+ "wave_problems": [],
+ "wave_pass": true
+}
+negative controls: deferred-without-event FAIL ok; duplicate-provider FAIL ok

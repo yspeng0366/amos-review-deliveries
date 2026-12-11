@@ -1,0 +1,115 @@
+{
+ "source_delivery_sha": "78245e25cb025c26d794f5f8502c3293991d27ed",
+ "provider_window_newest_first_indices_0_to_7": [
+  {
+   "id": "YNTZWruW0pC4CYKeKoSom6",
+   "type": "status_update",
+   "timestamp_ms": "1797010833308",
+   "at_cst": "2026-12-12T01:40:33.308000+08:00",
+   "agent_status": "stopped",
+   "brief": "Cue finished working",
+   "sha256": "0f70f71bb9b25dfdb1137064349a79856f00cc86e56a847d1cd2a2e5d0b00aef"
+  },
+  {
+   "id": "ncfMTkeItJShEB9HXBzvEQ",
+   "type": "assistant_message",
+   "timestamp_ms": "1797010831714",
+   "at_cst": "2026-12-12T01:40:31.714000+08:00",
+   "agent_status": null,
+   "brief": null,
+   "sha256": "dc21f420397613e3bef95f9fecb0e62f45de2f56bf70515ffd9c8bb0f10ffad6"
+  },
+  {
+   "id": "z5ib7xqKQ79BcwLFFXhxPF",
+   "type": "status_update",
+   "timestamp_ms": "1797010825402",
+   "at_cst": "2026-12-12T01:40:25.402000+08:00",
+   "agent_status": "running",
+   "brief": "Cue is running",
+   "sha256": "8c87683eb149229fe1f607bbd97b6e7bae5f19fdd69a029da70e050774d29145"
+  },
+  {
+   "id": "dFMZYnDHd7G8wU8KWyaYqf",
+   "type": "user_message",
+   "timestamp_ms": "1797010824532",
+   "at_cst": "2026-12-12T01:40:24.532000+08:00",
+   "agent_status": null,
+   "brief": null,
+   "sha256": "de2e7bd9f99c396ec9f93e07c32f7947132be995afb7c6c14eb7ba9baa6b0a81"
+  },
+  {
+   "id": "7SkEwChLjV81sailH1iWD2",
+   "type": "status_update",
+   "timestamp_ms": "1797010758970",
+   "at_cst": "2026-12-12T01:39:18.970000+08:00",
+   "agent_status": "stopped",
+   "brief": "Cue finished working",
+   "sha256": "5bf98db6a0cf24abd78dd31a8362339f1923c538bf31a774b40fd33eaa5fa790"
+  },
+  {
+   "id": "l4dHGIV6qHzO53HS3BcslV",
+   "type": "assistant_message",
+   "timestamp_ms": "1797010757433",
+   "at_cst": "2026-12-12T01:39:17.433000+08:00",
+   "agent_status": null,
+   "brief": null,
+   "sha256": "01bc565d623d04a5601fba97e8aa868ee142280e94471b15d5df5fba8e95d22d"
+  },
+  {
+   "id": "Z9FVSXgxcdxj9aGu5eKuIh",
+   "type": "status_update",
+   "timestamp_ms": "1797010751296",
+   "at_cst": "2026-12-12T01:39:11.296000+08:00",
+   "agent_status": "running",
+   "brief": "Cue is running",
+   "sha256": "e85647e81b2e0f3150525db54125b1a99c6d28cf42b78997fc559071236cad37"
+  },
+  {
+   "id": "cldxA0TmIyt5G76qgdIhDL",
+   "type": "user_message",
+   "timestamp_ms": "1797010750450",
+   "at_cst": "2026-12-12T01:39:10.450000+08:00",
+   "agent_status": null,
+   "brief": null,
+   "sha256": "d42ad59f876d51cce0048507e4886a774a8b753cbd04961b96d35a5cc3da1503"
+  }
+ ],
+ "ticket_turn_windows": {
+  "AMOS-OPS-20261212-af986097": {
+   "user_message_id": "cldxA0TmIyt5G76qgdIhDL",
+   "running_status_update_id": "Z9FVSXgxcdxj9aGu5eKuIh",
+   "assistant_message_id": "l4dHGIV6qHzO53HS3BcslV",
+   "turn_closing_stopped_status_update_id": "7SkEwChLjV81sailH1iWD2",
+   "sequence_cst": [
+    "01:39:10.450 user",
+    "01:39:11.296 running",
+    "01:39:17.433 assistant",
+    "01:39:18.970 stopped"
+   ]
+  },
+  "AMOS-OPS-20261212-69584f47": {
+   "user_message_id": "dFMZYnDHd7G8wU8KWyaYqf",
+   "running_status_update_id": "z5ib7xqKQ79BcwLFFXhxPF",
+   "assistant_message_id": "ncfMTkeItJShEB9HXBzvEQ",
+   "turn_closing_stopped_status_update_id": "YNTZWruW0pC4CYKeKoSom6",
+   "sequence_cst": [
+    "01:40:24.532 user",
+    "01:40:25.402 running",
+    "01:40:31.714 assistant",
+    "01:40:33.308 stopped"
+   ]
+  }
+ },
+ "adapter_stopped_rule": "manus_cue.py raw=='stopped' branch (impl, lines ~489-545): completion only if newest event in submitted turn window is status_update agent_status=stopped plus running/assistant evidence in window; assistant_message alone proves nothing; stale previous-turn stopped with only user_message in window maps running/turn_pending.",
+ "task1_pass_calculation": {
+  "orchestrator_line": 315,
+  "code": "rec['reconciliation_pass'] = not problems and not wave_problems",
+  "task1_problems": [],
+  "wave_problems": [
+   "wave global delta turns +3 != +2 (pre-revision criterion)"
+  ],
+  "result": "False (wave taint); task-level recompute under revised definition: True"
+ },
+ "revised_orchestrator": "task/wave pass separated (line 325 task-only, wave_pass line 332); delivered==1, deferred rows pair defer events, submitted==1, wave turns = delivered + deferred_total; py_compile OK",
+ "reconcile_check": "evidence/cue_expansion_batch4_reconcile_check.py + output: wave1 task1/task2 task_pass true, wave_pass true; negative controls deferred-without-event and duplicate-provider both correctly FAIL"
+}
