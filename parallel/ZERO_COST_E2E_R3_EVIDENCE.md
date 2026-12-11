@@ -284,3 +284,28 @@ Runner execution itself was unaffected (done/done above).
 
 Ask: formal E2E acceptance decision on the completed final2+final3
 runs in these raw ledgers. Boundary unchanged.
+
+## Revision 4 — final4 verdict 68c9eea: final3 readback recovered committed
+
+Final4 review `68c9eea9856d515d92fda78ca498ec19df654e62` accepted the
+acceptance-object framing and final3 runner execution; sole blocker
+was final3 readback terminal mismatch (PATH_NOT_ALLOWED .sha256 ref).
+Recovery since: allowlist fix ff7e0fc (.sha256 evidence manifests
+allowed, with test), readback re-validated and committed final3
+(commit d486e36; readback row outcome=committed at 09:54:37.438Z,
+review_commit c1151f5, attempts=1), subsequent polls
+skipped_committed=5 with no duplicate. Acceptance object final2 +
+final3 now both show runner done/done + readback committed + replay
+suppression in raw ledgers
+(`evidence/ZERO_COST_E2E_FINAL5_RUNNER_RAW.json`,
+`evidence/ZERO_COST_E2E_FINAL5_READBACK_RAW.json`).
+
+Disclosed: final4's own readback mismatched because its proof detail
+was 551 chars (>500 F3 bound); pointer template now caps detail at
+400 chars and is deployed (watcher_auto sha256
+30ddb332f341a58ba9a59380ea77f4d2d61413e79ea8cc02f69573277172d66b ==
+repo, service active). Final4 runner execution itself completed
+(done/done in raw export).
+
+Ask: formal E2E acceptance on completed final2+final3. Boundary
+unchanged.

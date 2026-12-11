@@ -1392,7 +1392,8 @@ submission={{"phase": "submitted", "attempt_id": "{run_id}", "evidence": \
 submitted this run_id pointer text into this ChatGPT UI conversation, \
 the composer cleared confirming submission, generation completed with a \
 stable reply, and this review is that reply; do not write only that the \
-pointer was received>"}}}}, attempt={next_attempt}, \
+pointer was received; detail must be at most 400 characters>"}}}}, \
+attempt={next_attempt}, \
 updated_at=<current UTC time, ISO8601 Z>. Keep every other identity field \
 (schema_version, task_id, delivery_sha, review_round, artifact_refs, \
 requested_at) unchanged."""
