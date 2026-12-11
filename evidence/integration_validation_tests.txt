@@ -1,0 +1,75 @@
+impl_sha=733effe449bd7824affab5eddb1bb1a82c2948ba
+date=2026-12-11T05:34:28+00:00
+Python 3.12.3
+pytest 9.2.0
+cmd: pytest -v tests/test_integration_validation.py tests/test_lane_e_e2e.py tests/test_gateway_lane_a.py tests/test_gateway_lane_f.py tests/test_gateway_lane_g_revoke.py tests/test_lane_c_identity_security.py
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/hatch/workspace/amos-hub-impl/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/hatch/workspace/amos-fix-wt
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collecting ... collected 35 items
+
+tests/test_integration_validation.py::test_full_chain_gateway_to_hub_to_artifact PASSED [  2%]
+tests/test_integration_validation.py::test_cancel_and_lease_expiry_paths PASSED [  5%]
+tests/test_lane_e_e2e.py::test_r1_normal_artifact_hash_isolation PASSED  [  8%]
+tests/test_lane_e_e2e.py::test_r2_cancel_three_states PASSED             [ 11%]
+tests/test_lane_e_e2e.py::test_r3_crash_takeover_and_expired_410 PASSED  [ 14%]
+tests/test_gateway_lane_a.py::test_discovery_and_pkce PASSED             [ 17%]
+tests/test_gateway_lane_a.py::test_seven_tools_only_and_admin_rejected PASSED [ 20%]
+tests/test_gateway_lane_a.py::test_all_tools_forward_to_hub PASSED       [ 22%]
+tests/test_gateway_lane_f.py::test_initialize_assigns_session_and_negotiates PASSED [ 25%]
+tests/test_gateway_lane_f.py::test_session_enforced_and_delete_terminates PASSED [ 28%]
+tests/test_gateway_lane_f.py::test_sse_response_framing_and_replay PASSED [ 31%]
+tests/test_gateway_lane_f.py::test_notifications_202_and_accept_406 PASSED [ 34%]
+tests/test_gateway_lane_f.py::test_origin_and_protocol_version_guards PASSED [ 37%]
+tests/test_gateway_lane_f.py::test_inspector_handshake_sequence PASSED   [ 40%]
+tests/test_gateway_lane_f.py::test_f1_missing_session_or_version_rejected PASSED [ 42%]
+tests/test_gateway_lane_f.py::test_f1_stateless_only_behind_explicit_compat PASSED [ 45%]
+tests/test_gateway_lane_f.py::test_f3_sse_initialize_returns_session_header PASSED [ 48%]
+tests/test_gateway_lane_f.py::test_f2_live_event_after_stream_open PASSED [ 51%]
+tests/test_gateway_lane_g_revoke.py::test_missing_client_id_400_no_revoke PASSED [ 54%]
+tests/test_gateway_lane_g_revoke.py::test_wrong_client_no_revoke_no_leak PASSED [ 57%]
+tests/test_gateway_lane_g_revoke.py::test_cross_client_isolation_and_owner_family_revoke PASSED [ 60%]
+tests/test_gateway_lane_g_revoke.py::test_confidential_missing_credentials_401_no_revoke PASSED [ 62%]
+tests/test_gateway_lane_g_revoke.py::test_confidential_wrong_secret_401_no_revoke PASSED [ 65%]
+tests/test_gateway_lane_g_revoke.py::test_confidential_forged_form_client_id_rejected PASSED [ 68%]
+tests/test_gateway_lane_g_revoke.py::test_confidential_correct_credentials_family_revoke PASSED [ 71%]
+tests/test_gateway_lane_g_revoke.py::test_confidential_cross_client_credentials_no_revoke_no_leak PASSED [ 74%]
+tests/test_gateway_lane_g_revoke.py::test_confidential_token_endpoint_requires_auth PASSED [ 77%]
+tests/test_gateway_lane_g_revoke.py::test_confidential_misconfig_fails_closed PASSED [ 80%]
+tests/test_gateway_lane_g_revoke.py::test_explicit_public_with_secret_hash_fails_closed PASSED [ 82%]
+tests/test_gateway_lane_g_revoke.py::test_explicit_public_without_hash_is_public PASSED [ 85%]
+tests/test_gateway_lane_g_revoke.py::test_undeclared_type_with_hash_is_confidential_and_requires_basic PASSED [ 88%]
+tests/test_lane_c_identity_security.py::test_rotation_overlap_window_and_scope_preservation PASSED [ 91%]
+tests/test_lane_c_identity_security.py::test_owner_isolation_list_and_artifact_download PASSED [ 94%]
+tests/test_lane_c_identity_security.py::test_audit_fail_closed_matrix PASSED [ 97%]
+tests/test_lane_c_identity_security.py::test_audit_real_table_failure_rolls_back_create PASSED [100%]
+
+=============================== warnings summary ===============================
+../amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+app/api.py:30
+  /home/hatch/workspace/amos-fix-wt/tests/../app/api.py:30: DeprecationWarning: 
+          on_event is deprecated, use lifespan dependencies instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Dependencies](https://fastapi.tiangolo.com/advanced/lifespan/).
+          
+    @app.on_event("startup")
+
+../amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/applications.py:5036
+  /home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/applications.py:5036: DeprecationWarning: 
+          on_event is deprecated, use lifespan dependencies instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Dependencies](https://fastapi.tiangolo.com/advanced/lifespan/).
+          
+    return self.router.on_event(event_type)  # ty: ignore[deprecated]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 35 passed, 3 warnings in 6.10s ========================
+EXIT=0
