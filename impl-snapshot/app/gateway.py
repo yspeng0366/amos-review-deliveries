@@ -1,17 +1,35 @@
-"""Lane A: isolated MCP Gateway + OAuth 2.1 skeleton (non-production).
+"""Lane A Revision2: MCP Gateway + OAuth 2.1 (non-production, isolated).
 
-Seven-tool whitelist only. No ADMIN, no arbitrary HTTP/shell/db/file tools.
-Hub remains sole authorization decision point; gateway forwards with the
-minimal ChatGPT service identity supplied via env/secret_ref at deploy time.
+Rev2 closure vs Lane A review section 3:
+- Durable OAuth state in SQLite (codes/access/refresh/revocation/consent
+  nonces), secrets stored only as SHA-256 hashes, expiry + cleanup,
+  refresh-token rotation with reuse detection (family revocation),
+  restart semantics = reopen same store file.
+- Real /authorize + consent page: registered-client + exact redirect_uri
+  allowlist, PKCE S256 mandatory, resource + scope validation, single-use
+  consent nonce bound to the authenticated subject. Subject comes only
+  from an injected subject_provider (deploy binds the real user session);
+  caller headers/args can never set it. No provider -> 503 fail-closed.
+- OAuth subject -> Hub owner mapping: each subject maps server-side to
+  (hub_principal_id, hub_token); the Hub token is selected by the access
+  token's subject only. Tool arguments / caller headers naming owner,
+  principal, token or Authorization are stripped, never forwarded.
+- Seven-tool whitelist only; no ADMIN, no arbitrary path/URL. Path ids
+  are validated + URL-quoted; body size, JSON-RPC shape and argument
+  types are bounded; per-principal rate limit; per-tool timeout.
+Hub remains the sole authorization decision point (owner = Hub token
+principal). Real platform registration/Tunnel/identity issuance remain
+behind their approval gates; nothing here is production-deployed.
 """
-import base64, hashlib, secrets, time, uuid
+import base64, hashlib, html, json, re, secrets, sqlite3, threading, time, uuid
 from collections import defaultdict, deque
+from urllib.parse import quote, urlencode
 import httpx
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 TOOLS = {
- "amos_create_task": ("POST", "/chatgpt/v1/tasks", 15, ["objective","task_type"]),
+ "amos_create_task": ("POST", "/chatgpt/v1/tasks", 15, ["objective", "task_type"]),
  "amos_get_task": ("GET", "/chatgpt/v1/tasks/{task_id}", 10, ["task_id"]),
  "amos_get_task_events": ("GET", "/chatgpt/v1/tasks/{task_id}/events", 10, ["task_id"]),
  "amos_get_task_result": ("GET", "/chatgpt/v1/tasks/{task_id}/result", 10, ["task_id"]),
@@ -20,66 +38,204 @@ TOOLS = {
  "amos_cancel_task": ("POST", "/chatgpt/v1/tasks/{task_id}/cancel", 10, ["task_id"]),
 }
 SCOPES = "tasks:create tasks:read-own tasks:cancel-own artifacts:read-own"
+# Caller-controlled identity material: stripped from tool args, never forwarded.
+FORBIDDEN_ARGS = {"owner", "owner_principal_id", "effective_owner", "principal",
+                  "principal_id", "subject", "token", "access_token", "authorization",
+                  "hub_token", "target_owner_principal_id", "url", "path", "headers"}
+ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+MAX_BODY = 256 * 1024
+MAX_DOWNLOAD = 50 * 1024 * 1024
+
+def _h(secret): return hashlib.sha256(secret.encode()).hexdigest()
+
+class OAuthStore:
+    """Durable OAuth state. Only hashes of secrets are persisted."""
+    def __init__(self, path=":memory:"):
+        self._lock = threading.Lock()
+        self.db = sqlite3.connect(path, check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript("""
+        CREATE TABLE IF NOT EXISTS codes(hash TEXT PRIMARY KEY, client_id TEXT,
+          redirect_uri TEXT, challenge TEXT, resource TEXT, subject TEXT,
+          scope TEXT, exp REAL);
+        CREATE TABLE IF NOT EXISTS access(hash TEXT PRIMARY KEY, subject TEXT,
+          client_id TEXT, aud TEXT, scope TEXT, family TEXT, exp REAL, revoked INT DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS refresh(hash TEXT PRIMARY KEY, subject TEXT,
+          client_id TEXT, aud TEXT, scope TEXT, family TEXT, exp REAL,
+          used INT DEFAULT 0, revoked INT DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS consent(hash TEXT PRIMARY KEY, params TEXT,
+          subject TEXT, exp REAL);
+        """)
+        self.db.commit()
+
+    def _x(self, sql, args=()):
+        with self._lock:
+            cur = self.db.execute(sql, args); self.db.commit(); return cur
+
+    def cleanup(self, now=None):
+        now = now or time.time()
+        for t in ("codes", "access", "refresh", "consent"):
+            self._x(f"DELETE FROM {t} WHERE exp<?", (now,))
+
+    def put_code(self, code, **kw):
+        self._x("INSERT INTO codes VALUES (?,?,?,?,?,?,?,?)",
+                (_h(code), kw["client_id"], kw["redirect_uri"], kw["challenge"],
+                 kw["resource"], kw["subject"], kw["scope"], kw["exp"]))
+
+    def pop_code(self, code):
+        with self._lock:
+            row = self.db.execute("SELECT * FROM codes WHERE hash=?", (_h(code),)).fetchone()
+            if row: self.db.execute("DELETE FROM codes WHERE hash=?", (_h(code),)); self.db.commit()
+        return dict(row) if row else None
+
+    def put_tokens(self, access, refresh, subject, client_id, aud, scope, family, aexp, rexp):
+        self._x("INSERT INTO access VALUES (?,?,?,?,?,?,?,0)",
+                (_h(access), subject, client_id, aud, scope, family, aexp))
+        self._x("INSERT INTO refresh VALUES (?,?,?,?,?,?,?,0,0)",
+                (_h(refresh), subject, client_id, aud, scope, family, rexp))
+
+    def get_access(self, tok):
+        with self._lock:
+            row = self.db.execute("SELECT * FROM access WHERE hash=?", (_h(tok),)).fetchone()
+        return dict(row) if row else None
+
+    def rotate_refresh(self, refresh):
+        """Returns row on first use; on reuse revokes the whole family."""
+        with self._lock:
+            row = self.db.execute("SELECT * FROM refresh WHERE hash=?", (_h(refresh),)).fetchone()
+            if not row: return None
+            row = dict(row)
+            if row["used"] or row["revoked"]:
+                self.db.execute("UPDATE refresh SET revoked=1 WHERE family=?", (row["family"],))
+                self.db.execute("UPDATE access SET revoked=1 WHERE family=?", (row["family"],))
+                self.db.commit(); return {"reuse": True}
+            self.db.execute("UPDATE refresh SET used=1 WHERE hash=?", (_h(refresh),))
+            self.db.commit(); return row
+
+    def revoke(self, tok):
+        self._x("UPDATE access SET revoked=1 WHERE hash=?", (_h(tok),))
+        self._x("UPDATE refresh SET revoked=1 WHERE hash=?", (_h(tok),))
+
+    def put_consent(self, nonce, params, subject, exp):
+        self._x("INSERT INTO consent VALUES (?,?,?,?)",
+                (_h(nonce), json.dumps(params), subject, exp))
+
+    def pop_consent(self, nonce):
+        with self._lock:
+            row = self.db.execute("SELECT * FROM consent WHERE hash=?", (_h(nonce),)).fetchone()
+            if row: self.db.execute("DELETE FROM consent WHERE hash=?", (_h(nonce),)); self.db.commit()
+        return dict(row) if row else None
 
 class Gateway:
     def __init__(self, hub_base="http://127.0.0.1:8080", hub_token="", resource="https://gateway.invalid/mcp",
-                 issuer="https://gateway.invalid", transport=None, rate_per_min=120):
-        self.hub_base, self.hub_token, self.resource, self.issuer = hub_base, hub_token, resource, issuer
+                 issuer="https://gateway.invalid", transport=None, rate_per_min=120,
+                 store=None, clients=None, subject_map=None, subject_provider=None):
+        self.hub_base, self.resource, self.issuer = hub_base, resource, issuer
         self.transport, self.rate = transport, rate_per_min
-        self.codes, self.tokens, self.revoked, self.hits = {}, {}, set(), defaultdict(deque)
+        self.store = store or OAuthStore()
+        # clients: {client_id: {"redirect_uris": [...]}}
+        self.clients = clients or {}
+        # subject_map: {oauth_subject: {"hub_principal_id":..., "hub_token":...}}
+        self.subject_map = subject_map or {}
+        if hub_token and not self.subject_map:
+            self.subject_map = {"chatgpt-1": {"hub_principal_id": "chatgpt-1", "hub_token": hub_token}}
+        self.subject_provider = subject_provider  # callable(Request)->subject|None
+        self.hits = defaultdict(deque)
         self.app = FastAPI(title="amos-gateway")
         self._routes()
 
-    # --- OAuth 2.1 skeleton (in-memory; production needs durable store) ---
-    def issue_code(self, client_id, redirect_uri, code_challenge, resource, principal="chatgpt-1"):
+    # ---- OAuth core ----
+    def issue_code(self, client_id, redirect_uri, code_challenge, resource, subject="chatgpt-1", scope=SCOPES):
         if resource != self.resource: raise ValueError("invalid_target")
+        if subject not in self.subject_map: raise ValueError("unknown_subject")
         code = secrets.token_urlsafe(32)
-        self.codes[code] = dict(client_id=client_id, redirect_uri=redirect_uri,
-            challenge=code_challenge, resource=resource, principal=principal, exp=time.time()+300)
+        self.store.put_code(code, client_id=client_id, redirect_uri=redirect_uri,
+                            challenge=code_challenge, resource=resource, subject=subject,
+                            scope=scope, exp=time.time() + 300)
         return code
 
-    def exchange(self, code, verifier, redirect_uri, resource):
-        c = self.codes.pop(code, None)
-        if not c or c["exp"] < time.time() or c["redirect_uri"] != redirect_uri or resource != c["resource"]:
+    def _mint(self, subject, client_id, scope, family=None):
+        family = family or uuid.uuid4().hex
+        access, refresh = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        self.store.put_tokens(access, refresh, subject, client_id, self.resource, scope,
+                              family, time.time() + 3600, time.time() + 30 * 86400)
+        return {"access_token": access, "refresh_token": refresh, "token_type": "Bearer",
+                "expires_in": 3600, "scope": scope}
+
+    def exchange(self, code, verifier, redirect_uri, resource, client_id=None):
+        c = self.store.pop_code(code)  # single-use even on failure
+        if not c or c["exp"] < time.time() or c["redirect_uri"] != redirect_uri \
+           or resource != c["resource"] or (client_id and client_id != c["client_id"]):
             raise ValueError("invalid_grant")
         digest = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
         if not secrets.compare_digest(digest, c["challenge"]): raise ValueError("invalid_grant")
-        tok = secrets.token_urlsafe(32)
-        self.tokens[tok] = dict(principal=c["principal"], aud=self.resource, exp=time.time()+3600, scope=SCOPES)
-        return {"access_token": tok, "token_type": "Bearer", "expires_in": 3600, "scope": SCOPES}
+        return self._mint(c["subject"], c["client_id"], c["scope"])
+
+    def refresh(self, refresh_token, client_id=None):
+        row = self.store.rotate_refresh(refresh_token)
+        if not row or row.get("reuse") or row["exp"] < time.time() \
+           or (client_id and client_id != row["client_id"]):
+            raise ValueError("invalid_grant")
+        return self._mint(row["subject"], row["client_id"], row["scope"], family=row["family"])
 
     def validate(self, tok):
-        t = self.tokens.get(tok)
-        if not t or tok in self.revoked or t["exp"] < time.time() or t["aud"] != self.resource:
+        t = self.store.get_access(tok)
+        if not t or t["revoked"] or t["exp"] < time.time() or t["aud"] != self.resource:
             return None
-        return t
+        return {"principal": t["subject"], "subject": t["subject"], "scope": t["scope"]}
 
-    def revoke(self, tok): self.revoked.add(tok)
+    def revoke(self, tok): self.store.revoke(tok)
 
     def _rate_ok(self, principal):
         now, q = time.time(), self.hits[principal]
-        while q and q[0] < now-60: q.popleft()
+        while q and q[0] < now - 60: q.popleft()
         if len(q) >= self.rate: return False
         q.append(now); return True
 
+    # ---- tool forwarding ----
     async def call_tool(self, name, args, principal):
         if name not in TOOLS: return 404, {"error": "tool_not_found"}
+        if not isinstance(args, dict): return 422, {"error": "invalid_arguments"}
+        args = {k: v for k, v in args.items() if k.lower() not in FORBIDDEN_ARGS}
         method, path, timeout, required = TOOLS[name]
         if any(not args.get(k) for k in required): return 422, {"error": "missing_required"}
+        for k in ("task_id", "artifact_id"):
+            if k in args and not (isinstance(args[k], str) and ID_RE.match(args[k])):
+                return 422, {"error": "invalid_id"}
+        mapping = self.subject_map.get(principal)
+        if not mapping: return 403, {"error": "unknown_subject"}
         if not self._rate_ok(principal): return 429, {"error": "rate_limited"}
-        url = self.hub_base + path.format(**{k: args[k] for k in ("task_id","artifact_id") if k in args})
-        params = {k: args[k] for k in ("limit","cursor") if k in args}
-        body = {k: v for k, v in args.items() if k not in ("task_id","artifact_id","limit","cursor")}
-        headers = {"Authorization": f"Bearer {self.hub_token}", "X-Correlation-Id": str(uuid.uuid4())}
+        url = self.hub_base + path.format(**{k: quote(args[k], safe="") for k in ("task_id", "artifact_id") if k in args})
+        params = {k: args[k] for k in ("limit", "cursor") if k in args}
+        body = {k: v for k, v in args.items() if k not in ("task_id", "artifact_id", "limit", "cursor")}
+        # Hub identity selected ONLY by OAuth subject mapping; correlation id ours.
+        headers = {"Authorization": f"Bearer {mapping['hub_token']}",
+                   "X-Correlation-Id": str(uuid.uuid4())}
         try:
-            async with httpx.AsyncClient(transport=self.transport, timeout=timeout) as cli:
+            async with httpx.AsyncClient(transport=self.transport, timeout=timeout,
+                                         follow_redirects=False) as cli:
                 r = await cli.request(method, url, params=params, json=body or None, headers=headers)
         except httpx.TimeoutException:
             return 504, {"error": "gateway_timeout", "hint": "amos_get_task"}
-        if r.headers.get("content-type","").startswith("application/json"):
-            return r.status_code, r.json()
+        except httpx.HTTPError:
+            return 502, {"error": "upstream_error"}
+        if len(r.content) > MAX_DOWNLOAD: return 502, {"error": "upstream_too_large"}
+        if r.headers.get("content-type", "").startswith("application/json"):
+            try: return r.status_code, r.json()
+            except ValueError: return 502, {"error": "upstream_bad_json"}
         return r.status_code, {"content_base64": base64.b64encode(r.content).decode(),
                                 "sha256": hashlib.sha256(r.content).hexdigest()}
+
+    def _authorize_params(self, q):
+        client = self.clients.get(q.get("client_id", ""))
+        if not client: return "invalid_client"
+        if q.get("redirect_uri") not in client.get("redirect_uris", []): return "invalid_redirect_uri"
+        if q.get("response_type") != "code": return "unsupported_response_type"
+        if q.get("code_challenge_method") != "S256" or not q.get("code_challenge"): return "invalid_request"
+        if q.get("resource", self.resource) != self.resource: return "invalid_target"
+        scope = q.get("scope", SCOPES)
+        if not set(scope.split()) <= set(SCOPES.split()): return "invalid_scope"
+        return None
 
     def _routes(self):
         app = self.app
@@ -87,43 +243,103 @@ class Gateway:
         async def prm(): return {"resource": self.resource, "authorization_servers": [self.issuer],
                                   "scopes_supported": SCOPES.split(), "bearer_methods_supported": ["header"]}
         @app.get("/.well-known/oauth-authorization-server")
-        async def asm(): return {"issuer": self.issuer, "authorization_endpoint": self.issuer+"/authorize",
-            "token_endpoint": self.issuer+"/token", "revocation_endpoint": self.issuer+"/revoke",
-            "code_challenge_methods_supported": ["S256"], "grant_types_supported": ["authorization_code"],
+        async def asm(): return {"issuer": self.issuer, "authorization_endpoint": self.issuer + "/authorize",
+            "token_endpoint": self.issuer + "/token", "revocation_endpoint": self.issuer + "/revoke",
+            "code_challenge_methods_supported": ["S256"],
+            "grant_types_supported": ["authorization_code", "refresh_token"],
             "response_types_supported": ["code"], "scopes_supported": SCOPES.split()}
+
+        @app.get("/authorize")
+        async def authorize(req: Request):
+            q = dict(req.query_params)
+            err = self._authorize_params(q)
+            if err: return JSONResponse({"error": err}, 400)
+            subject = self.subject_provider(req) if self.subject_provider else None
+            if not subject or subject not in self.subject_map:
+                return JSONResponse({"error": "login_required"}, 503)  # fail-closed, no header trust
+            nonce = secrets.token_urlsafe(32)
+            self.store.put_consent(nonce, q, subject, time.time() + 600)
+            scope = q.get("scope", SCOPES)
+            page = ("<!doctype html><title>AMOS Gateway consent</title>"
+                    f"<h1>Authorize {html.escape(q['client_id'])}</h1>"
+                    f"<p>Subject: {html.escape(subject)}</p><p>Scopes: {html.escape(scope)}</p>"
+                    '<form method="post" action="/authorize/consent">'
+                    f'<input type="hidden" name="consent_nonce" value="{nonce}">'
+                    '<button name="decision" value="approve">Approve</button>'
+                    '<button name="decision" value="deny">Deny</button></form>')
+            return HTMLResponse(page)
+
+        @app.post("/authorize/consent")
+        async def consent(req: Request):
+            f = await req.form()
+            row = self.store.pop_consent(f.get("consent_nonce", ""))  # single-use
+            if not row or row["exp"] < time.time():
+                return JSONResponse({"error": "invalid_consent"}, 400)
+            # Consent is bound to the subject authenticated at /authorize;
+            # a different session cannot redeem it.
+            subject = self.subject_provider(req) if self.subject_provider else None
+            if subject != row["subject"]:
+                return JSONResponse({"error": "consent_subject_mismatch"}, 403)
+            q = json.loads(row["params"])
+            if self._authorize_params(q): return JSONResponse({"error": "invalid_request"}, 400)
+            sep = "&" if "?" in q["redirect_uri"] else "?"
+            if f.get("decision") != "approve":
+                return RedirectResponse(q["redirect_uri"] + sep + urlencode(
+                    {"error": "access_denied", "state": q.get("state", "")}), 302)
+            code = self.issue_code(q["client_id"], q["redirect_uri"], q["code_challenge"],
+                                   q.get("resource", self.resource), row["subject"],
+                                   q.get("scope", SCOPES))
+            return RedirectResponse(q["redirect_uri"] + sep + urlencode(
+                {"code": code, "state": q.get("state", "")}), 302)
+
         @app.post("/token")
         async def token(req: Request):
             f = await req.form()
-            try: return self.exchange(f.get("code",""), f.get("code_verifier",""),
-                                       f.get("redirect_uri",""), f.get("resource",""))
+            try:
+                if f.get("grant_type") == "refresh_token":
+                    return self.refresh(f.get("refresh_token", ""), f.get("client_id"))
+                return self.exchange(f.get("code", ""), f.get("code_verifier", ""),
+                                     f.get("redirect_uri", ""), f.get("resource", ""),
+                                     f.get("client_id"))
             except ValueError as e: return JSONResponse({"error": str(e)}, 400)
         @app.post("/revoke")
         async def revoke(req: Request):
-            f = await req.form(); self.revoke(f.get("token","")); return {}
+            f = await req.form(); self.revoke(f.get("token", "")); return {}
         @app.post("/mcp")
         async def mcp(req: Request):
-            auth = req.headers.get("authorization","")
+            auth = req.headers.get("authorization", "")
             tok = auth[7:] if auth.startswith("Bearer ") else ""
-            # ADMIN credentials must never transit the gateway (ST-09)
-            if tok.startswith("amos_admin_"): return JSONResponse({"error":"admin_token_rejected"}, 403)
+            if tok.startswith("amos_admin_"): return JSONResponse({"error": "admin_token_rejected"}, 403)
             ident = self.validate(tok)
             if not ident:
-                return JSONResponse({"error":"invalid_token"}, 401,
+                return JSONResponse({"error": "invalid_token"}, 401,
                     headers={"WWW-Authenticate": f'Bearer resource_metadata="{self.issuer}/.well-known/oauth-protected-resource"'})
-            msg = await req.json(); method, mid = msg.get("method"), msg.get("id")
-            def result(r): return {"jsonrpc":"2.0","id":mid,"result":r}
+            raw = await req.body()
+            if len(raw) > MAX_BODY: return JSONResponse({"error": "body_too_large"}, 413)
+            try: msg = json.loads(raw)
+            except ValueError: return {"jsonrpc": "2.0", "id": None,
+                                       "error": {"code": -32700, "message": "parse_error"}}
+            if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0":
+                return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid_request"}}
+            method, mid = msg.get("method"), msg.get("id")
+            def result(r): return {"jsonrpc": "2.0", "id": mid, "result": r}
             if method == "initialize":
-                return result({"protocolVersion":"2025-03-26","capabilities":{"tools":{}},
-                               "serverInfo":{"name":"amos-gateway","version":"0.1.0"}})
+                return result({"protocolVersion": "2025-03-26", "capabilities": {"tools": {}},
+                               "serverInfo": {"name": "amos-gateway", "version": "0.2.0"}})
+            if method == "notifications/initialized":
+                return JSONResponse({}, 202)
+            if method == "ping": return result({})
             if method == "tools/list":
-                return result({"tools":[{"name":n,"description":n,
-                    "inputSchema":{"type":"object","required":req_,"additionalProperties":True}}
-                    for n,(_,_,_,req_) in TOOLS.items()]})
+                return result({"tools": [{"name": n, "description": n,
+                    "inputSchema": {"type": "object", "required": req_, "additionalProperties": True}}
+                    for n, (_, _, _, req_) in TOOLS.items()]})
             if method == "tools/call":
-                p = msg.get("params",{})
-                status, payload = await self.call_tool(p.get("name",""), p.get("arguments") or {}, ident["principal"])
+                p = msg.get("params") or {}
+                status, payload = await self.call_tool(p.get("name", ""), p.get("arguments") or {},
+                                                       ident["principal"])
                 return result({"isError": status >= 400, "status": status,
-                               "content":[{"type":"text","text":str(payload)}], "structuredContent": payload})
-            return {"jsonrpc":"2.0","id":mid,"error":{"code":-32601,"message":"method_not_found"}}
+                               "content": [{"type": "text", "text": json.dumps(payload)}],
+                               "structuredContent": payload})
+            return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": "method_not_found"}}
 
 def create_app(**kw): return Gateway(**kw).app

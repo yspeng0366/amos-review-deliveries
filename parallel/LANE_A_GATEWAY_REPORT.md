@@ -19,3 +19,31 @@
 - 源码补齐：`impl-snapshot/app/gateway.py`（sha256 175d2b45…，与 c985a1d 原文件逐字节一致）+ `impl-snapshot/tests/test_gateway_lane_a.py`（sha256 0e1de94a…，自 c985a1d 提取）。
 - 证据：`evidence/lane_a_gateway_tests.txt` 原始输出 3 passed + Python/依赖版本；`evidence/MANIFEST_LANE_A.sha256` 清单。
 - 复审 §3 开放项不变：OAuth 持久化/refresh/同意页、MCP streaming+Inspector、principal 映射防覆盖、对抗测试，均未做，不宣称生产就绪。CI BLOCKED、PG PARTIAL、未改生产。
+
+## Revision 2 (2026-12-11, impl e80c4123ab76bfaffee0f434a90bd092f31b59e6)
+
+Closes review section 3 items in isolated non-production code:
+- Real `GET /authorize` + consent page + `POST /authorize/consent`:
+  registered-client/exact redirect_uri allowlist, PKCE S256 mandatory,
+  resource/scope validation, single-use consent nonce bound to the
+  authenticated subject; subject only from injected subject_provider,
+  no provider/unmapped subject -> 503 fail-closed, headers never trusted.
+- OAuth subject -> Hub owner mapping server-side
+  (subject -> hub_principal_id + hub_token); Hub token selected only by
+  access-token subject; owner/principal/token/authorization tool args
+  stripped; dual-principal (alice/bob) isolation tested incl. override
+  attempts via args and headers.
+- Durable OAuth store (SQLite): codes/access/refresh/revocation/consent,
+  secrets hashed at rest (SHA-256), expiry+cleanup, refresh rotation
+  with reuse detection revoking the token family, restart = reopen file
+  (tested), revocation durable (tested).
+- MCP/adversarial tests: initialize/ping/unknown method, path-injection
+  and SSRF-ish ids rejected before Hub, malformed JSON -32700, oversized
+  body 413, non-dict arguments 422, per-principal rate-limit isolation,
+  code single-use burned on PKCE failure.
+- Evidence: `evidence/lane_a_rev2_tests.txt` 12 passed (3 Rev1 + 9 Rev2),
+  manifest `evidence/MANIFEST_LANE_A_REV2.sha256`, source snapshot
+  `impl-snapshot/app/gateway.py` + both test files byte-identical to impl.
+- Still open (not claimed): real ChatGPT platform connection/G0,
+  MCP Inspector/streaming SSE long connection, Tunnel, real identity
+  issuance, CI BLOCKED, PG PARTIAL. No production change.
