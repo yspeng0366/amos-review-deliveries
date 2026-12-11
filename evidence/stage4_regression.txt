@@ -1,0 +1,12 @@
+date: 2026-12-11T14:26:57Z
+candidate_commit: f0a6fc576d544e3cc8bf596ab0fee6735e45c70c
+Python 3.12.3
+pytest 9.2.0
+cmd: python -m pytest watcher/tests channel/tests channel/test_validate_pointer.py channel/test_validate_pointer_p2.py channel/test_validate_pointer_rev3.py channel/test_validate_pointer_rev4.py -q
+................................ [ 10%]
+........................................ [ 23%]
+.................................................................. [ 45%]
+......................................................................................................................................... [ 90%]
+..............................                                                               [100%]
+305 passed, 137 subtests passed in 43.24s
+EXIT=0

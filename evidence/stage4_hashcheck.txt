@@ -1,0 +1,11 @@
+date: 2026-12-11T14:28:07Z
+cmd: sha256sum -c evidence/MANIFEST_STAGE4.sha256
+parallel/STAGE4_DECISION_PACKAGE.md: OK
+evidence/stage4_regression.txt: OK
+REVIEWS/NEXT_STAGE_TASKBOOK_20261211.md: OK
+REVIEWS/stage0-evidence-baseline-rev5-20261211-r1-run-stage0-evidence-baseline-rev5-20261211-r1-1.md: OK
+REVIEWS/stage1-offline-contract-rev7-20261211-r1-run-stage1-offline-contract-rev7-20261211-r1-1.md: OK
+REVIEWS/stage2-pg-multi-instance-20261211-r4-run-stage2-pg-multi-instance-20261211-r4-1.md: OK
+REVIEWS/stage3-zero-cost-fault-drill-20261211-r1-run-stage3-zero-cost-fault-drill-20261211-r1-1.md: OK
+REVIEWS/cue-real-closed-loop-rev14-20261211-r1-run-cue-real-closed-loop-rev14-20261211-r1-1.md: OK
+EXIT=0
