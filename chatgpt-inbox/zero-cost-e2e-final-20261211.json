@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.1",
+  "task_id": "zero-cost-e2e-final-20261211",
+  "delivery_sha": "5463d23d4c3975910442c75d7b14628e74db66a4",
+  "review_round": 1,
+  "artifact_refs": [
+    "parallel/ZERO_COST_E2E_R3_EVIDENCE.md",
+    "REVIEWS/zero-cost-e2e-drill-r3-20261211-r1-run-zero-cost-e2e-drill-r3-20261211-r1-1.md",
+    "chatgpt-inbox/zero-cost-e2e-drill-r3-20261211.json"
+  ],
+  "requested_at": "2026-12-11T09:30:52Z",
+  "updated_at": "2026-12-11T09:30:52Z",
+  "status": "pending",
+  "run_id": null,
+  "result_ref": null,
+  "review_commit_sha": null,
+  "attempt": 0,
+  "submission": null,
+  "last_error": null
+}
