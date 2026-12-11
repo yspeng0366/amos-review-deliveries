@@ -70,6 +70,14 @@ class SerialLockTest(unittest.TestCase):
             nxt.release()
 
 
+def drive_to_replied(led, task, sha, rnd, fencing, now=None):
+    # Rev3 B-4: success finish only from replied.
+    kw = {} if now is None else {"now": now}
+    assert led.mark_submission_started(task, sha, rnd, fencing, **kw)
+    assert led.mark_submitted(task, sha, rnd, fencing, **kw)
+    assert led.mark_replied(task, sha, rnd, fencing, **kw)
+
+
 class Ledger(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -82,6 +90,7 @@ class Ledger(unittest.TestCase):
         led = TaskLedger(self.db)
         f = led.claim("t1", SHA, 1, "run-1")
         self.assertEqual(f, 1)
+        drive_to_replied(led, "t1", SHA, 1, f)
         self.assertTrue(led.finish("t1", SHA, 1, f, result_ref="REVIEWS/x.md"))
         self.assertIsNone(led.claim("t1", SHA, 1, "run-2"))  # replay
         # Same task, new round or new SHA is a different task version.
@@ -102,6 +111,7 @@ class Ledger(unittest.TestCase):
         self.assertEqual((f1, f2), (1, 2))
         self.assertFalse(led.finish("t1", SHA, 1, f1, result_ref="stale",
                                     now=1012.0))
+        drive_to_replied(led, "t1", SHA, 1, f2, now=1012.0)
         self.assertTrue(led.finish("t1", SHA, 1, f2, result_ref="fresh",
                                    now=1012.0))
         self.assertEqual(led.status("t1", SHA, 1)["result_ref"], "fresh")
@@ -120,7 +130,8 @@ class Ledger(unittest.TestCase):
         # New process object on same DB file = watcher restart.
         led = TaskLedger(self.db)
         f = led.claim("t1", SHA, 1, "run-1")
-        led.finish("t1", SHA, 1, f, result_ref="REVIEWS/x.md")
+        drive_to_replied(led, "t1", SHA, 1, f)
+        self.assertTrue(led.finish("t1", SHA, 1, f, result_ref="REVIEWS/x.md"))
         led2 = TaskLedger(self.db)
         self.assertIsNone(led2.claim("t1", SHA, 1, "run-2"))
         self.assertEqual(led2.status("t1", SHA, 1)["state"], "done")

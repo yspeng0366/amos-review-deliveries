@@ -158,7 +158,11 @@ class TestTransitions(unittest.TestCase):
         self.assert_illegal(claimed(), claimed(attempt=2))
 
     def test_retryable_failure_recovers_with_new_run(self):
+        # Rev3 A-2: only a provably never-submitted (not_started) retryable
+        # failure may reopen; submitted history is covered as illegal in
+        # test_validate_pointer_rev3.py.
         failed, _ = load("valid-failed-retryable.json")
+        failed["submission"] = submission("not_started")
         back = pending(attempt=1, run_id="run-20261211-001",
                        submission=failed["submission"],
                        last_error=failed["last_error"],

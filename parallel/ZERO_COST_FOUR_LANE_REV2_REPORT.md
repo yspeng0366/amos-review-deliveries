@@ -67,3 +67,36 @@ P2 云电脑部署与真实演练本轮未做（复审要求 P0/P1 后才进）�
   无 API，fail closed 人工处理。真实重启/断网演练未做，E2E NOT ACCEPTED 不变。
 - C-2 CI workflow patch 仍 BLOCKED（token 缺 workflow scope）；C-3 PG 范围限定不变。
 - Cue 注入、生产接线仍等用户授权。
+
+## Revision 3 节：关闭 Rev2 复审新开 A-2/B-4/B-5（031c15c）
+
+B-3/C-1 已 PASS 未动。P2 未部署、未接真实 UI 发送、E2E NOT ACCEPTED 不变。
+
+### A-2 submitted 历史禁止 failed→pending（channel/validate_pointer.py + schema）
+- `failed -> pending` 仅允许 not_started proof 原样保留（或从未 claim）；submitted/
+  started/unknown/无证明一律拒绝，whatever retryable claims；提交后回写失败走人工恢复。
+- pending（attempt>=1）phase 只许 not_started，submitted 历史坐 pending 即 invalid；
+  schema pending phase enum 同步收为 const not_started；新增 invalid example
+  `channel/examples/invalid-pending-submitted-history.json`。
+- `decide_action` 纵深防御：pending 带非 not_started phase 返回 SKIP_SUBMITTED_HISTORY，
+  永不 EXECUTE。合法边保留：not_started+retryable failed→pending→claimed 新 run 仍通。
+
+### B-4 finish 成功仅 replied→done（watcher/runner_state.py）
+- 成功 finish 在 claimed_not_submitted/submission_started/submitted 返回 False 且状态不变；
+  成功 UPDATE 条件含 fencing+state='claimed'+phase='replied'+lease_until>now 原子校验。
+- 旧测试三处编码旧旁路（claimed 直 finish done）已改为先 drive_to_replied，断言不降。
+
+### B-5 retryable=True 不得放宽分类（watcher/runner_state.py）
+- 分类表为上限：retry = taxonomy AND (显式值，缺省 True)；显式 False 可收紧，
+  True 不能把 SHA_MISMATCH/RESULT_MISMATCH/未知码改可重试；SUBMISSION_UNKNOWN 仍强制不可重试。
+
+### 旁路回归（新测试旧代码红）
+- 新增 12 项（channel/test_validate_pointer_rev3.py 4 + watcher/tests/test_runner_state_rev3.py 8）：
+  Rev2 代码上 9 failed / 3 passed（3 项为合法边守卫），证据
+  `evidence/zero_cost_rev3_red_on_rev2.txt` EXIT=1。
+- 合并全套：`pytest channel/tests/ channel/test_validate_pointer.py
+  channel/test_validate_pointer_rev3.py watcher/tests/ -v
+  -W error::pytest.PytestUnhandledThreadExceptionWarning`
+  结果 **119 passed，EXIT=0**（Rev2 107 + 新 12），证据
+  `evidence/zero_cost_rev3_full_tests.txt`。Manifest：
+  `evidence/MANIFEST_ZERO_COST_REV3.sha256`。

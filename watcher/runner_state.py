@@ -338,10 +338,14 @@ class TaskLedger:
         """Mark done/failed; only the current fencing holder with a live
         lease (lease_until > now, checked atomically) may finish.
 
+        Success finish is only legal from phase=replied (Rev3 B-4):
+        claimed_not_submitted/submission_started/submitted return False
+        with state unchanged, never bypassing UI reply confirmation.
         Failure classification: error_code defaults from a legacy
-        error="ui_timeout"-style string; retryable defaults from the
-        contract taxonomy (unknown code -> False, fail closed) and may
-        be overridden, except SUBMISSION_UNKNOWN is never retryable.
+        error="ui_timeout"-style string; the taxonomy is the retry ceiling
+        (Rev3 B-5): explicit retryable=False may tighten, retryable=True
+        may never widen a non-retryable/unknown code; SUBMISSION_UNKNOWN
+        is never retryable.
         A failure reported while phase=submission_started is coerced to
         SUBMISSION_UNKNOWN (outcome unconfirmed); a failure after
         submitted/replied keeps its code but is never auto-reclaimed,
@@ -362,14 +366,19 @@ class TaskLedger:
                 return False
             phase, attempt = row[0], row[1] or 1
             if not error and not error_code:
-                self.db.execute(
+                if phase != "replied":
+                    self.db.execute("COMMIT")
+                    return False
+                cur = self.db.execute(
                     "UPDATE processed_tasks SET state='done',phase='done',"
                     "result_ref=?,last_error=NULL,error_code=NULL,"
                     "retryable=NULL,next_retry_at=NULL,updated_at=? "
-                    "WHERE task_id=? AND delivery_sha=? AND review_round=?",
-                    (result_ref, self._now(), *key))
+                    "WHERE task_id=? AND delivery_sha=? AND review_round=? "
+                    "AND fencing=? AND state='claimed' AND phase='replied' "
+                    "AND lease_until>?",
+                    (result_ref, self._now(), *key, fencing, now))
                 self.db.execute("COMMIT")
-                return True
+                return cur.rowcount == 1
             code = (error_code or (error or "")).strip().upper() \
                 .replace("-", "_").replace(" ", "_")
             if code not in ERROR_RETRYABLE and not error_code:
@@ -381,8 +390,8 @@ class TaskLedger:
                 new_phase, retry = phase, False  # already sent: no re-claim
             else:  # claimed_not_submitted: provably never sent
                 new_phase = phase
-                retry = ERROR_RETRYABLE.get(code, False) \
-                    if retryable is None else bool(retryable)
+                retry = ERROR_RETRYABLE.get(code, False) and \
+                    (True if retryable is None else bool(retryable))
             next_retry = None
             if retry:
                 wait = self._backoff(attempt) if backoff_seconds is None \

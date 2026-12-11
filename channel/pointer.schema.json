@@ -287,10 +287,7 @@
           "submission": {
             "properties": {
               "phase": {
-                "enum": [
-                  "not_started",
-                  "submitted"
-                ]
+                "const": "not_started"
               }
             }
           }

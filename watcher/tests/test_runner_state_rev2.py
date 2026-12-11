@@ -137,6 +137,10 @@ class B3FinishLease(Rev2Base):
 
     def test_finish_at_exact_lease_until_fails_before_succeeds(self):
         f1 = self.claim(lease=10)
+        # Rev3 B-4: drive to replied first; lease boundary unchanged.
+        self.led.mark_submission_started("t1", SHA, 1, f1, now=T0 + 1)
+        self.led.mark_submitted("t1", SHA, 1, f1, now=T0 + 2)
+        self.led.mark_replied("t1", SHA, 1, f1, now=T0 + 3)
         self.assertFalse(self.led.finish(
             "t1", SHA, 1, f1, result_ref="edge", now=T0 + 10))
         self.assertTrue(self.led.finish(

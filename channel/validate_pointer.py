@@ -93,8 +93,9 @@ SUBMISSION_EVIDENCE_KIND = {
 # Phases a single pointer may carry per status (validator-enforced; the
 # schema mirrors what JSON Schema can express). None = submission must be
 # null (no attempt yet); "any_attempted" = non-null proof/history of the
-# last attempt, phase not_started or submitted (started/unknown may never
-# sit in pending, where they would invite an auto-resend).
+# last attempt, phase not_started only (Rev3 A-2: started/unknown/submitted
+# may never sit in pending, where they would invite an auto-resend; a
+# submitted history goes to manual recovery, never back to pending).
 SUBMISSION_PHASES_BY_STATUS = {
     "claimed": {"not_started", "started"},
     "submitted": {"submitted"},
@@ -325,12 +326,12 @@ def validate_pointer(obj, raw_bytes=None, now=None):
         if submission is None:
             _err(errors, "SCHEMA_INVALID", "submission",
                  "pending after an attempt must carry that attempt's "
-                 "submission record (not_started proof or submitted history)")
-        elif phase in ("started", "unknown"):
+                 "submission record (not_started proof only, Rev3 A-2)")
+        elif phase != "not_started":
             _err(errors, "SUBMISSION_UNKNOWN", "submission.phase",
-                 f"phase {phase} may never sit in pending; it must be "
-                 "failed/SUBMISSION_UNKNOWN pending manual UI check, "
-                 "never auto-resent")
+                 f"phase {phase} may never sit in pending; only an "
+                 "explicit not_started proof may, anything else (started/"
+                 "unknown/submitted) is manual recovery, never auto-resent")
     if status in SUBMISSION_PHASES_BY_STATUS:
         if submission is None:
             _err(errors, "SCHEMA_INVALID", "submission",
@@ -407,6 +408,13 @@ def decide_action(pointer, seen_keys):
         return "SKIP_REPLAY"
     if pointer["status"] != "pending":
         return "SKIP_NOT_PENDING"
+    # Rev3 A-2 defense in depth: a pending pointer carrying anything but a
+    # not_started proof (or no attempt yet) was already submitted/unknown;
+    # never EXECUTE it even if it slipped past validation.
+    submission = pointer.get("submission")
+    phase = submission.get("phase") if isinstance(submission, dict) else None
+    if phase is not None and phase != "not_started":
+        return "SKIP_SUBMITTED_HISTORY"
     return "EXECUTE"
 
 
@@ -546,14 +554,21 @@ def validate_transition(old, new):
                  "no retryable error may reopen it for auto-resend")
     if src == "failed" and dst == "pending":
         err = old.get("last_error") or {}
+        # Rev3 A-2: only a provably never-submitted attempt (not_started
+        # proof carried unchanged) or a never-claimed pointer may reopen.
+        # submitted history in particular must never return to pending,
+        # whatever last_error.retryable claims; post-submission writeback
+        # failure is manual recovery, not a new UI send.
+        never_claimed = old.get("run_id") is None and \
+            old.get("submission") is None
         if err.get("code") == "SUBMISSION_UNKNOWN" or \
-                _submission_phase(old) in ("started", "unknown") or \
-                (old.get("run_id") is not None
-                 and old.get("submission") is None):
+                not (never_claimed or _has_not_submitted_proof(old)):
             _err(errors, "SUBMISSION_UNKNOWN", "submission",
-                 "unknown or unproven submission never returns to pending, "
-                 "whatever last_error.retryable claims; manual UI check, "
-                 "then a new review_round")
+                 "failed -> pending requires explicit not_submitted proof "
+                 "(phase=not_started); submitted/started/unknown/unproven "
+                 f"history (old phase={_submission_phase(old)!r}) never "
+                 "returns to pending, whatever last_error.retryable "
+                 "claims; manual UI check, then a new review_round")
         if new.get("submission") != old.get("submission"):
             _err(errors, "SCHEMA_INVALID", "submission",
                  "submission record must be carried into pending unchanged")

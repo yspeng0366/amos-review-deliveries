@@ -1,0 +1,137 @@
+# Rev3 new tests on Rev2 code (HEAD 031c15c worktree): expect RED
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /tmp/pytest-venv/bin/python3
+cachedir: .pytest_cache
+rootdir: /tmp/rev3-old
+collecting ... collected 12 items
+
+channel/test_validate_pointer_rev3.py::A2SubmittedHistoryNeverReopens::test_decide_action_never_execute_submitted_history FAILED [  8%]
+channel/test_validate_pointer_rev3.py::A2SubmittedHistoryNeverReopens::test_not_started_failed_to_pending_still_legal PASSED [ 16%]
+channel/test_validate_pointer_rev3.py::A2SubmittedHistoryNeverReopens::test_pending_with_submitted_phase_invalid FAILED [ 25%]
+channel/test_validate_pointer_rev3.py::A2SubmittedHistoryNeverReopens::test_submitted_failed_to_pending_rejected FAILED [ 33%]
+watcher/tests/test_runner_state_rev3.py::B4FinishSuccessOnlyFromReplied::test_finish_from_claimed_not_submitted_rejected FAILED [ 41%]
+watcher/tests/test_runner_state_rev3.py::B4FinishSuccessOnlyFromReplied::test_finish_from_replied_succeeds PASSED [ 50%]
+watcher/tests/test_runner_state_rev3.py::B4FinishSuccessOnlyFromReplied::test_finish_from_submission_started_rejected FAILED [ 58%]
+watcher/tests/test_runner_state_rev3.py::B4FinishSuccessOnlyFromReplied::test_finish_from_submitted_rejected FAILED [ 66%]
+watcher/tests/test_runner_state_rev3.py::B5RetryableTrueCannotWiden::test_result_mismatch_retryable_true_still_not_retryable FAILED [ 75%]
+watcher/tests/test_runner_state_rev3.py::B5RetryableTrueCannotWiden::test_retryable_false_still_tightens PASSED [ 83%]
+watcher/tests/test_runner_state_rev3.py::B5RetryableTrueCannotWiden::test_sha_mismatch_retryable_true_still_not_retryable FAILED [ 91%]
+watcher/tests/test_runner_state_rev3.py::B5RetryableTrueCannotWiden::test_unknown_code_retryable_true_fail_closed FAILED [100%]
+
+=================================== FAILURES ===================================
+_ A2SubmittedHistoryNeverReopens.test_decide_action_never_execute_submitted_history _
+
+self = <test_validate_pointer_rev3.A2SubmittedHistoryNeverReopens testMethod=test_decide_action_never_execute_submitted_history>
+
+    def test_decide_action_never_execute_submitted_history(self):
+        p = submitted_failed(status="pending")
+>       self.assertNotEqual(vp.decide_action(p, set()), "EXECUTE")
+E       AssertionError: 'EXECUTE' == 'EXECUTE'
+
+channel/test_validate_pointer_rev3.py:42: AssertionError
+___ A2SubmittedHistoryNeverReopens.test_pending_with_submitted_phase_invalid ___
+
+self = <test_validate_pointer_rev3.A2SubmittedHistoryNeverReopens testMethod=test_pending_with_submitted_phase_invalid>
+
+    def test_pending_with_submitted_phase_invalid(self):
+        p = submitted_failed(status="pending")
+>       self.assertNotEqual(vp.validate_pointer(p), [])
+E       AssertionError: [] == []
+
+channel/test_validate_pointer_rev3.py:38: AssertionError
+___ A2SubmittedHistoryNeverReopens.test_submitted_failed_to_pending_rejected ___
+
+self = <test_validate_pointer_rev3.A2SubmittedHistoryNeverReopens testMethod=test_submitted_failed_to_pending_rejected>
+
+    def test_submitted_failed_to_pending_rejected(self):
+        old = submitted_failed()
+        new = submitted_failed(status="pending", last_error=dict(ERR),
+                               updated_at="2026-12-11T08:06:00Z")
+>       self.assertNotEqual(vp.validate_transition(old, new), [])
+E       AssertionError: [] == []
+
+channel/test_validate_pointer_rev3.py:34: AssertionError
+_ B4FinishSuccessOnlyFromReplied.test_finish_from_claimed_not_submitted_rejected _
+
+self = <test_runner_state_rev3.B4FinishSuccessOnlyFromReplied testMethod=test_finish_from_claimed_not_submitted_rejected>
+
+    def test_finish_from_claimed_not_submitted_rejected(self):
+        f = self.claim()
+>       self.assertFalse(self.led.finish("t1", SHA, 1, f,
+                                         result_ref="REVIEWS/x.md", now=T0 + 1))
+E       AssertionError: True is not false
+
+watcher/tests/test_runner_state_rev3.py:38: AssertionError
+_ B4FinishSuccessOnlyFromReplied.test_finish_from_submission_started_rejected __
+
+self = <test_runner_state_rev3.B4FinishSuccessOnlyFromReplied testMethod=test_finish_from_submission_started_rejected>
+
+    def test_finish_from_submission_started_rejected(self):
+        f = self.claim()
+        self.led.mark_submission_started("t1", SHA, 1, f, now=T0 + 1)
+>       self.assertFalse(self.led.finish("t1", SHA, 1, f,
+                                         result_ref="REVIEWS/x.md", now=T0 + 2))
+E       AssertionError: True is not false
+
+watcher/tests/test_runner_state_rev3.py:45: AssertionError
+______ B4FinishSuccessOnlyFromReplied.test_finish_from_submitted_rejected ______
+
+self = <test_runner_state_rev3.B4FinishSuccessOnlyFromReplied testMethod=test_finish_from_submitted_rejected>
+
+    def test_finish_from_submitted_rejected(self):
+        f = self.claim()
+        self.led.mark_submission_started("t1", SHA, 1, f, now=T0 + 1)
+        self.led.mark_submitted("t1", SHA, 1, f, now=T0 + 2)
+>       self.assertFalse(self.led.finish("t1", SHA, 1, f,
+                                         result_ref="REVIEWS/x.md", now=T0 + 3))
+E       AssertionError: True is not false
+
+watcher/tests/test_runner_state_rev3.py:53: AssertionError
+_ B5RetryableTrueCannotWiden.test_result_mismatch_retryable_true_still_not_retryable _
+
+self = <test_runner_state_rev3.B5RetryableTrueCannotWiden testMethod=test_result_mismatch_retryable_true_still_not_retryable>
+
+    def test_result_mismatch_retryable_true_still_not_retryable(self):
+>       self.check_not_retryable("RESULT_MISMATCH")
+
+watcher/tests/test_runner_state_rev3.py:83: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+watcher/tests/test_runner_state_rev3.py:75: in check_not_retryable
+    self.assertFalse(st["retryable"], code)
+E   AssertionError: True is not false : RESULT_MISMATCH
+_ B5RetryableTrueCannotWiden.test_sha_mismatch_retryable_true_still_not_retryable _
+
+self = <test_runner_state_rev3.B5RetryableTrueCannotWiden testMethod=test_sha_mismatch_retryable_true_still_not_retryable>
+
+    def test_sha_mismatch_retryable_true_still_not_retryable(self):
+>       self.check_not_retryable("SHA_MISMATCH")
+
+watcher/tests/test_runner_state_rev3.py:80: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+watcher/tests/test_runner_state_rev3.py:75: in check_not_retryable
+    self.assertFalse(st["retryable"], code)
+E   AssertionError: True is not false : SHA_MISMATCH
+___ B5RetryableTrueCannotWiden.test_unknown_code_retryable_true_fail_closed ____
+
+self = <test_runner_state_rev3.B5RetryableTrueCannotWiden testMethod=test_unknown_code_retryable_true_fail_closed>
+
+    def test_unknown_code_retryable_true_fail_closed(self):
+>       self.check_not_retryable("NOPE_UNKNOWN")
+
+watcher/tests/test_runner_state_rev3.py:86: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+watcher/tests/test_runner_state_rev3.py:75: in check_not_retryable
+    self.assertFalse(st["retryable"], code)
+E   AssertionError: True is not false : NOPE_UNKNOWN
+=========================== short test summary info ============================
+FAILED channel/test_validate_pointer_rev3.py::A2SubmittedHistoryNeverReopens::test_decide_action_never_execute_submitted_history
+FAILED channel/test_validate_pointer_rev3.py::A2SubmittedHistoryNeverReopens::test_pending_with_submitted_phase_invalid
+FAILED channel/test_validate_pointer_rev3.py::A2SubmittedHistoryNeverReopens::test_submitted_failed_to_pending_rejected
+FAILED watcher/tests/test_runner_state_rev3.py::B4FinishSuccessOnlyFromReplied::test_finish_from_claimed_not_submitted_rejected
+FAILED watcher/tests/test_runner_state_rev3.py::B4FinishSuccessOnlyFromReplied::test_finish_from_submission_started_rejected
+FAILED watcher/tests/test_runner_state_rev3.py::B4FinishSuccessOnlyFromReplied::test_finish_from_submitted_rejected
+FAILED watcher/tests/test_runner_state_rev3.py::B5RetryableTrueCannotWiden::test_result_mismatch_retryable_true_still_not_retryable
+FAILED watcher/tests/test_runner_state_rev3.py::B5RetryableTrueCannotWiden::test_sha_mismatch_retryable_true_still_not_retryable
+FAILED watcher/tests/test_runner_state_rev3.py::B5RetryableTrueCannotWiden::test_unknown_code_retryable_true_fail_closed
+========================= 9 failed, 3 passed in 0.10s ==========================
+EXIT=1
