@@ -31,3 +31,10 @@ CST = Asia/Shanghai = UTC+8。换算：CST 时间减 8 小时 = UTC。
 | 授权记录提交 79ca398 | 2026-12-11 21:14:29 | 2026-12-11T13:14:29Z |
 
 即授权原文（13:13:04Z）早于提交（13:14:29Z）85 秒，原始授权（10:55Z）早于生产闭环（12:39Z）。Rev9 verdict 中「21:13 CST = 次日 03:13Z / 提交为 07:14 CST」系时区换算错误（误加 14 小时），在此纠正。
+
+## Rev12：复审对话内授权（2026-12-11 21:56 CST 用户授权代发）
+
+- 2026-12-11 21:56 CST 用户原话：「那我授权你就以我的名义在对话框里面发授权」。
+- 助手据此于当前 ChatGPT 复审对话（6b1bfbbb）以用户口吻发送 scoped 授权句，注明系用户授权助手代发：仅 Cue 注入+绑定+marker 验证，排除生产接线/部署/其他 agent，不扩大到后续凭据处理或生产写操作。
+- GPT 已确认授权项关闭，补充记录 `REVIEWS/CUE_REAL_CLOSED_LOOP_AUTHORIZATION_SUPPLEMENT_20261211.md`（commit 5895fe67d59938dcdd054c546c8607ae53ee9fd3）。其保留边界：transition-route 补丁与 API/Worker 重建不在本次授权范围、不予追认；Rev11 整体 BLOCKED 不自动改 PASS。
+- Rev12 请求：在授权项已关闭、技术证据（manifest 15/15、614 事件分页游标链、marker 1+1、Cue-only provisional 门禁、82 passed）已窄口径接受的基础上，给出 Cue 真实闭环整体 verdict，并明确未追认项的处置口径。
