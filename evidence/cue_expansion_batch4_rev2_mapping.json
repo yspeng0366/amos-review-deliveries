@@ -1,0 +1,77 @@
+{
+ "source_delivery_sha": "183a2f7acdfe6dcf6121a3a7406f0d04f999a6a9",
+ "revised_definition": {
+  "tasks_delta": "2 per wave parent+child pairs (=4 rows)",
+  "dispatches_delta": "= tasks in wave (exactly 1 completed dispatch per child)",
+  "delivered_delta": "= tasks in wave (exactly 1 delivered turn per child)",
+  "turn_rows_delta": "= delivered + deferred bookkeeping rows; each deferred row must pair 1:1 with a dispatch_deferred_conversation_busy event on same child and produce no provider execution",
+  "provider_executions": "per ticket user_message=1 and assistant_message=1 (full pagination)",
+  "succeeded_delta": "= 2 x tasks in wave; unknown/in_flight return to 0"
+ },
+ "wave1_rows": [
+  {
+   "index": 1,
+   "ticket": "AMOS-OPS-20261212-af986097",
+   "dispatch_completed": 1,
+   "turn_rows": 1,
+   "delivered_turns": 1,
+   "deferred_turns": 0,
+   "defer_events": 0,
+   "submitted_events": 1,
+   "provider_user": 1,
+   "provider_assistant": 1,
+   "provider_task_status": "stopped",
+   "db_parent": "succeeded",
+   "db_child": "succeeded",
+   "reconciliation_pass_recorded": false,
+   "reconciliation_problems_recorded": []
+  },
+  {
+   "index": 2,
+   "ticket": "AMOS-OPS-20261212-69584f47",
+   "dispatch_completed": 1,
+   "turn_rows": 2,
+   "delivered_turns": 1,
+   "deferred_turns": 1,
+   "defer_events": 1,
+   "submitted_events": 1,
+   "provider_user": 1,
+   "provider_assistant": 1,
+   "provider_task_status": "stopped",
+   "db_parent": "succeeded",
+   "db_child": "succeeded",
+   "reconciliation_pass_recorded": false,
+   "reconciliation_problems_recorded": [
+    "turns ['cue|dTxmctzOmfzDs4dmjLqQ1N|deferred', 'cue|dTxmctzOmfzDs4dmjLqQ1N|delivered']"
+   ]
+  }
+ ],
+ "wave1_global_delta": {
+  "tasks": 4,
+  "dispatches": 2,
+  "turns": 3,
+  "delivered": 2,
+  "succeeded": 4,
+  "unknown": 0,
+  "in_flight": 0
+ },
+ "wave1_check": {
+  "tasks": true,
+  "dispatches": true,
+  "delivered": true,
+  "turn_rows_eq_delivered_plus_deferred": true,
+  "deferred_rows_eq_defer_events": true,
+  "provider_exactly_once": true,
+  "submitted_once_each": true
+ },
+ "task1_false_empty_explanation": "orchestrator set reconciliation_pass = (task problems empty AND wave problems empty); wave-level turns-delta problem therefore tainted task1 record although its own problems=[]. Recorded as-is in ledger; not a task1 failure.",
+ "provider_stopped_explanation": "provider_scan queries task.detail on the shared Cue conversation object (same provider_ref for all tasks). Manus task-level status 'stopped' means conversation idle after turn close, not execution failure; adapter manus_cue.py treats stopped as completion only with turn-closing status_update evidence. Batch3 all 6 scans also read stopped with DB succeeded and passed r1 review (7071423). Completion evidence here: assistant_message per ticket + DB result containing ticket + adapter_succeeded event.",
+ "batch3_provider_task_status": [
+  "stopped",
+  "stopped",
+  "stopped",
+  "stopped",
+  "stopped",
+  "stopped"
+ ]
+}

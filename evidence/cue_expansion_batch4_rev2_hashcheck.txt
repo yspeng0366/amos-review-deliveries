@@ -1,0 +1,3 @@
+parallel/CUE_EXPANSION_BATCH4_REV2.md: OK
+evidence/cue_expansion_batch4_rev2_mapping.json: OK
+evidence/cue_expansion_batch4_ledger.json: OK
