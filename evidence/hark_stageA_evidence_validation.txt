@@ -1,0 +1,2 @@
+sample validation: PASS
+note: sample is illustrative; real run replaces every field with captured values and file hashes

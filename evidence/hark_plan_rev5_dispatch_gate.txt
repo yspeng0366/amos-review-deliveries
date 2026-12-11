@@ -1,0 +1,23 @@
+run_id: gate-9e59c2c4c049
+script_sha256: eb481a96e8ae0b240f5c81bcc972f1693b8099bee90cdd97b7dcd771edcefdf3
+script_snapshot: evidence/dispatch_gate_script_snapshot.py (same sha256)
+input_path: /home/hatch/workspace/goals/amos-multi-agent-hub-and-cue-integration/hidden_files/hark-plan-rev5-dispatch-20261212.md
+input_sha256: 3bb9f25089427ee0696468d7f89fc77cf16b6a003fbb8b00139c7b3e3d519fca
+python: 3.12.3
+host: Linux 7.0.0-56-generic x86_64
+started_at: 2026-12-11T19:36:30.660431+00:00
+scope: plan-review（仅方案材料提交/送审，不授权真实登录、标记派发或生产操作）
+[positive]
+command: python3 /home/hatch/workspace/custom-skills/mechanical-gates/scripts/dispatch-gate.py /home/hatch/workspace/goals/amos-multi-agent-hub-and-cue-integration/hidden_files/hark-plan-rev5-dispatch-20261212.md --kind=publish --scope=plan-review
+exit_code: 0
+--- stdout ---
+PASS  /home/hatch/workspace/goals/amos-multi-agent-hub-and-cue-integration/hidden_files/hark-plan-rev5-dispatch-20261212.md（sha256:3bb9f2508942，五段齐全、无凭据形态、只读/执行已分开）
+dispatch-gate: PASS scope=plan-review：本次仅允许方案材料提交/送审，不授权真实登录、标记派发或生产操作
+--- stderr ---
+
+[negative_unknown_scope]
+command: python3 /home/hatch/workspace/custom-skills/mechanical-gates/scripts/dispatch-gate.py /home/hatch/workspace/goals/amos-multi-agent-hub-and-cue-integration/hidden_files/hark-plan-rev5-dispatch-20261212.md --kind=publish --scope=stageA-login
+exit_code: 2
+--- stdout ---
+FAIL  未知 scope: stageA-login（可选 plan-review/dispatch/publish/cron）
+--- stderr ---

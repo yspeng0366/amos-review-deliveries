@@ -107,12 +107,27 @@ def check(text):
     return fails
 
 
+SCOPES = {
+    "plan-review": "本次仅允许方案材料提交/送审，不授权真实登录、标记派发或生产操作",
+    "dispatch": "本次仅允许按草稿边界派发，不授权超出草稿的动作",
+    "publish": "本次仅允许按草稿边界发布/落盘，不授权超出草稿的动作",
+    "cron": "本次仅允许按草稿边界建立定时任务，不授权超出草稿的动作",
+}
+
+
 def main(argv):
-    args = [a for a in argv[1:] if not a.startswith("--kind")]
+    args = [a for a in argv[1:] if not a.startswith("--kind")
+            and not a.startswith("--scope")]
     kind = "dispatch"
+    scope = None
     for a in argv[1:]:
         if a.startswith("--kind="):
             kind = a.split("=", 1)[1]
+        if a.startswith("--scope="):
+            scope = a.split("=", 1)[1]
+    if scope is not None and scope not in SCOPES:
+        print(f"FAIL  未知 scope: {scope}（可选 {'/'.join(SCOPES)}）")
+        return 2
     if len(args) != 1:
         print(__doc__)
         return 2
@@ -140,7 +155,10 @@ def main(argv):
         print(f"dispatch-gate: FAIL（sha256:{digest}），修完重跑，不许直接发")
         return 1
     print(f"PASS  {label}（sha256:{digest}，五段齐全、无凭据形态、只读/执行已分开）")
-    print("dispatch-gate: PASS，可以发送/落盘")
+    if scope:
+        print(f"dispatch-gate: PASS scope={scope}：{SCOPES[scope]}")
+    else:
+        print("dispatch-gate: PASS，可以发送/落盘")
     return 0
 
 
