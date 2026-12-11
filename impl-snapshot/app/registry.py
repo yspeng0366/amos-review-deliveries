@@ -12,6 +12,41 @@ CAPABILITY_DIRECTIONS = ["inbound_to_agent", "agent_to_tool", "agent_to_agent", 
 class RegistryError(ValueError):
     pass
 
+class RegistryConflict(RegistryError):
+    """CAS conflict: expected revision no longer current (Rev5)."""
+    def __init__(self, agent_id, current_revision, current_status):
+        super().__init__(f"registry conflict for {agent_id}: current revision={current_revision} status={current_status}")
+        self.current_revision = current_revision
+        self.current_status = current_status
+
+def _claim(db, agent_id, expected_revision=None, allow_revoked=False):
+    """Atomically claim one registry write (Rev5, D-REV4-1).
+
+    Single conditional UPDATE bumps revision and takes the row write
+    lock (PG row lock / SQLite write lock) for the rest of the txn.
+    With expected_revision, a stale writer matches 0 rows -> conflict,
+    never a lost update. Without it (legacy clients), the claim is
+    still atomic on the fresh row: writers serialize on the row and
+    mutate fresh state, never a stale ORM snapshot (session expired).
+    Returns the fresh Agent (revision already bumped)."""
+    from sqlalchemy import update as sa_update
+    db.expire_all()
+    conds=[Agent.agent_id==agent_id]
+    if expected_revision is not None:
+        conds.append(Agent.revision==expected_revision)
+    if not allow_revoked:
+        conds.append(Agent.status!="revoked")
+    res=db.execute(sa_update(Agent).where(*conds).values(revision=Agent.revision+1))
+    if res.rowcount!=1:
+        db.rollback(); db.expire_all()
+        cur=db.get(Agent, agent_id)
+        if cur is None: raise RegistryError(f"agent not found: {agent_id}")
+        if cur.status=="revoked" and not allow_revoked:
+            raise RegistryError("revoked agent cannot be modified; re-register instead")
+        raise RegistryConflict(agent_id, cur.revision, cur.status)
+    db.expire_all()
+    return db.get(Agent, agent_id)
+
 def _audit(db, action, agent_id, detail=None, actor="system"):
     db.add(AuditLog(actor=actor, action=action, agent_id=agent_id, detail=detail or {}))
 
@@ -82,10 +117,16 @@ def register_agent(db: Session, data: dict, actor="system") -> Agent:
     db.commit(); db.refresh(a)
     return a
 
-def update_agent(db: Session, agent_id: str, data: dict, actor="system") -> Agent:
-    a = db.get(Agent, agent_id)
-    if not a: raise RegistryError(f"agent not found: {agent_id}")
-    if a.status == "revoked": raise RegistryError("revoked agent cannot be updated; re-register instead")
+def update_agent(db: Session, agent_id: str, data: dict, actor="system", expected_revision=None) -> Agent:
+    data = dict(data)
+    if expected_revision is None:
+        expected_revision = data.pop("expected_revision", None)
+    else:
+        data.pop("expected_revision", None)
+    # validate before claiming so bad input does not bump revision
+    _pre = db.get(Agent, agent_id)
+    if not _pre: raise RegistryError(f"agent not found: {agent_id}")
+    db.expire_all()
     if "adapter_type" in data and data["adapter_type"] is not None and data["adapter_type"] not in ADAPTER_TYPES:
         raise RegistryError(f"unknown adapter_type: {data['adapter_type']}")
     if data.get("secret_ref") is not None:
@@ -94,9 +135,10 @@ def update_agent(db: Session, agent_id: str, data: dict, actor="system") -> Agen
             validate_secret_ref(data["secret_ref"])
         except ValueError as e:
             raise RegistryError(str(e))
+    a = _claim(db, agent_id, expected_revision)
     for k, v in data.items():
-        if v is not None: setattr(a, k, v)
-    a.revision += 1
+        if v is not None and k in ("display_name","provider","product_version","adapter_type","auth_method","secret_ref","scopes","limits","known_limits"):
+            setattr(a, k, v)
     try:
         _validate_agent_row(db, a)
     except Exception:
@@ -105,14 +147,17 @@ def update_agent(db: Session, agent_id: str, data: dict, actor="system") -> Agen
     db.commit(); db.refresh(a)
     return a
 
-def set_status(db: Session, agent_id: str, status: str, actor="system") -> Agent:
+def set_status(db: Session, agent_id: str, status: str, actor="system", expected_revision=None) -> Agent:
     if status not in AGENT_STATUSES: raise RegistryError(f"invalid status: {status}")
-    a = db.get(Agent, agent_id)
-    if not a: raise RegistryError(f"agent not found: {agent_id}")
-    # A revoked agent cannot be revived through the ordinary status path.
-    if a.status == "revoked" and status != "revoked":
+    _pre = db.get(Agent, agent_id)
+    if not _pre: raise RegistryError(f"agent not found: {agent_id}")
+    if _pre.status == "revoked" and status != "revoked":
         raise RegistryError("revoked agent cannot return to a live status via the status endpoint; re-register instead")
-    a.status = status; a.revision += 1
+    db.expire_all()
+    a = _claim(db, agent_id, expected_revision, allow_revoked=(status=="revoked"))
+    if a.status == "revoked" and status != "revoked":
+        db.rollback(); raise RegistryError("revoked agent cannot return to a live status via the status endpoint; re-register instead")
+    a.status = status
     if status != "healthy":
         # Invariant on every write path: leaving healthy clears
         # submit.verified in the same transaction (D-REV3-1).
@@ -129,24 +174,24 @@ def set_status(db: Session, agent_id: str, status: str, actor="system") -> Agent
     db.commit(); db.refresh(a)
     return a
 
-def disable_agent(db, agent_id, actor="system"): return set_status(db, agent_id, "disabled", actor)
-def revoke_agent(db, agent_id, actor="system"): return set_status(db, agent_id, "revoked", actor)
+def disable_agent(db, agent_id, actor="system", expected_revision=None): return set_status(db, agent_id, "disabled", actor, expected_revision)
+def revoke_agent(db, agent_id, actor="system", expected_revision=None): return set_status(db, agent_id, "revoked", actor, expected_revision)
 
 def _check_submit_invariant(status, caps):
     for c in caps:
         if c.get("name") == "submit" and c.get("verified") and status != "healthy":
             raise RegistryError("submit.verified=true requires status=healthy")
 
-def replace_capabilities(db: Session, agent_id: str, caps: list[dict], actor="system") -> Agent:
-    a = db.get(Agent, agent_id)
-    if not a: raise RegistryError(f"agent not found: {agent_id}")
-    if a.status == "revoked": raise RegistryError("revoked agent cannot be modified; re-register instead")
+def replace_capabilities(db: Session, agent_id: str, caps: list[dict], actor="system", expected_revision=None) -> Agent:
     validate_capabilities(caps)
-    _check_submit_invariant(a.status, caps)
+    a = _claim(db, agent_id, expected_revision)
+    try:
+        _check_submit_invariant(a.status, caps)
+    except Exception:
+        db.rollback(); raise
     for old in list(a.capabilities): db.delete(old)
     db.flush()
     for c in caps: db.add(AgentCapability(agent_id=agent_id, **c))
-    a.revision += 1
     try:
         _validate_agent_row(db, a)
     except Exception:
@@ -162,14 +207,6 @@ def list_agents(db: Session, status: str | None = None):
 
 def get_agent(db: Session, agent_id: str):
     return db.get(Agent, agent_id)
-
-class RegistryConflict(RegistryError):
-    """CAS conflict: expected revision/status no longer current."""
-    def __init__(self, agent_id, current_revision, current_status):
-        super().__init__(f"registry conflict for {agent_id}: current revision={current_revision} status={current_status}")
-        self.current_revision = current_revision
-        self.current_status = current_status
-
 
 def transition_agent(db: Session, agent_id: str, expected_revision: int,
                      expected_status: str, new_status: str,

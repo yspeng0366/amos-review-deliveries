@@ -37,6 +37,7 @@ class AgentCreate(BaseModel):
         return validate_secret_ref(v)
 
 class AgentUpdate(BaseModel):
+    expected_revision: int | None = None
     display_name: str | None = None
     provider: str | None = None
     product_version: str | None = None
@@ -53,6 +54,7 @@ class AgentUpdate(BaseModel):
         return validate_secret_ref(v)
 
 class StatusChange(BaseModel):
+    expected_revision: int | None = None
     status: str  # configured|healthy|degraded|disabled|revoked|unverified
     verified_at: str | None = None
 

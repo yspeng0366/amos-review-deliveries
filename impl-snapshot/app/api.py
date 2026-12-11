@@ -60,6 +60,10 @@ def ready(db: Session = Depends(get_db)):
 
 def _err(e):
     if isinstance(e, HTTPException): raise e
+    if isinstance(e, reg.RegistryConflict):
+        raise HTTPException(409, {"code": "registry_conflict",
+                                  "current_revision": e.current_revision,
+                                  "current_status": e.current_status})
     raise HTTPException(status_code=400, detail=str(e))
 
 AUTH = Depends(require_principal(["admin"], ["admin:tasks:read"]))
@@ -113,12 +117,12 @@ def revoke(agent_id: str, db: Session = Depends(get_db)):
 
 @app.post("/agents/{agent_id}/status", dependencies=[AUTH_AGENTS])
 def change_status(agent_id: str, body: StatusChange, db: Session = Depends(get_db)):
-    try: return agent_to_out(reg.set_status(db, agent_id, body.status))
+    try: return agent_to_out(reg.set_status(db, agent_id, body.status, expected_revision=body.expected_revision))
     except Exception as e: _err(e)
 
 @app.put("/agents/{agent_id}/capabilities", dependencies=[AUTH_AGENTS])
-def put_caps(agent_id: str, caps: list[CapabilityIn], db: Session = Depends(get_db)):
-    try: return agent_to_out(reg.replace_capabilities(db, agent_id, [c.model_dump() for c in caps]))
+def put_caps(agent_id: str, caps: list[CapabilityIn], expected_revision: int | None = Query(default=None), db: Session = Depends(get_db)):
+    try: return agent_to_out(reg.replace_capabilities(db, agent_id, [c.model_dump() for c in caps], expected_revision=expected_revision))
     except Exception as e: _err(e)
 
 @app.post("/agents/{agent_id}/transition", dependencies=[AUTH_AGENTS])
