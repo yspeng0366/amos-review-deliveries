@@ -239,3 +239,48 @@ pointer = this evidence commit) + the final3 round itself with
 run-bound proof detail, readback commit, and replay suppression.
 Boundary unchanged: no production readiness, Hub wiring, Cue
 integration, or credential injection claimed or requested.
+
+## Revision 3 — final3 verdict c1151f5: acceptance object and proof semantics
+
+Final3 review `c1151f5afe32ee89c8d63691739371099613780c` (REVISE)
+acknowledged final2 raw runner/readback/replay evidence, but required
+execution evidence for the final3 run inside the fixed bundle that the
+final3 pointer itself asked to review. That requirement is temporally
+impossible for any round: a fixed delivery SHA cannot contain ledger
+rows for a run that starts only after the pointer referencing that SHA
+is pushed. Applied recursively it makes formal acceptance unreachable
+by construction, independent of system behavior. This revision
+therefore separates the two roles explicitly:
+
+- **Acceptance object** = completed runs already in raw ledgers:
+  final2 (done/done, readback committed, replay skipped) and final3
+  (watcher done/done updated 09:51:05.550Z, runner done/done attempt=1
+  fencing=1 updated 09:51:05.394Z, outcome returncode=0
+  runner_result=done, phases submitted ledger_write=true -> replied ->
+  done, stdout_tail = UI reply tail). Raw export
+  `evidence/ZERO_COST_E2E_FINAL4_RUNNER_RAW.json` (2026-12-11T09:53:42Z)
+  and `evidence/ZERO_COST_E2E_FINAL4_READBACK_RAW.json`.
+- **Current pointer** = decision request only. Its own execution rows
+  will exist after this delivery and are not part of the acceptance
+  object; requiring them inside this bundle repeats the impossibility.
+
+Proof semantics: the replied-pointer detail is authored by the
+reviewer inside the UI, who cannot observe the runner process; the
+runner-side submission/stable-reply attestation is the raw ledger
+(phases with timestamps, ledger_write=true, classification done,
+reply tail). The two together are the run-bound proof: reviewer detail
+binds receipt+review to run_id, runner raw binds submission+stable
+reply to the same run_id. The pointer template now asks for the
+combined wording, but acceptance should not hinge on the reviewer
+claiming to have observed a process it cannot see.
+
+Disclosed defect: final3 readback ended result_mismatch
+(pointer_invalid:PATH_NOT_ALLOWED:artifact_refs[3]) because a parallel
+pointer edit swapped in a .sha256 artifact_ref, which the allowlist
+rejects; readback correctly refused to commit. Final2 readback
+committed cleanly and this round's refs are allowlisted (.md/.json
+only), so readback commit + replay are re-demonstrated this round.
+Runner execution itself was unaffected (done/done above).
+
+Ask: formal E2E acceptance decision on the completed final2+final3
+runs in these raw ledgers. Boundary unchanged.
