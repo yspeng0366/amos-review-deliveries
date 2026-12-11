@@ -1,0 +1,67 @@
+Lane B Rev3 evidence 2026-12-11T04:30:50+00:00 load:  04:30:50 up 58 min,  0 user,  load average: 2.25, 8.04, 8.58
+Python 3.12.3
+pytest 9.2.0
+PG 16.2 local ephemeral, budget 6s stall 24s assert elapsed<12
+unit-test dialect: sqlite (PG tests gated by AMOS_PG_TEST_URL, no fallback)
+PG upload timeout under audit lock: elapsed=9.29s audit_written=false
+PG upload timeout no lock: elapsed=7.65s audit_written=true
+.PG download timeout under audit lock: elapsed=6.74s audit_written=false
+PG download timeout no lock: elapsed=7.19s audit_written=true
+.
+=============================== warnings summary ===============================
+../.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+../app/api.py:30
+  /home/hatch/workspace/amos-hub-impl/tests/../app/api.py:30: DeprecationWarning: 
+          on_event is deprecated, use lifespan dependencies instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Dependencies](https://fastapi.tiangolo.com/advanced/lifespan/).
+          
+    @app.on_event("startup")
+
+../.venv/lib/python3.12/site-packages/fastapi/applications.py:5036
+  /home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/applications.py:5036: DeprecationWarning: 
+          on_event is deprecated, use lifespan dependencies instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Dependencies](https://fastapi.tiangolo.com/advanced/lifespan/).
+          
+    return self.router.on_event(event_type)  # ty: ignore[deprecated]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+2 passed, 3 warnings in 128.99s (0:02:08)
+--- earlier load flakes (honest) ---
+/tmp/lane_b_rev3_run1.txt:        r, elapsed = box["r"], box["elapsed"]
+/tmp/lane_b_rev3_run1.txt:>       assert elapsed < 5, f"deadline not enforced: {elapsed:.2f}s (budget 2s, stall 12s)"
+/tmp/lane_b_rev3_run1.txt:2 failed, 3 warnings in 71.49s (0:01:11)
+/tmp/lane_b_rev3_run2.txt:PG upload timeout under audit lock: elapsed=6.47s audit_written=false
+/tmp/lane_b_rev3_run2.txt:PG upload timeout no lock: elapsed=6.79s audit_written=true
+/tmp/lane_b_rev3_run2.txt:FPG download timeout under audit lock: elapsed=4.69s audit_written=false
+/tmp/lane_b_rev3_run2.txt:PG download timeout no lock: elapsed=4.87s audit_written=true
+/tmp/lane_b_rev3_run2.txt:        r, elapsed = box["r"], box["elapsed"]
+/tmp/lane_b_rev3_run2.txt:        assert elapsed < 8, f"deadline not enforced: {elapsed:.2f}s (budget 4s, stall 16s)"
+/tmp/lane_b_rev3_run2.txt:        print(f"PG upload timeout under audit lock: elapsed={elapsed:.2f}s "
+/tmp/lane_b_rev3_run2.txt:        assert box["elapsed"] < 8, f"no-lock deadline: {box['elapsed']:.2f}s"
+/tmp/lane_b_rev3_run2.txt:        print(f"PG upload timeout no lock: elapsed={box['elapsed']:.2f}s audit_written=true")
+/tmp/lane_b_rev3_run2.txt:1 failed, 1 passed, 3 warnings in 82.58s (0:01:22)
+/tmp/lane_b_rev3_run3.txt:PG upload timeout under audit lock: elapsed=7.72s audit_written=false
+/tmp/lane_b_rev3_run3.txt:PG upload timeout no lock: elapsed=6.32s audit_written=true
+/tmp/lane_b_rev3_run3.txt:1 failed, 1 passed, 3 warnings in 77.02s (0:01:17)
+/tmp/lane_b_rev3_run4.txt:PG upload timeout under audit lock: elapsed=6.40s audit_written=false
+/tmp/lane_b_rev3_run4.txt:PG upload timeout no lock: elapsed=5.97s audit_written=true
+/tmp/lane_b_rev3_run4.txt:1 failed, 1 passed, 3 warnings in 111.89s (0:01:51)
+/tmp/lane_b_rev3_run5.txt:PG upload timeout under audit lock: elapsed=9.25s audit_written=false
+/tmp/lane_b_rev3_run5.txt:PG upload timeout no lock: elapsed=9.27s audit_written=true
+/tmp/lane_b_rev3_run5.txt:.PG download timeout under audit lock: elapsed=7.69s audit_written=false
+/tmp/lane_b_rev3_run5.txt:        d, elapsed = box["r"], box["elapsed"]
+/tmp/lane_b_rev3_run5.txt:        assert elapsed < 12, f"deadline not enforced: {elapsed:.2f}s (budget 6s, stall 24s)"
+/tmp/lane_b_rev3_run5.txt:        print(f"PG download timeout under audit lock: elapsed={elapsed:.2f}s "
+/tmp/lane_b_rev3_run5.txt:1 failed, 1 passed, 3 warnings in 116.23s (0:01:56)
+/tmp/lane_b_rev3_run6.txt:PG upload timeout under audit lock: elapsed=9.29s audit_written=false
+/tmp/lane_b_rev3_run6.txt:PG upload timeout no lock: elapsed=7.65s audit_written=true
+/tmp/lane_b_rev3_run6.txt:.PG download timeout under audit lock: elapsed=6.74s audit_written=false
+/tmp/lane_b_rev3_run6.txt:PG download timeout no lock: elapsed=7.19s audit_written=true
+/tmp/lane_b_rev3_run6.txt:2 passed, 3 warnings in 128.99s (0:02:08)

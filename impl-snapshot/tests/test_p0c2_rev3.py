@@ -23,7 +23,9 @@ class FaultS3:
         self.objects = {}; self.uploads = {}; self.aborted = []
         self.mode = "normal"       # normal|stall_part|slow_parts|stall_get|trickle_get
         self.part_delay = 0.0
+        self.stall_seconds = 6.0  # configurable: Rev3 uses 12s >> budget
         self.lock = threading.Lock()
+        self.get_started = threading.Event()
         outer = self
         class H(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
@@ -67,7 +69,7 @@ class FaultS3:
             def do_PUT(self):
                 q, key = self._parts(); body = self._body()
                 if outer.mode == "stall_part":
-                    time.sleep(6)  # client must abort at its deadline
+                    time.sleep(outer.stall_seconds)  # client must abort at its deadline
                 elif outer.mode == "slow_parts":
                     time.sleep(outer.part_delay)
                 with outer.lock:
@@ -76,9 +78,10 @@ class FaultS3:
                         up["parts"][int(q["partNumber"])] = body
                 self._send(200, b"", {"ETag": f'"{q.get("partNumber", "1")}"'})
             def do_GET(self):
+                outer.get_started.set()
                 q, key = self._parts()
                 if outer.mode == "stall_get":
-                    time.sleep(6)
+                    time.sleep(outer.stall_seconds)
                     return self._send(200, outer.objects.get(key, b""))
                 data = outer.objects.get(key)
                 if data is None:
