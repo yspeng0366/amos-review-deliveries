@@ -75,3 +75,9 @@
 - 最小化脱敏：删除 Rev5 宽导出 `cue_provider_raw_redacted.json`（含无关历史与签名 URL，已从仓内移除并在此披露）；新导出仅事件索引（id/type/时间/指纹）与 marker 事件，无消息正文、无 URL、无无关历史。
 - 授权来源引用补入 `parallel/CUE_AUTHORIZATION_RECORD.md`（对话 ID、用户原话、时间戳）；复审通道可见性限制明示。
 - 生产不变、不重复注入。
+
+## Revision 8（复审 Rev7-r1 补齐）
+
+- 分页链可审计：`evidence/cue_provider_paginated_minimal.json` 更新为游标链版——13 页每页 input_cursor_sha256 与上页 returned_next_cursor_sha256 链接、request_id/状态/字节/原始 sha256、每页 event_ids 全集可复算 614 去重；marker 全史恰 user 1 + assistant 1。
+- task.list 口径更正：20 条为分页首屏（has_more=true），不作账号级穷尽证明；绑定任务身份以 agent.list+task.detail 为准。
+- 授权源：仍为 Muse 对话用户原话引用（见授权记录）；复审通道不可见原对话，请求限定验收或由用户在复审对话直接确认。生产不变、不重复注入。
