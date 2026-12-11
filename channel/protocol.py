@@ -34,8 +34,12 @@ def validate_envelope(env):
         raise ProtocolError("nonce format")
     if not re.match(r"^[0-9a-f]{64}$",env["signature"]): raise ProtocolError("signature format")
     if len(env["id"])>128 or len(env["idempotency_key"])>128: raise ProtocolError("id too long")
-    try: datetime.datetime.fromisoformat(env["created_at"].replace("Z","+00:00"))
+    for f in ("id","idempotency_key"):
+        if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*$",env[f]):
+            raise ProtocolError(f"{f} charset")
+    try: _ts=datetime.datetime.fromisoformat(env["created_at"].replace("Z","+00:00"))
     except Exception: raise ProtocolError("created_at not ISO8601")
+    if _ts.tzinfo is None: raise ProtocolError("created_at must carry timezone")
     if not isinstance(env["payload"],dict): raise ProtocolError("payload")
     p=env["payload"]
     extra_p=set(p)-PAYLOAD_FIELDS[env["kind"]]
@@ -44,9 +48,9 @@ def validate_envelope(env):
         _req(p,["verdict","delivery_sha"])
         if not isinstance(p["verdict"],str) or p["verdict"] not in VERDICTS: raise ProtocolError("verdict enum")
         if not isinstance(p["delivery_sha"],str) or not SHA_RE.match(p["delivery_sha"]): raise ProtocolError("delivery_sha format")
-        if not isinstance(p.get("blockers",[]),list): raise ProtocolError("blockers type")
+        if not isinstance(p.get("blockers",[]),list) or len(p.get("blockers",[]))>100: raise ProtocolError("blockers type/count")
         for b in p.get("blockers",[]):
-            if not isinstance(b,str) or not re.match(r"^[A-Z][A-Z0-9_-]*$",b): raise ProtocolError("blocker id format")
+            if not isinstance(b,str) or len(b)>64 or not re.match(r"^[A-Z][A-Z0-9_-]*$",b): raise ProtocolError("blocker id format")
     if env["kind"] in ("task","delivery","result"):
         _req(p,["objective"] if env["kind"]=="task" else ["summary"])
         _f="objective" if env["kind"]=="task" else "summary"
@@ -69,6 +73,13 @@ class Channel:
         self.db=sqlite3.connect(db,timeout=30,isolation_level=None)
         self.db.execute("PRAGMA journal_mode=WAL"); self.db.execute("PRAGMA busy_timeout=30000")
         self.db.execute("CREATE TABLE IF NOT EXISTS ledger(seq INTEGER PRIMARY KEY,hash TEXT,prev TEXT,nonce TEXT UNIQUE,idem TEXT UNIQUE,body TEXT)")
+        cols=[r[1] for r in self.db.execute("PRAGMA table_info(ledger)")]
+        if "env_id" not in cols:
+            self.db.execute("ALTER TABLE ledger ADD COLUMN env_id TEXT")
+            for seq,body in self.db.execute("SELECT seq,body FROM ledger").fetchall():
+                self.db.execute("UPDATE ledger SET env_id=? WHERE seq=?",
+                                (json.loads(body).get("id"),seq))
+        self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS ledger_env_id ON ledger(env_id)")
     def _authenticate(self,env):
         key=self.keys.get(env["actor"])
         if not key: raise ProtocolError("unauthenticated actor: no key")
@@ -86,13 +97,17 @@ class Channel:
                 self.db.execute("COMMIT")
                 if content_hash(json.loads(row[1]))==h: return {"status":"replay_ok","hash":row[0]}
                 raise ProtocolError("idempotency_key reuse with different content")
+            dup=self.db.execute("SELECT body FROM ledger WHERE env_id=?",(env["id"],)).fetchone()
+            if dup:
+                self.db.execute("ROLLBACK")
+                raise ProtocolError("envelope id reuse with different content (immutable task identity)")
             if self.db.execute("SELECT 1 FROM ledger WHERE nonce=?",(env["nonce"],)).fetchone():
                 self.db.execute("ROLLBACK"); raise ProtocolError("nonce replay")
             prev=self.db.execute("SELECT hash FROM ledger ORDER BY seq DESC LIMIT 1").fetchone()
             prev=prev[0] if prev else "0"*64
             chain=hashlib.sha256((prev+h).encode()).hexdigest()
-            self.db.execute("INSERT INTO ledger(hash,prev,nonce,idem,body) VALUES(?,?,?,?,?)",
-                (chain,prev,env["nonce"],env["idempotency_key"],canonical(env).decode()))
+            self.db.execute("INSERT INTO ledger(hash,prev,nonce,idem,body,env_id) VALUES(?,?,?,?,?,?)",
+                (chain,prev,env["nonce"],env["idempotency_key"],canonical(env).decode(),env["id"]))
             self.db.execute("COMMIT")
         except ProtocolError: raise
         except sqlite3.IntegrityError as e:

@@ -12,7 +12,7 @@ held only by anchor writer + verifier service; ledger writer need not hold
 it. Independent permission domain = remote ref protection on
 channel-anchor (hosting-side config, documented, not claimed here).
 """
-import json,os,subprocess,sys
+import json,os,re,subprocess,sys
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from protocol import ProtocolError
 ANCHOR_REF="refs/heads/channel-anchor"
@@ -41,11 +41,20 @@ def read_anchor(repo,rel_path,ref=None):
     if r.returncode!=0: raise ProtocolError("anchor file missing at remote ref (fail closed)")
     try: cp=json.loads(r.stdout)
     except Exception: raise ProtocolError("anchor malformed (fail closed)")
-    if not isinstance(cp.get("seq"),int) or not isinstance(cp.get("hash"),str):
-        raise ProtocolError("anchor malformed fields (fail closed)")
+    _validate_checkpoint(cp)
     return cp
 
+def _validate_checkpoint(cp):
+    if not isinstance(cp,dict): raise ProtocolError("anchor malformed (fail closed)")
+    seq=cp.get("seq")
+    if isinstance(seq,bool) or not isinstance(seq,int) or seq<0:
+        raise ProtocolError("anchor malformed seq (fail closed)")
+    for f in ("hash","signature"):
+        if not isinstance(cp.get(f),str) or not re.match(r"^[0-9a-f]{64}$",cp[f]):
+            raise ProtocolError(f"anchor malformed {f} (fail closed)")
+
 def push_anchor(repo,rel_path,checkpoint,branch=None,retries=5):
+    _validate_checkpoint(checkpoint)
     body=json.dumps(checkpoint,sort_keys=True)
     for _ in range(retries):
         head=_fetch_anchor(repo)

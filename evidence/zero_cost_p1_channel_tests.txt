@@ -1,0 +1,31 @@
+date=2026-12-11T07:44:27+00:00
+Python 3.12.3
+pytest 9.2.0
+cmd: pytest channel/tests/ -q (Rev1-5 + P1 reliability)
+......................................                                   [100%]
+=============================== warnings summary ===============================
+channel/tests/test_channel_rev3.py::test_multi_watcher_single_winner
+  /home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/_pytest/threadexception.py:54: PytestUnhandledThreadExceptionWarning: Exception in thread Thread-20 (run)
+  
+  Traceback (most recent call last):
+    File "/usr/lib/python3.12/threading.py", line 1073, in _bootstrap_inner
+      self.run()
+    File "/usr/lib/python3.12/threading.py", line 1010, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/hatch/workspace/amos-parallel/zero-c-deliv/channel/tests/test_channel_rev3.py", line 52, in run
+      w=Watcher(str(inbox),str(outbox),db,KEYS,ex,owner=owner,lease_seconds=5)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/home/hatch/workspace/amos-parallel/zero-c-deliv/channel/tests/../watcher.py", line 57, in __init__
+      self.channel=Channel(db,keys=keys,checkpoint_key=checkpoint_key)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/home/hatch/workspace/amos-parallel/zero-c-deliv/channel/tests/../protocol.py", line 78, in __init__
+      self.db.execute("ALTER TABLE ledger ADD COLUMN env_id TEXT")
+  sqlite3.OperationalError: duplicate column name: env_id
+  
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+38 passed, 1 warning in 13.62s
+EXIT=0

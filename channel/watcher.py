@@ -99,11 +99,11 @@ class Watcher:
         self.db.execute("BEGIN IMMEDIATE")
         try:
             cur=self.db.execute(
-                "UPDATE jobs SET state=?,result=COALESCE(?,result) WHERE name=? AND content_hash=? AND owner=? AND fencing=? AND state IN (%s)"
+                "UPDATE jobs SET state=?,result=COALESCE(?,result) WHERE name=? AND content_hash=? AND owner=? AND fencing=? AND lease_until>? AND state IN (%s)"
                 % ",".join("?"*len(self._LEGAL[state])),
-                (state,result,name,chash,self.owner,fencing,*sorted(self._LEGAL[state])))
+                (state,result,name,chash,self.owner,fencing,time.time(),*sorted(self._LEGAL[state])))
             if cur.rowcount!=1:
-                self.db.execute("ROLLBACK"); raise ProtocolError("fencing: stale watcher")
+                self.db.execute("ROLLBACK"); raise ProtocolError("fencing: stale watcher or expired lease")
             self.db.execute("COMMIT")
         except ProtocolError: raise
         except Exception:
