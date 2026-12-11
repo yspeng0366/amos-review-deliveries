@@ -1,29 +1,21 @@
 {
   "artifact_refs": [
     "parallel/STAGE2_PG_MULTI_INSTANCE_REPORT.md",
-    "evidence/stage2_pg_matrix.txt",
-    "evidence/stage2_multi_instance.txt",
-    "evidence/MANIFEST_STAGE2.sha256"
+    "evidence/stage2_run_binding.txt",
+    "evidence/MANIFEST_STAGE2_REV2.sha256",
+    "evidence/stage2_teardown_supplement.txt"
   ],
-  "attempt": 1,
-  "delivery_sha": "b4561b3a4799bddaedd8c683d728de8c3382fdf4",
+  "attempt": 0,
+  "delivery_sha": "ce174b42f725cd8d02d46641cdb0a4c2a391a5cd",
   "last_error": null,
-  "requested_at": "2026-12-11T12:50:29Z",
-  "result_ref": "REVIEWS/stage2-pg-multi-instance-20261211-r1-run-stage2-pg-multi-instance-20261211-r1-1.md",
-  "review_commit_sha": "d4d510b8da896d546900294408ce51dad5fa0d58",
-  "review_round": 1,
-  "run_id": "run-stage2-pg-multi-instance-20261211-r1-1",
+  "requested_at": "2026-12-11T13:19:40Z",
+  "result_ref": "REVIEWS/stage2-pg-multi-instance-20261211-r2-run-stage2-pg-multi-instance-20261211-r2-1.md",
+  "review_commit_sha": null,
+  "review_round": 2,
+  "run_id": "run-stage2-pg-multi-instance-20261211-r2-1",
   "schema_version": "1.1",
-  "status": "replied",
-  "submission": {
-    "phase": "submitted",
-    "attempt_id": "run-stage2-pg-multi-instance-20261211-r1-1",
-    "evidence": {
-      "kind": "ui_confirmed",
-      "at": "2026-12-11T13:03:40Z",
-      "detail": "The resident AMOS runner submitted this run_id pointer text into this ChatGPT UI conversation; the composer cleared, confirming submission; generation completed with a stable reply, and this review is that reply."
-    }
-  },
+  "status": "pending",
+  "submission": null,
   "task_id": "stage2-pg-multi-instance-20261211",
-  "updated_at": "2026-12-11T13:03:40Z"
+  "updated_at": "2026-12-11T13:19:40Z"
 }
