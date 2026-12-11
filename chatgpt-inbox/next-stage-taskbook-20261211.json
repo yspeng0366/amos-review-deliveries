@@ -1,7 +1,5 @@
 {
-  "artifact_refs": [
-    "parallel/NEXT_STAGE_REQUEST_20261211.md"
-  ],
+  "artifact_refs": ["parallel/NEXT_STAGE_REQUEST_20261211.md"],
   "attempt": 1,
   "delivery_sha": "81872858d914f988219f0b4f9c4b5f760bca6b7c",
   "last_error": null,
@@ -11,7 +9,7 @@
   "review_round": 1,
   "run_id": "run-next-stage-taskbook-20261211-r1-1",
   "schema_version": "1.1",
-  "status": "committed",
+  "status": "replied",
   "submission": {
     "phase": "submitted",
     "attempt_id": "run-next-stage-taskbook-20261211-r1-1",
@@ -22,5 +20,5 @@
     }
   },
   "task_id": "next-stage-taskbook-20261211",
-  "updated_at": "2026-12-11T10:56:45Z"
+  "updated_at": "2026-12-11T10:57:02Z"
 }
