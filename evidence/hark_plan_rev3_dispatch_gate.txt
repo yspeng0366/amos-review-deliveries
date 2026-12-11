@@ -1,0 +1,9 @@
+command: python3 ~/workspace/custom-skills/mechanical-gates/scripts/dispatch-gate.py <dispatch_input> --kind=publish
+script_sha256: 8603e2543719aed3e2795fb44fe5bc6cd153beecfd89f475bb94431f7fd4a15f
+python: Python 3.12.3
+host: Linux 7.0.0-56-generic x86_64
+started_at: 2026-12-11T19:22:34Z
+PASS  /home/hatch/workspace/goals/amos-multi-agent-hub-and-cue-integration/hidden_files/hark-plan-rev3-dispatch-20261212.md（sha256:13e0027bd52f，五段齐全、无凭据形态、只读/执行已分开）
+dispatch-gate: PASS，可以发送/落盘
+exit=0
+scope: PASS 仅许可本轮方案材料提交与送审，不构成阶段A登录或标记派发授权

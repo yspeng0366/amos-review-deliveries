@@ -1,0 +1,3 @@
+parallel/HARK_LIVE_VERIFY_PLAN_REV3_20261212.md: OK
+evidence/hark_plan_rev3_dispatch_input.md: OK
+evidence/hark_plan_rev3_dispatch_gate.txt: OK
