@@ -1,23 +1,31 @@
 {
- "schema_version": "1.1",
- "task_id": "hark-live-verify-plan-20261212",
- "delivery_sha": "7d73487cb591a27b70594361e44c44fac23d9a6a",
- "review_round": 4,
- "artifact_refs": [
-  "parallel/HARK_LIVE_VERIFY_PLAN_REV4_20261212.md",
-  "evidence/MANIFEST_HARK_LIVE_VERIFY_PLAN_REV4_20261212.sha256",
-  "evidence/hark_live_verify_plan_rev4_20261212_hashcheck.txt",
-  "evidence/hark_plan_rev4_dispatch_input.md",
-  "evidence/hark_plan_rev4_dispatch_gate.txt",
-  "evidence/dispatch_gate_script_snapshot.py"
- ],
- "requested_at": "2026-12-11T19:33:35Z",
- "status": "pending",
- "attempt": 0,
- "run_id": null,
- "result_ref": null,
- "review_commit_sha": null,
- "submission": null,
- "last_error": null,
- "updated_at": "2026-12-11T19:33:35Z"
+  "schema_version": "1.1",
+  "task_id": "hark-live-verify-plan-20261212",
+  "delivery_sha": "7d73487cb591a27b70594361e44c44fac23d9a6a",
+  "review_round": 4,
+  "artifact_refs": [
+    "parallel/HARK_LIVE_VERIFY_PLAN_REV4_20261212.md",
+    "evidence/MANIFEST_HARK_LIVE_VERIFY_PLAN_REV4_20261212.sha256",
+    "evidence/hark_live_verify_plan_rev4_20261212_hashcheck.txt",
+    "evidence/hark_plan_rev4_dispatch_input.md",
+    "evidence/hark_plan_rev4_dispatch_gate.txt",
+    "evidence/dispatch_gate_script_snapshot.py"
+  ],
+  "requested_at": "2026-12-11T19:34:51Z",
+  "status": "replied",
+  "attempt": 1,
+  "run_id": "run-hark-live-verify-plan-20261212-r4-1",
+  "result_ref": "REVIEWS/hark-live-verify-plan-20261212-r4-run-hark-live-verify-plan-20261212-r4-1.md",
+  "review_commit_sha": "b621cbb765986095469cf0489cadef045ec3313e",
+  "submission": {
+    "phase": "submitted",
+    "attempt_id": "run-hark-live-verify-plan-20261212-r4-1",
+    "evidence": {
+      "kind": "ui_confirmed",
+      "at": "2026-12-11T19:34:51Z",
+      "detail": "The resident AMOS runner submitted this run_id pointer text into this ChatGPT UI conversation; the composer cleared, confirming submission; generation completed with a stable reply, and this review is that reply."
+    }
+  },
+  "last_error": null,
+  "updated_at": "2026-12-11T19:34:51Z"
 }
