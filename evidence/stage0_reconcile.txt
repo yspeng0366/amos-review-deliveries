@@ -1,0 +1,29 @@
+Stage0 reconcile raw output 2026-12-11
+12fa767 OK
+d3b910e OK
+87873ad OK
+95c77e7 OK
+261921c OK
+4816a49 OK
+b226f2b OK
+ae06705 OK
+3962d1a OK
+665ca1c OK
+23f930b OK
+ac3da9e OK
+d0973ca OK
+d1d3be4 OK
+29a1149 OK
+parallel/CUE_READINESS_REPORT.md: OK
+evidence/cue_readiness_tests.txt: OK
+lane-d/amos-cue-inject.sh: OK
+lane-d/amos-cue-verify.py: OK
+impl-snapshot/app/adapters/manus_cue.py: OK
+orchestration/bounded.py: OK
+orchestration/test_bounded.py: OK
+orchestration/adapter_contract.py: OK
+orchestration/test_adapter_contract.py: OK
+parallel/P2_BOUNDED_ORCHESTRATION_REPORT.md: OK
+evidence/p2_rev2_tests.txt: OK
+evidence/p2_rev2_red_on_old.txt: OK
+historical suites: not rerun in Stage 0 (no code change); counts are deliverer-reported with raw outputs in evidence/
