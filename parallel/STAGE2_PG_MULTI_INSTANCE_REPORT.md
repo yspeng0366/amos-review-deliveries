@@ -56,3 +56,7 @@
 - app/gateway_shared.py（修复后）`3a1ad0ed9273c52a9701620391a6df8ed15e07ba46cdf4c51f5a6f0517669786`
 - migrations/env.py（修复后）`7f97f7cbb4cab5d2d3ebd6c0f487b04b618db900f091e94f0fbd2d73d5143108`
 - tests/test_stage2_pg_multi_instance.py `681e29b86cb608a981c4b739c718e67393059cf73e0679d61786611900ea1731`
+
+## Revision 2（关 S2-R1-1/S2-R1-2，verdict d4d510b）
+- 执行绑定：source commit `766a598cc3c3027ad414552d191ba9decf5f680e`（amos-frr-wt），执行时工作树仅三处 Stage2 改动（gateway_shared/migrations env/新测试，哈希见 manifest）；完整 manifest `evidence/MANIFEST_STAGE2_REV2.sha256`（68 条：app 全量、migrations 全量、18 个执行测试文件含六 PG 矩阵模块与 test_multi_replica、integration_pg 源）；每 raw log 映射见 `evidence/stage2_run_binding.txt`。原始 raw 未改写。
+- Teardown 补充：`evidence/stage2_teardown_supplement.txt`，`test ! -e /tmp/amos-stage2-pg` exit=0。

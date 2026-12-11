@@ -1,0 +1,16 @@
+Stage2 Rev2 run binding (supplemental, original raw logs preserved unchanged)
+run_id: run-stage2-pg-multi-instance-20261211-r1-1 (r1) / r2 review of same execution
+delivery_sha_r1: b4561b3a4799bddaedd8c683d728de8c3382fdf4
+source_repo: amos-hub-impl worktree amos-frr-wt
+source_commit: 766a598cc3c3027ad414552d191ba9decf5f680e
+working_tree_at_execution: clean except exactly three Stage2 changes, all pinned in manifest:
+  M app/gateway_shared.py (sha256 3a1ad0ed9273c52a9701620391a6df8ed15e07ba46cdf4c51f5a6f0517669786)
+  M migrations/env.py (sha256 7f97f7cbb4cab5d2d3ebd6c0f487b04b618db900f091e94f0fbd2d73d5143108)
+  ?? tests/test_stage2_pg_multi_instance.py (sha256 681e29b86cb608a981c4b739c718e67393059cf73e0679d61786611900ea1731)
+complete_manifest: evidence/MANIFEST_STAGE2_REV2.sha256 sha256=e842754965bcac6e6c5596d6dbc8b2ba018221f5ff277319c191809072198a32 (68 entries: all app/*.py, migrations/**/*.py, 18 executed test files incl. six PG matrix modules + test_multi_replica + regression set, integration_pg source)
+log_mapping:
+  evidence/stage2_pg_matrix.txt -> source_commit above + manifest above; 27 passed EXIT=0
+  evidence/stage2_integration_pg.txt -> source_commit + manifest + stage2/integration_pg/test_integration_validation.py (in manifest); 2 passed EXIT=0
+  evidence/stage2_multi_instance.txt -> source_commit + manifest (incl. tests/test_multi_replica.py); 17 passed EXIT=0
+  evidence/stage2_regression.txt -> source_commit + manifest; 66 passed EXIT=0
+  evidence/teardown.txt + evidence/stage2_teardown_supplement.txt -> disposable PG teardown
