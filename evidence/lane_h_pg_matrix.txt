@@ -1,0 +1,8 @@
+Lane H PG full matrix rerun 2026-12-11
+impl HEAD 27ba32d4867c89fd646a6d7f5cc95e9473a031f4 (worktree /tmp/amos-h)
+PG: shared instance port 54330 (own instance blocked: /tmp tmpfs 95% full, initdb no space)
+3 failed, 9 passed, 3 warnings, 14 errors in 654.51s
+FAILED test_p0c2_postgres migration_and_scenarios
+FAILED test_p0c2_pg_bound upload/download timeout audit bounded (2)
+ERROR test_postgres_integration x14 (AMOS_PG_TEST_URL db name must end _test; shared instance)
+Conclusion: PG PARTIAL, CI BLOCKED unchanged. Non-production, no prod change.
