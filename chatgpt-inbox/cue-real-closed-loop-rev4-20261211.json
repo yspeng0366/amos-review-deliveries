@@ -8,17 +8,25 @@
     "evidence/cue_l1_l3_raw.txt",
     "evidence/MANIFEST_CUE_CLOSED_LOOP.sha256"
   ],
-  "attempt": 0,
+  "attempt": 1,
   "delivery_sha": "55f8a1a5eba7e2227ecade9d2f6df9f3bd11da76",
   "last_error": null,
   "requested_at": "2026-12-11T13:03:39Z",
-  "result_ref": null,
+  "result_ref": "REVIEWS/cue-real-closed-loop-rev4-20261211-r1-run-cue-real-closed-loop-rev4-20261211-r1-1.md",
   "review_round": 1,
-  "run_id": null,
+  "run_id": "run-cue-real-closed-loop-rev4-20261211-r1-1",
   "schema_version": "1.1",
-  "status": "pending",
-  "submission": null,
+  "status": "replied",
+  "submission": {
+    "phase": "submitted",
+    "attempt_id": "run-cue-real-closed-loop-rev4-20261211-r1-1",
+    "evidence": {
+      "kind": "ui_confirmed",
+      "at": "2026-12-11T13:06:25Z",
+      "detail": "The resident AMOS runner submitted this run_id pointer text into this ChatGPT UI conversation; the composer cleared, confirming submission; generation completed with a stable reply, and this review is that reply."
+    }
+  },
   "task_id": "cue-real-closed-loop-rev4-20261211",
-  "updated_at": "2026-12-11T13:03:39Z",
-  "review_commit_sha": null
+  "updated_at": "2026-12-11T13:06:25Z",
+  "review_commit_sha": "a85e158b1b8dd24e73adfcfdebfbd08e376ef13f"
 }
