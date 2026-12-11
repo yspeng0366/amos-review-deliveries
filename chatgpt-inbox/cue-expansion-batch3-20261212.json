@@ -3,13 +3,12 @@
     "parallel/CUE_EXPANSION_BATCH3_REPORT.md",
     "evidence/MANIFEST_CUE_EXPANSION_BATCH3.sha256",
     "evidence/cue_expansion_batch3_ledger.json",
-    "evidence/cue_expansion_batch3_confirmations.md",
-    "evidence/cue_expansion_batch3_orchestrator.log"
+    "evidence/cue_expansion_batch3_confirmations.md"
   ],
   "attempt": 0,
   "delivery_sha": "dd2c646df716624f950bcc8622dc19de8ecccdeb",
   "last_error": null,
-  "requested_at": "2026-12-11T17:14:38Z",
+  "requested_at": "2026-12-11T17:23:10Z",
   "result_ref": null,
   "review_commit_sha": null,
   "review_round": 1,
@@ -18,5 +17,5 @@
   "status": "pending",
   "submission": null,
   "task_id": "cue-expansion-batch3-20261212",
-  "updated_at": "2026-12-11T17:14:38Z"
+  "updated_at": "2026-12-11T17:23:10Z"
 }
