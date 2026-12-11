@@ -1,0 +1,11 @@
+ amos_h3_test
+ amos_integration_test
+ amos_stage2_test
+ amos_stage2_probe_test
+ amos_stage2_startup_test
+ amos_stage2_mig_test
+
+waiting for server to shut down.... done
+server stopped
+stop_exit=0
+port 54339 closed

@@ -1,0 +1,33 @@
+date=2026-12-11T12:42:45+00:00
+Python 3.12.3
+pytest 9.2.0
+PG: PostgreSQL 16.2 pgserver-0.1.4 bundled binaries, fresh isolated instance 127.0.0.1:54339 UTF8 trust, synthetic data only
+cmd: AMOS_PG_TEST_URL=postgresql+psycopg://postgres@127.0.0.1:54339/amos_h3_test AMOS_STAGE2_PG_DSN=postgresql://postgres@127.0.0.1:54339/amos_stage2_test AMOS_STAGE2_PG_ADMIN_DSN=postgresql://postgres@127.0.0.1:54339/postgres pytest -v tests/test_multi_replica.py tests/test_stage2_pg_multi_instance.py
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/hatch/workspace/amos-frr-wt/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/hatch/workspace/amos-frr-wt
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collecting ... collected 17 items
+
+tests/test_multi_replica.py::test_two_replicas_one_gateway PASSED        [  5%]
+tests/test_multi_replica.py::test_limiter_concurrent_exact PASSED        [ 11%]
+tests/test_multi_replica.py::test_limiter_capacity_race_distinct_new_keys PASSED [ 17%]
+tests/test_multi_replica.py::test_limiter_capacity_race_multikey_no_partial PASSED [ 23%]
+tests/test_stage2_pg_multi_instance.py::test_concurrent_session_create_single_owner PASSED [ 29%]
+tests/test_stage2_pg_multi_instance.py::test_concurrent_emit_seq_unique_complete PASSED [ 35%]
+tests/test_stage2_pg_multi_instance.py::test_session_delete_vs_emit_never_resurrects PASSED [ 41%]
+tests/test_stage2_pg_multi_instance.py::test_concurrent_oauth_code_pop_exactly_once PASSED [ 47%]
+tests/test_stage2_pg_multi_instance.py::test_concurrent_refresh_exactly_one_winner PASSED [ 52%]
+tests/test_stage2_pg_multi_instance.py::test_concurrent_claim_single_owner PASSED [ 58%]
+tests/test_stage2_pg_multi_instance.py::test_duplicate_claim_submission_idempotent PASSED [ 64%]
+tests/test_stage2_pg_multi_instance.py::test_duplicate_task_submission_unique PASSED [ 70%]
+tests/test_stage2_pg_multi_instance.py::test_lease_expiry_reclaim_fencing PASSED [ 76%]
+tests/test_stage2_pg_multi_instance.py::test_concurrent_pgbackend_startup_fresh_db PASSED [ 82%]
+tests/test_stage2_pg_multi_instance.py::test_concurrent_migration_fresh_db PASSED [ 88%]
+tests/test_stage2_pg_multi_instance.py::test_gateway_process_restart_session_survives PASSED [ 94%]
+tests/test_stage2_pg_multi_instance.py::test_disconnect_recovery_terminate_backends PASSED [100%]
+
+============================= 17 passed in 11.39s ==============================
+EXIT=0

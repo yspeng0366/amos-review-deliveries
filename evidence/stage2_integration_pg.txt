@@ -1,0 +1,40 @@
+date=2026-12-11T12:42:40+00:00
+Python 3.12.3
+pytest 9.2.0
+PG: PostgreSQL 16.2 pgserver-0.1.4 bundled binaries, fresh isolated instance 127.0.0.1:54339 UTF8 trust, synthetic data only
+cmd: pytest -v ~/workspace/amos-stage2-run/integration_pg/test_integration_validation.py (PG conftest variant, db=amos_integration_test)
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/hatch/workspace/amos-frr-wt/.venv/bin/python
+rootdir: /home/hatch/workspace
+plugins: anyio-4.16.0
+collecting ... collected 2 items
+
+../amos-stage2-run/integration_pg/test_integration_validation.py::test_full_chain_gateway_to_hub_to_artifact PASSED [ 50%]
+../amos-stage2-run/integration_pg/test_integration_validation.py::test_cancel_and_lease_expiry_paths PASSED [100%]
+
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /home/hatch/workspace/amos-frr-wt/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+app/api.py:39
+  /home/hatch/workspace/amos-frr-wt/app/api.py:39: DeprecationWarning: 
+          on_event is deprecated, use lifespan dependencies instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Dependencies](https://fastapi.tiangolo.com/advanced/lifespan/).
+          
+    @app.on_event("startup")
+
+.venv/lib/python3.12/site-packages/fastapi/applications.py:5036
+  /home/hatch/workspace/amos-frr-wt/.venv/lib/python3.12/site-packages/fastapi/applications.py:5036: DeprecationWarning: 
+          on_event is deprecated, use lifespan dependencies instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Dependencies](https://fastapi.tiangolo.com/advanced/lifespan/).
+          
+    return self.router.on_event(event_type)  # ty: ignore[deprecated]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 2 passed, 3 warnings in 2.65s =========================
+EXIT=0

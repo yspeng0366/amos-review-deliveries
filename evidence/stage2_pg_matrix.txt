@@ -1,0 +1,67 @@
+date=2026-12-11T12:39:38+00:00
+Python 3.12.3
+pytest 9.2.0
+PG: PostgreSQL 16.2 pgserver-0.1.4 bundled binaries, fresh isolated instance 127.0.0.1:54339 UTF8 trust, synthetic data only
+cmd: AMOS_PG_ADMIN_URL=postgresql+psycopg://postgres@127.0.0.1:54339/postgres AMOS_PG_TEST_URL=postgresql+psycopg://postgres@127.0.0.1:54339/amos_h3_test AMOS_PG_TEST_ALLOW_RESET=YES AMOS_ALLOW_DESTRUCTIVE_TEST_DB=1 pytest -v tests/test_postgres_integration.py tests/test_p0b_postgres.py tests/test_p0c_postgres.py tests/test_p0c2_postgres.py tests/test_p0c2_pg_bound.py tests/test_pg12_crash_recovery.py
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/hatch/workspace/amos-frr-wt/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/hatch/workspace/amos-frr-wt
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collecting ... collected 27 items
+
+tests/test_postgres_integration.py::test_pg_is_really_postgres PASSED    [  3%]
+tests/test_postgres_integration.py::test_pg_tables_and_columns_match_models PASSED [  7%]
+tests/test_postgres_integration.py::test_pg_registry_crud_and_audit PASSED [ 11%]
+tests/test_postgres_integration.py::test_pg_unique_constraint_and_fk_cascade PASSED [ 14%]
+tests/test_postgres_integration.py::test_pg_manual_handoff_store_roundtrip PASSED [ 18%]
+tests/test_postgres_integration.py::test_pg_migration_003_turns_dispatches_lifecycle PASSED [ 22%]
+tests/test_postgres_integration.py::test_pg_migration_002_task_tables_lifecycle PASSED [ 25%]
+tests/test_postgres_integration.py::test_guard_rejects_non_test_database_name PASSED [ 29%]
+tests/test_postgres_integration.py::test_guard_rejects_without_explicit_confirmation PASSED [ 33%]
+tests/test_postgres_integration.py::test_guard_accepts_confirmed_test_database PASSED [ 37%]
+tests/test_postgres_integration.py::test_guard_error_contains_no_credential_material PASSED [ 40%]
+tests/test_postgres_integration.py::test_db_name_extraction_only_returns_name PASSED [ 44%]
+tests/test_postgres_integration.py::test_db_name_extraction_malformed_url_returns_empty PASSED [ 48%]
+tests/test_postgres_integration.py::test_pg_concurrent_dispatch_single_submit PASSED [ 51%]
+tests/test_postgres_integration.py::test_pg_takeover_race_stale_worker_rejected PASSED [ 55%]
+tests/test_postgres_integration.py::test_pg_token_rejections PASSED      [ 59%]
+tests/test_postgres_integration.py::test_pg_no_row_lock_held_during_remote_call PASSED [ 62%]
+tests/test_postgres_integration.py::test_pg_turn_isolation_concurrent PASSED [ 66%]
+tests/test_postgres_integration.py::test_pg_lock_renew_and_steal_race PASSED [ 70%]
+tests/test_postgres_integration.py::test_pg_waiting_holder_steal_guard PASSED [ 74%]
+tests/test_p0b_postgres.py::test_pg_ephemeral_business_and_migration PASSED [ 77%]
+tests/test_p0b_postgres.py::test_guard_rejects_misleading_name PASSED    [ 81%]
+tests/test_p0c_postgres.py::test_pg_p0c_migration_and_scenarios PASSED   [ 85%]
+tests/test_p0c2_postgres.py::test_pg_p0c2_migration_and_scenarios PASSED [ 88%]
+tests/test_p0c2_pg_bound.py::test_pg_upload_timeout_audit_bounded_under_lock PASSED [ 92%]
+tests/test_p0c2_pg_bound.py::test_pg_download_timeout_audit_bounded_under_lock PASSED [ 96%]
+tests/test_pg12_crash_recovery.py::test_pg12_sigkill_before_commit_then_restart_delivers_once PASSED [100%]
+
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /home/hatch/workspace/amos-frr-wt/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+app/api.py:39
+  /home/hatch/workspace/amos-frr-wt/tests/../app/api.py:39: DeprecationWarning: 
+          on_event is deprecated, use lifespan dependencies instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Dependencies](https://fastapi.tiangolo.com/advanced/lifespan/).
+          
+    @app.on_event("startup")
+
+.venv/lib/python3.12/site-packages/fastapi/applications.py:5036
+  /home/hatch/workspace/amos-frr-wt/.venv/lib/python3.12/site-packages/fastapi/applications.py:5036: DeprecationWarning: 
+          on_event is deprecated, use lifespan dependencies instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Dependencies](https://fastapi.tiangolo.com/advanced/lifespan/).
+          
+    return self.router.on_event(event_type)  # ty: ignore[deprecated]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================== 27 passed, 3 warnings in 180.07s (0:03:00) ==================
+EXIT=0
