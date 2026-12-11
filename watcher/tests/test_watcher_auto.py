@@ -47,7 +47,7 @@ def make_pointer(task_id="task-1", delivery_sha=SHA_A, review_round=1,
         "task_id": task_id,
         "delivery_sha": delivery_sha,
         "review_round": review_round,
-        "artifact_refs": [],
+        "artifact_refs": ["REVIEWS/DELIVERY.md"],
         "requested_at": requested_at,
         "updated_at": requested_at,
         "status": status,
@@ -191,11 +191,22 @@ class TestAutoDiscovery(WatcherTestCase):
             self.assertEqual(self.read_status()["state"], "online")
 
     def test_non_pending_skipped_and_ledgered(self):
+        proof = {"phase": "not_started", "attempt_id": "run-task-1-r1-1",
+                 "evidence": {"kind": "claim_checkpoint",
+                              "at": "2026-12-11T10:05:00Z",
+                              "detail": "claim checkpoint"}}
+        submitted = {"phase": "submitted", "attempt_id": "run-task-2-r1-1",
+                     "evidence": {"kind": "ui_confirmed",
+                                  "at": "2026-12-11T10:06:00Z",
+                                  "detail": "ui confirmed"}}
         source = FakeSource([
-            ("chatgpt-inbox/task-1.json", make_pointer(status="claimed")),
+            ("chatgpt-inbox/task-1.json",
+             make_pointer(status="claimed", attempt=1,
+                          run_id="run-task-1-r1-1", submission=proof)),
             ("chatgpt-inbox/task-2.json",
              make_pointer(task_id="task-2", delivery_sha=SHA_B,
-                          status="submitted")),
+                          status="submitted", attempt=1,
+                          run_id="run-task-2-r1-1", submission=submitted)),
         ])
         with self.make_watcher(source) as watcher:
             summary = watcher.poll_once()
@@ -219,10 +230,13 @@ class TestAutoDiscovery(WatcherTestCase):
         source = FakeSource([("chatgpt-inbox/task-1.json", p1),
                              ("chatgpt-inbox/task-2.json", p2)])
         with self.make_watcher(source) as watcher:
-            watcher.poll_once()
+            summary = watcher.poll_once()
         self.assertEqual(self.dispatched, [])
-        self.assertEqual([r["action"] for r in self.ledger_rows()],
-                         ["skipped_decide", "skipped_decide"])
+        # Rev2 F2: invalid pointers are skipped, never ledgered/consumed.
+        self.assertEqual(self.ledger_rows(), [])
+        self.assertTrue(all(
+            entry["reason"].startswith("invalid_pointer")
+            for entry in summary["skipped"]))
 
     def test_attempt_with_complete_not_started_proof_executes(self):
         # Authoritative proof format (channel/validate_pointer.py):
@@ -282,8 +296,14 @@ class TestAutoDiscovery(WatcherTestCase):
         rows = self.ledger_rows()
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["action"], "dispatched")
-        self.assertTrue(rows[0]["outcome"].startswith("dispatch_error:"))
+        self.assertEqual(rows[0]["state"], "needs_manual")
+        self.assertEqual(rows[0]["classification"], "dispatch_error")
+        self.assertEqual(rows[0]["recovery_owner"], "operator")
         self.assertIn("runner exploded", rows[0]["outcome"])
+        status = self.read_status()
+        self.assertTrue(status["degraded"])
+        self.assertEqual(status["failures"][0]["classification"],
+                         "dispatch_error")
 
     def test_dry_run_discovers_and_ledgers_without_dispatch(self):
         source = FakeSource([("chatgpt-inbox/task-1.json", make_pointer())])
@@ -453,8 +473,10 @@ class TestGitPointerSource(unittest.TestCase):
         self.assertEqual(source.head_sha(), self.sha1)
         pointers = source.list_pointers()
         self.assertEqual(
-            [(path, p["task_id"]) for path, p in pointers],
+            [(item[0], item[1]["task_id"]) for item in pointers],
             [("chatgpt-inbox/task-1.json", "task-1")])
+        # Raw bytes ride along for the validator size limit (Rev2 F2).
+        self.assertIn(b'"task-1"', pointers[0][2])
         self.assertEqual(
             run_git(self.bare, "rev-parse", "--is-bare-repository"),
             "true")
@@ -470,7 +492,8 @@ class TestGitPointerSource(unittest.TestCase):
         sha2 = run_git(self.origin, "rev-parse", "HEAD")
         self.assertNotEqual(sha2, self.sha1)
         self.assertEqual(source.head_sha(), sha2)
-        task_ids = [p["task_id"] for _, p in source.list_pointers()]
+        task_ids = [item[1]["task_id"]
+                    for item in source.list_pointers()]
         self.assertEqual(task_ids, ["task-1", "task-2"])
 
     def test_missing_inbox_is_empty(self):
@@ -586,8 +609,10 @@ class TestAuthoritativeDecide(WatcherTestCase):
             with self.make_watcher(source) as watcher:
                 watcher.poll_once()
             self.assertEqual(self.dispatched, [])
-            self.assertEqual(self.ledger_rows()[0]["action"],
-                             "skipped_decide")
+            # Not ledgered: once the validator is back the pointer can
+            # still execute under the same key.
+            self.assertEqual(self.ledger_rows(), [])
+            self.assertTrue(self.read_status()["degraded"])
         finally:
             watcher_auto._validate_pointer_candidates = original
 

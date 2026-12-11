@@ -23,28 +23,41 @@ Pointer protocol v1.1 (as specified for this lane):
 
 Safety invariants implemented here:
 
-* **Ledger before dispatch.** A new pointer is written to the discovery
-  ledger *before* ``dispatch`` is called. If dispatch raises, the row stays
-  with ``outcome=dispatch_error:...`` and the pointer is never auto-resent;
-  recovery is decided at the runner-ledger layer, not by blind resend.
-  This also means skipped pointers (non-pending / decide != EXECUTE /
-  dry-run) are ledgered and will not execute later under the same key:
-  re-issuing work requires a new key (new ``delivery_sha`` or
-  ``review_round``). That is the fail-closed reading of "only pending and
-  never-seen may EXECUTE".
+* **Recoverable outbox, not permanent consumption (Rev2 F1).** A new
+  executable pointer is ledgered as ``queued`` (with its immutable
+  ``run_id`` and pointer JSON) *before* dispatch, transitioned to
+  ``dispatching`` for the call, then to a classified terminal/recoverable
+  state (``done`` / ``runner_claimed`` / ``retryable`` / ``needs_manual``).
+  A crash after the discovery commit therefore leaves a recoverable row,
+  never a silently consumed key: on the next poll the watcher re-validates
+  the current pointer and, if it is still pending, re-dispatches the same
+  key/run identity. Re-dispatch is safe only when the dispatch target is
+  idempotent (``dispatch_idempotent=True``, i.e. ``runner_p2.py``, whose
+  persistent ledger refuses duplicate UI submission for a claimed key);
+  proven pre-claim failures (spawn failure, ``lock_held``,
+  ``failed_pre_send``) are retryable regardless, while uncertain outcomes
+  (timeout / dispatch exception / unparseable exit) with a non-idempotent
+  dispatch go to ``needs_manual`` and are never blindly resent. Outcomes
+  where the UI may have started (``milestone_write_failed``,
+  ``submission_unknown``, generic runner ``failed``) are never resent.
+  Skipped pointers (valid but non-pending / decide != EXECUTE / dry-run)
+  are ledgered terminally under their key.
 * **Offline is atomic.** If fetching the head SHA or the pointer list fails
   with :class:`NetworkUnavailable`, the whole poll is ``state=offline``,
   the ledger is untouched, nothing is dispatched, and the next poll retries.
   Because the GitHub source fetches *all* pointers before returning, a
   mid-list network failure can never cause a partial dispatch round.
-* **Authoritative decide by default.** With no injected ``decide``
-  callback, the watcher uses :func:`authoritative_decide`, which delegates
-  to ``channel/validate_pointer.py``'s ``decide_action(pointer, seen_keys)``
-  (a same-directory deployment copy of ``validate_pointer.py`` wins over
-  ``../channel/``), passing the discovery ledger's already-seen keys as
-  ``seen_keys``. If the authoritative module cannot be located or loaded,
-  the adapter fails closed with SKIP -- it never falls back to the legacy
-  simplified rule (:func:`default_decide`, kept for tests/reference only).
+* **Full validation, then authoritative decide (Rev2 F2).** Every fetched
+  pointer first passes the authoritative
+  ``channel/validate_pointer.py::validate_pointer()`` (including the raw
+  byte size when the source provides it; a same-directory deployment copy
+  of ``validate_pointer.py`` wins over ``../channel/``) and only then
+  ``decide_action(pointer, seen_keys)``. Validator absence, import
+  failure, or any validation error is a skip/error -- never permission to
+  execute -- and invalid/unvalidatable pointers are *not* ledgered, so a
+  producer-fixed pointer (or a restored validator) can still execute
+  under the same key. The legacy simplified rule (:func:`default_decide`)
+  is kept for tests/reference only and is never a fallback.
 * **Dry-run is explicit.** With no dispatch callable / no
   ``--dispatch-cmd`` / no ``--runner-path`` the watcher only discovers and
   ledgers (``action=dry_run``) and says so in its status/CLI output. Use a
@@ -87,6 +100,8 @@ __all__ = [
     "GitPointerSource",
     "ResidentWatcher",
     "authoritative_decide",
+    "authoritative_validate",
+    "classify_dispatch_result",
     "build_pointer_text",
     "default_decide",
     "make_run_id",
@@ -126,8 +141,10 @@ class PointerSource(ABC):
         """Return the current head commit SHA of the pointer branch."""
 
     @abstractmethod
-    def list_pointers(self) -> list[tuple[str, dict]]:
-        """Return ``[(path, pointer_dict), ...]`` read at a fixed head SHA.
+    def list_pointers(self) -> list[tuple]:
+        """Return ``[(path, pointer_dict[, raw_bytes]), ...]`` at a fixed
+        head SHA. ``raw_bytes`` (when provided) feeds the validator's
+        pointer-size limit.
 
         Implementations must fetch the complete set or raise
         :class:`NetworkUnavailable`; returning a partial set would break
@@ -264,7 +281,7 @@ class GitHubPointerSource(PointerSource):
                 except (ValueError, UnicodeDecodeError):
                     continue  # malformed pointer: fail-closed skip
                 if isinstance(pointer, dict):
-                    pointers.append((path, pointer))
+                    pointers.append((path, pointer, raw))
             return pointers
         finally:
             # Force the next list_pointers() to re-resolve the head instead
@@ -425,7 +442,7 @@ class GitPointerSource(PointerSource):
                 except (ValueError, UnicodeDecodeError):
                     continue  # malformed pointer: fail-closed skip
                 if isinstance(pointer, dict):
-                    pointers.append((path, pointer))
+                    pointers.append((path, pointer, blob))
             return pointers
         finally:
             # Force the next list_pointers() to re-fetch instead of
@@ -474,7 +491,8 @@ def _load_validate_pointer() -> Any:
             spec.loader.exec_module(loaded)
         except Exception:  # noqa: BLE001 - unavailable => fail closed
             continue
-        if callable(getattr(loaded, "decide_action", None)):
+        if callable(getattr(loaded, "decide_action", None)) and \
+                callable(getattr(loaded, "validate_pointer", None)):
             module = loaded
             break
     _validate_pointer_cache[cache_key] = module
@@ -502,6 +520,130 @@ def authoritative_decide(pointer: dict, seen_keys=()) -> str:
         return module.decide_action(pointer, seen_keys)
     except Exception as exc:  # noqa: BLE001 - fail closed, never EXECUTE
         return f"SKIP:validate_pointer_error:{type(exc).__name__}"
+
+
+def authoritative_validate(
+    pointer: dict, raw_bytes: Optional[bytes] = None
+) -> list[dict]:
+    """Full authoritative pointer validation (Rev2 F2).
+
+    Returns the validator's error list (empty = valid). Validator
+    absence/import failure or a validator exception returns a single
+    ``VALIDATOR_UNAVAILABLE``/``VALIDATOR_ERROR`` error -- fail closed,
+    never an empty (valid) verdict. When the source did not provide raw
+    bytes, the canonical JSON encoding is size-checked instead, so an
+    oversize pointer object is still caught.
+    """
+    module = _load_validate_pointer()
+    if module is None:
+        return [{"code": "VALIDATOR_UNAVAILABLE", "field": "$",
+                 "message": "validate_pointer.py unavailable; "
+                            "fail-closed skip"}]
+    if raw_bytes is None:
+        try:
+            raw_bytes = json.dumps(pointer, sort_keys=True).encode("utf-8")
+        except (TypeError, ValueError):
+            return [{"code": "SCHEMA_INVALID", "field": "$",
+                     "message": "pointer is not JSON-serializable"}]
+    try:
+        errors = module.validate_pointer(pointer, raw_bytes=bytes(raw_bytes))
+    except Exception as exc:  # noqa: BLE001 - fail closed
+        return [{"code": "VALIDATOR_ERROR", "field": "$",
+                 "message": f"validate_pointer raised "
+                            f"{type(exc).__name__}: {exc}"}]
+    if not isinstance(errors, list):
+        return [{"code": "VALIDATOR_ERROR", "field": "$",
+                 "message": "validate_pointer returned a non-list verdict"}]
+    return errors
+
+
+# ---------------------------------------------------------------------------
+# Dispatch outcome classification (Rev2 F4)
+# ---------------------------------------------------------------------------
+
+# runner_p2 result -> (classification, outbox state, retryable,
+# recovery_owner, ui_may_have_started). Retryable means the failure is
+# proven pre-claim/pre-UI, so re-dispatching the same key cannot duplicate
+# a UI submission. Anything where the UI may have started is never resent.
+_RUNNER_RESULT_CLASSES = {
+    "done": ("done", "done", False, "none", True),
+    "skipped_no_claim": ("safe_duplicate", "runner_claimed", False,
+                         "none", False),
+    "lock_held": ("lock_held", "retryable", True, "watcher", False),
+    "failed_pre_send": ("pre_claim_failed", "retryable", True,
+                        "watcher", False),
+    "milestone_write_failed": ("milestone_write_failed", "needs_manual",
+                               False, "operator", True),
+    "submission_unknown": ("submission_unknown", "needs_manual", False,
+                           "operator", True),
+    "failed": ("runner_failed", "needs_manual", False, "operator", True),
+    "spawn_failed": ("spawn_failed", "retryable", True, "watcher", False),
+    "timeout": ("timeout", "retryable", False, "watcher", True),
+}
+
+
+def classify_dispatch_result(
+    result: Any, dispatch_idempotent: bool = False
+) -> dict:
+    """Classify one dispatch outcome for the outbox state machine.
+
+    Returns ``{classification, state, retryable, recovery_owner,
+    ui_may_have_started, retryable_if_idempotent}``. ``state`` is the
+    outbox state to persist. Uncertain outcomes (timeout, dispatch
+    exception, unparseable/nonzero exit without a runner result) are
+    retryable only when ``dispatch_idempotent`` -- i.e. the target's
+    persistent ledger arbitrates duplicate UI submission for the same
+    immutable key (runner_p2); otherwise they land in ``needs_manual``
+    under operator ownership and are never auto-resent.
+    """
+    def verdict(classification, state, retryable, owner, ui_started,
+                retryable_if_idempotent=False):
+        if retryable_if_idempotent and dispatch_idempotent:
+            state, retryable = "retryable", True
+        elif retryable_if_idempotent and not dispatch_idempotent:
+            state, retryable, owner = "needs_manual", False, "operator"
+        return {
+            "classification": classification,
+            "state": state,
+            "retryable": retryable,
+            "recovery_owner": owner,
+            "ui_may_have_started": ui_started,
+            "retryable_if_idempotent": retryable_if_idempotent,
+        }
+
+    if not isinstance(result, dict):
+        return verdict("unknown_result", "needs_manual", False,
+                       "operator", True, retryable_if_idempotent=True)
+    runner_result = result.get("runner_result", result.get("result"))
+    status = result.get("status")
+    returncode = result.get("returncode")
+    if status == "dispatch_error":
+        return verdict("dispatch_error", "needs_manual", False,
+                       "operator", True, retryable_if_idempotent=True)
+    if status == "timeout" or runner_result == "timeout":
+        return verdict("timeout", "needs_manual", False, "operator", True,
+                       retryable_if_idempotent=True)
+    if status == "spawn_failed" or runner_result == "spawn_failed":
+        return verdict("spawn_failed", "retryable", True, "watcher",
+                       False)
+    if isinstance(runner_result, str) \
+            and runner_result in _RUNNER_RESULT_CLASSES:
+        classification, state, retryable, owner, ui = \
+            _RUNNER_RESULT_CLASSES[runner_result]
+        return verdict(classification, state, retryable, owner, ui)
+    if status == "submitted":
+        # Generic dispatch reporting a submitted task: UI has started,
+        # the runner owns it from here; never resend.
+        return verdict("submitted", "runner_claimed", False, "none", True)
+    if "runner_result" in result and runner_result is None:
+        # A runner process exited without a parseable result record:
+        # whether it claimed/submitted is unknown.
+        return verdict("unknown_runner_exit", "needs_manual", False,
+                       "operator", True, retryable_if_idempotent=True)
+    if returncode == 0 or status == "ok":
+        return verdict("done", "done", False, "none", True)
+    return verdict("failed_unknown", "needs_manual", False, "operator",
+                   True, retryable_if_idempotent=True)
 
 
 def default_decide(pointer: dict) -> str:
@@ -610,8 +752,18 @@ def make_run_id(pointer: dict) -> str:
     return f"{prefix}{task_id[:budget]}{suffix}"
 
 
-def _requested_sort_key(item: tuple[str, dict]) -> tuple:
+def _unpack_pointer_item(item: tuple) -> tuple[str, dict, Optional[bytes]]:
+    """Accept ``(path, pointer)`` or ``(path, pointer, raw_bytes)``."""
+    if len(item) == 3:
+        path, pointer, raw = item
+        return path, pointer, raw if isinstance(raw, (bytes, bytearray)) \
+            else None
     path, pointer = item
+    return path, pointer, None
+
+
+def _requested_sort_key(item: tuple) -> tuple:
+    path, pointer, _raw = _unpack_pointer_item(item)
     requested_at = pointer.get("requested_at")
     # ISO-8601 strings sort chronologically; missing/invalid go last.
     if isinstance(requested_at, str) and requested_at:
@@ -632,19 +784,40 @@ def _requested_sort_key(item: tuple[str, dict]) -> tuple:
 # ---------------------------------------------------------------------------
 
 
+# Outbox states (Rev2 F1). Recoverable rows are reconciled on every poll;
+# terminal rows are never dispatched again under the same key.
+RECOVERABLE_STATES = ("queued", "dispatching", "retryable")
+TERMINAL_STATES = ("done", "runner_claimed", "needs_manual", "skipped",
+                   "dry_run")
+MAX_DISPATCH_ATTEMPTS = 10
+
+
 class ResidentWatcher:
-    """Poll a PointerSource and dispatch each new executable pointer once.
+    """Poll a PointerSource and dispatch each new executable pointer,
+    with a recoverable outbox ledger (Rev2 F1/F2/F4).
 
     ``dispatch`` is an injected ``callable(pointer) -> outcome dict``; the
     pointer passed in is a copy enriched with the generated ``run_id`` and
     ``_path``. In integration this callable shells out to ``runner_p2.py``.
     ``dispatch=None`` means dry-run: discover and ledger only.
 
+    ``dispatch_idempotent`` must be True only when the dispatch target
+    persistently deduplicates by the immutable
+    ``(task_id, delivery_sha, review_round)`` key and refuses duplicate
+    UI submission (runner_p2's ledger). It gates re-dispatch after
+    *uncertain* outcomes (crash mid-dispatch, timeout, dispatch
+    exception): with it, recovery re-dispatches the same key/run_id and
+    the runner ledger arbitrates claimed-vs-unclaimed; without it,
+    uncertain outcomes go to ``needs_manual``. Proven pre-claim failures
+    (spawn failure, lock_held, failed_pre_send) retry either way.
+
     ``decide`` is an injected ``callable(pointer) -> verdict``. With no
     injected decide, the authoritative rule is used
     (:func:`authoritative_decide` with the discovery ledger's seen keys,
     looked up at poll time); the legacy :func:`default_decide` is never
-    the production default.
+    the production default. Full authoritative validation
+    (:func:`authoritative_validate`) runs before decide/dispatch either
+    way -- an injected decide cannot waive the pointer contract.
     """
 
     def __init__(
@@ -655,11 +828,15 @@ class ResidentWatcher:
         dispatch: Optional[Callable[[dict], dict]] = None,
         decide: Optional[Callable[[dict], Any]] = None,
         clock: Callable[[], str] = _utc_now_iso,
+        dispatch_idempotent: bool = False,
+        max_dispatch_attempts: int = MAX_DISPATCH_ATTEMPTS,
     ) -> None:
         self.source = source
         self.state_db = Path(state_db)
         self.status_path = Path(status_path)
         self.dispatch = dispatch
+        self.dispatch_idempotent = dispatch_idempotent
+        self.max_dispatch_attempts = max_dispatch_attempts
         # No injected decide => authoritative decide_action with the
         # discovery ledger's seen keys (queried per poll, see
         # _authoritative_decide). Never the legacy default_decide.
@@ -669,6 +846,7 @@ class ResidentWatcher:
         self.state_db.parent.mkdir(parents=True, exist_ok=True)
         self.status_path.parent.mkdir(parents=True, exist_ok=True)
         self._db = sqlite3.connect(str(self.state_db))
+        self._db.row_factory = sqlite3.Row
         self._db.execute(
             """
             CREATE TABLE IF NOT EXISTS discovered (
@@ -684,10 +862,46 @@ class ResidentWatcher:
             )
             """
         )
+        self._migrate_outbox_columns()
         self._db.commit()
         self._last_head: Optional[str] = None
         self._last_dispatch: Optional[dict] = None
+        self._poll_errors: list[dict] = []
         self._restore_status_memory()
+
+    def _migrate_outbox_columns(self) -> None:
+        """Add Rev2 outbox columns to a pre-existing ledger and backfill
+        state. A legacy ``dispatched``/``dispatching`` row is exactly the
+        F1 crash window, so it becomes recoverable ``dispatching``;
+        other legacy dispatched rows are treated as runner-owned
+        terminal (never resent on migration guesswork)."""
+        columns = {row[1] for row in
+                   self._db.execute("PRAGMA table_info(discovered)")}
+        additions = {
+            "state": "TEXT",
+            "attempts": "INTEGER NOT NULL DEFAULT 0",
+            "classification": "TEXT",
+            "recovery_owner": "TEXT",
+            "last_error": "TEXT",
+            "pointer_json": "TEXT",
+            "updated_at": "TEXT",
+        }
+        for name, decl in additions.items():
+            if name not in columns:
+                self._db.execute(
+                    f"ALTER TABLE discovered ADD COLUMN {name} {decl}")
+        self._db.execute(
+            """
+            UPDATE discovered SET state = CASE
+                WHEN action = 'dispatched' AND outcome = 'dispatching'
+                    THEN 'dispatching'
+                WHEN action = 'dispatched' THEN 'runner_claimed'
+                WHEN action = 'dry_run' THEN 'dry_run'
+                ELSE 'skipped'
+            END
+            WHERE state IS NULL
+            """
+        )
 
     # -- lifecycle ----------------------------------------------------------
 
@@ -722,13 +936,48 @@ class ResidentWatcher:
         row = self._db.execute("SELECT COUNT(*) FROM discovered").fetchone()
         return int(row[0])
 
+    def _failures(self) -> list[dict]:
+        """Rows needing recovery/manual attention, plus this poll's
+        transient validation errors (Rev2 F4 status exposure)."""
+        failures = []
+        for row in self._db.execute(
+                "SELECT task_id, delivery_sha, review_round, state, "
+                "classification, recovery_owner, attempts, run_id, "
+                "last_error FROM discovered "
+                "WHERE state IN ('queued', 'dispatching', 'retryable', "
+                "'needs_manual') "
+                "ORDER BY task_id, review_round"):
+            failures.append({
+                "task_id": row["task_id"],
+                "delivery_sha": row["delivery_sha"],
+                "review_round": row["review_round"],
+                "state": row["state"],
+                "classification": row["classification"],
+                "recovery_owner": row["recovery_owner"],
+                "attempts": row["attempts"],
+                "run_id": row["run_id"],
+                "last_error": row["last_error"],
+            })
+        failures.extend(self._poll_errors)
+        return failures
+
     def _write_status(self, state: str) -> dict:
+        failures = self._failures()
+        degraded = bool(failures)
         status = {
             "last_poll_at": self.clock(),
             "last_head": self._last_head,
             "state": state,
+            "health": "offline" if state == "offline"
+                      else "degraded" if degraded else "ok",
+            "degraded": degraded,
+            "failures": failures,
             "dry_run": self.dry_run,
+            "dispatch_idempotent": self.dispatch_idempotent,
             "discovered_total": self._discovered_total(),
+            "recoverable_total": int(self._db.execute(
+                "SELECT COUNT(*) FROM discovered WHERE state IN "
+                "('queued', 'dispatching', 'retryable')").fetchone()[0]),
             "last_dispatch": self._last_dispatch,
         }
         tmp = self.status_path.with_suffix(self.status_path.suffix + ".tmp")
@@ -750,13 +999,10 @@ class ResidentWatcher:
     def _authoritative_decide(self, pointer: dict) -> str:
         return authoritative_decide(pointer, self._seen_keys())
 
-    def _already_discovered(self, key: tuple[str, str, int]) -> bool:
-        row = self._db.execute(
-            "SELECT 1 FROM discovered WHERE task_id=? AND delivery_sha=? "
-            "AND review_round=?",
-            key,
-        ).fetchone()
-        return row is not None
+    def _row(self, key: tuple[str, str, int]) -> Optional[sqlite3.Row]:
+        return self._db.execute(
+            "SELECT * FROM discovered WHERE task_id=? AND delivery_sha=? "
+            "AND review_round=?", key).fetchone()
 
     def _ledger_insert(
         self,
@@ -765,33 +1011,186 @@ class ResidentWatcher:
         action: str,
         run_id: Optional[str],
         outcome: Optional[str],
+        state: str,
+        pointer: Optional[dict] = None,
     ) -> None:
         self._db.execute(
             "INSERT INTO discovered (task_id, delivery_sha, review_round, "
-            "first_seen_at, head_sha, action, run_id, outcome) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "first_seen_at, head_sha, action, run_id, outcome, state, "
+            "attempts, pointer_json, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
             (key[0], key[1], key[2], self.clock(), head_sha, action, run_id,
-             outcome),
+             outcome, state,
+             json.dumps(pointer, sort_keys=True) if pointer is not None
+             else None,
+             self.clock()),
         )
         self._db.commit()
 
-    def _ledger_update_outcome(
-        self, key: tuple[str, str, int], outcome: str
+    def _transition(
+        self,
+        key: tuple[str, str, int],
+        state: str,
+        outcome: Optional[str] = None,
+        classification: Optional[str] = None,
+        recovery_owner: Optional[str] = None,
+        last_error: Optional[str] = None,
+        count_attempt: bool = False,
     ) -> None:
         self._db.execute(
-            "UPDATE discovered SET outcome=? WHERE task_id=? AND "
-            "delivery_sha=? AND review_round=?",
-            (outcome, key[0], key[1], key[2]),
+            "UPDATE discovered SET state=?, outcome=COALESCE(?, outcome), "
+            "classification=COALESCE(?, classification), "
+            "recovery_owner=COALESCE(?, recovery_owner), "
+            "last_error=?, attempts=attempts+?, updated_at=? "
+            "WHERE task_id=? AND delivery_sha=? AND review_round=?",
+            (state, outcome, classification, recovery_owner, last_error,
+             1 if count_attempt else 0, self.clock(),
+             key[0], key[1], key[2]),
         )
         self._db.commit()
+
+    # -- dispatch -----------------------------------------------------------
+
+    def _dispatch_and_record(
+        self,
+        key: tuple[str, str, int],
+        entry: dict,
+        path: str,
+        pointer: dict,
+        run_id: str,
+        dispatched: list[dict],
+        recovery: bool = False,
+    ) -> None:
+        """Transition to dispatching, call dispatch, classify (F4) and
+        persist the resulting outbox state. A BaseException (process
+        death) propagates, leaving the row in ``dispatching`` for
+        next-poll reconciliation -- the F1 crash window is recoverable,
+        not consuming."""
+        self._transition(key, "dispatching", outcome="dispatching",
+                         count_attempt=True)
+        dispatch_pointer = dict(pointer)
+        dispatch_pointer["run_id"] = run_id
+        dispatch_pointer["_path"] = path
+        try:
+            result = self.dispatch(dispatch_pointer)  # type: ignore[misc]
+        except Exception as exc:  # noqa: BLE001 - classified, not raised
+            result = {"status": "dispatch_error",
+                      "error": f"{type(exc).__name__}: {exc}"}
+        verdict = classify_dispatch_result(
+            result, dispatch_idempotent=self.dispatch_idempotent)
+        outcome = (
+            json.dumps(result, sort_keys=True, default=str)
+            if isinstance(result, dict)
+            else f"ok:{result!r}"
+        )
+        if verdict["state"] in ("retryable", "needs_manual"):
+            row = self._row(key)
+            if verdict["state"] == "retryable" and row is not None \
+                    and row["attempts"] >= self.max_dispatch_attempts \
+                    and verdict["classification"] != "lock_held":
+                verdict = {**verdict, "state": "needs_manual",
+                           "retryable": False, "recovery_owner": "operator",
+                           "classification":
+                               verdict["classification"] + ":attempts_exhausted"}
+        self._transition(
+            key, verdict["state"], outcome=outcome,
+            classification=verdict["classification"],
+            recovery_owner=verdict["recovery_owner"],
+            last_error=outcome if verdict["state"] in
+            ("retryable", "needs_manual") else None)
+        record = {
+            **entry,
+            "run_id": run_id,
+            "outcome": outcome,
+            "classification": verdict["classification"],
+            "state": verdict["state"],
+            "retryable": verdict["retryable"],
+            "recovery_owner": verdict["recovery_owner"],
+            "ui_may_have_started": verdict["ui_may_have_started"],
+            "recovery": recovery,
+        }
+        self._last_dispatch = {**record, "at": self.clock()}
+        dispatched.append(record)
+
+    def _recover_row(
+        self,
+        row: sqlite3.Row,
+        entry: dict,
+        path: str,
+        pointer: dict,
+        raw: Optional[bytes],
+        dispatched: list[dict],
+        skipped: list[dict],
+    ) -> None:
+        """Reconcile one recoverable outbox row against the current
+        pointer (Rev2 F1): re-validate, require still-pending, then
+        re-dispatch the same immutable key/run_id. The runner ledger
+        arbitrates claimed (safe_duplicate) vs unclaimed (executes)."""
+        key = (entry["task_id"], entry["delivery_sha"],
+               entry["review_round"])
+        run_id = row["run_id"] or make_run_id(pointer)
+        if self.dry_run:
+            skipped.append({**entry, "reason": "dry_run:recovery_pending",
+                            "run_id": run_id, "state": row["state"]})
+            return
+        errors = authoritative_validate(pointer, raw)
+        if errors:
+            codes = sorted({str(e.get("code")) for e in errors})
+            if any(c.startswith("VALIDATOR_") for c in codes):
+                # Cannot prove validity now; keep the row recoverable.
+                self._poll_errors.append({
+                    **entry, "state": row["state"],
+                    "classification": "validator_unavailable",
+                    "recovery_owner": "operator",
+                    "last_error": "; ".join(codes)})
+                skipped.append({**entry,
+                                "reason": "validator_unavailable",
+                                "run_id": run_id, "state": row["state"]})
+                return
+            self._transition(
+                key, "needs_manual",
+                outcome=f"invalid_pointer:{','.join(codes)}",
+                classification="invalid_pointer",
+                recovery_owner="operator",
+                last_error=json.dumps(errors, default=str)[:2000])
+            skipped.append({**entry, "reason": "invalid_pointer",
+                            "run_id": run_id, "state": "needs_manual"})
+            return
+        if pointer.get("status") != "pending":
+            # Claimed/advanced through another path: the runner owns it.
+            self._transition(
+                key, "runner_claimed",
+                outcome=f"superseded:status={pointer.get('status')!r}",
+                classification="superseded_non_pending",
+                recovery_owner="none", last_error=None)
+            skipped.append({**entry, "reason": "superseded_non_pending",
+                            "run_id": run_id, "state": "runner_claimed"})
+            return
+        if row["state"] in ("dispatching",) \
+                and not self.dispatch_idempotent:
+            # A previous dispatch may or may not have reached a
+            # non-idempotent target; resending could duplicate the UI
+            # submission, so this needs an operator, not a resend.
+            self._transition(
+                key, "needs_manual", outcome="uncertain_dispatch",
+                classification="uncertain_dispatch",
+                recovery_owner="operator",
+                last_error="dispatch outcome unknown and dispatch target "
+                           "is not idempotent; manual reconciliation")
+            skipped.append({**entry, "reason": "uncertain_dispatch",
+                            "run_id": run_id, "state": "needs_manual"})
+            return
+        self._dispatch_and_record(key, entry, path, pointer, run_id,
+                                  dispatched, recovery=True)
 
     # -- polling ------------------------------------------------------------
 
     def poll_once(self) -> dict:
         """Run one poll. Returns a summary dict; never raises for network
-        failure (that is ``state="offline"``), and a dispatch exception is
-        ledgered as ``dispatch_error`` rather than propagated, so one bad
-        dispatch cannot kill the resident loop or cause a resend."""
+        failure (that is ``state="offline"``). Invalid/unvalidatable
+        pointers are skipped without being ledgered; recoverable outbox
+        rows are reconciled before new discoveries are dispatched."""
+        self._poll_errors = []
         try:
             head_sha = self.source.head_sha()
             pointers = self.source.list_pointers()
@@ -805,6 +1204,8 @@ class ResidentWatcher:
                 "dispatched": [],
                 "skipped": [],
                 "dry_run": self.dry_run,
+                "degraded": status["degraded"],
+                "failures": status["failures"],
                 "status": status,
             }
 
@@ -813,7 +1214,8 @@ class ResidentWatcher:
         dispatched: list[dict] = []
         skipped: list[dict] = []
 
-        for path, pointer in sorted(pointers, key=_requested_sort_key):
+        for item in sorted(pointers, key=_requested_sort_key):
+            path, pointer, raw = _unpack_pointer_item(item)
             task_id = pointer.get("task_id")
             delivery_sha = pointer.get("delivery_sha")
             review_round = pointer.get("review_round")
@@ -835,15 +1237,42 @@ class ResidentWatcher:
                 "review_round": review_round,
                 "path": path,
             }
-            if self._already_discovered(key):
-                skipped.append({**entry, "reason": "already_discovered"})
+            row = self._row(key)
+            if row is not None:
+                if row["state"] in RECOVERABLE_STATES:
+                    self._recover_row(row, entry, path, pointer, raw,
+                                      dispatched, skipped)
+                else:
+                    skipped.append({**entry,
+                                    "reason": "already_discovered",
+                                    "state": row["state"]})
                 continue
 
-            # New key: decide its fate, ledger it, then (maybe) dispatch.
+            # New key: full validation first (F2), then decide. Invalid
+            # or unvalidatable pointers are not ledgered/consumed.
+            errors = authoritative_validate(pointer, raw)
+            if errors:
+                codes = sorted({str(e.get("code")) for e in errors})
+                if any(c.startswith("VALIDATOR_") for c in codes):
+                    self._poll_errors.append({
+                        **entry, "state": "skipped",
+                        "classification": "validator_unavailable",
+                        "recovery_owner": "operator",
+                        "last_error": "; ".join(codes)})
+                    skipped.append({**entry,
+                                    "reason": "validator_unavailable"})
+                else:
+                    skipped.append({
+                        **entry,
+                        "reason": "invalid_pointer:" + ",".join(codes),
+                        "errors": errors})
+                continue
+
             if pointer.get("status") != "pending":
                 action = "skipped_non_pending"
                 outcome = f"skipped:status={pointer.get('status')!r}"
-                self._ledger_insert(key, head_sha, action, None, outcome)
+                self._ledger_insert(key, head_sha, action, None, outcome,
+                                    state="skipped", pointer=pointer)
                 discovered.append({**entry, "action": action})
                 skipped.append({**entry, "reason": outcome})
                 continue
@@ -852,7 +1281,8 @@ class ResidentWatcher:
             if not _decide_is_execute(verdict):
                 action = "skipped_decide"
                 outcome = f"skipped:decide={verdict!r}"
-                self._ledger_insert(key, head_sha, action, None, outcome)
+                self._ledger_insert(key, head_sha, action, None, outcome,
+                                    state="skipped", pointer=pointer)
                 discovered.append({**entry, "action": action})
                 skipped.append({**entry, "reason": outcome})
                 continue
@@ -861,48 +1291,22 @@ class ResidentWatcher:
             if self.dry_run:
                 action = "dry_run"
                 outcome = "dry_run:not_dispatched"
-                self._ledger_insert(key, head_sha, action, run_id, outcome)
-                discovered.append({**entry, "action": action, "run_id": run_id})
-                skipped.append({**entry, "reason": outcome, "run_id": run_id})
+                self._ledger_insert(key, head_sha, action, run_id, outcome,
+                                    state="dry_run", pointer=pointer)
+                discovered.append({**entry, "action": action,
+                                   "run_id": run_id})
+                skipped.append({**entry, "reason": outcome,
+                                "run_id": run_id})
                 continue
 
-            # Ledger BEFORE dispatch: from here on this key can never be
-            # dispatched again, whatever happens below.
-            self._ledger_insert(
-                key, head_sha, "dispatched", run_id, "dispatching"
-            )
+            # Queue in the outbox BEFORE dispatch (F1): a crash from
+            # here leaves a recoverable row, never a consumed key.
+            self._ledger_insert(key, head_sha, "dispatched", run_id,
+                                "queued", state="queued", pointer=pointer)
             discovered.append(
-                {**entry, "action": "dispatched", "run_id": run_id}
-            )
-            dispatch_pointer = dict(pointer)
-            dispatch_pointer["run_id"] = run_id
-            dispatch_pointer["_path"] = path
-            try:
-                result = self.dispatch(dispatch_pointer)  # type: ignore[misc]
-            except Exception as exc:  # noqa: BLE001 - ledgered, not resent
-                outcome = f"dispatch_error:{type(exc).__name__}:{exc}"
-                self._ledger_update_outcome(key, outcome)
-                self._last_dispatch = {
-                    **entry,
-                    "run_id": run_id,
-                    "outcome": outcome,
-                    "at": self.clock(),
-                }
-                dispatched.append({**entry, "run_id": run_id, "outcome": outcome})
-                continue
-            outcome = (
-                json.dumps(result, sort_keys=True, default=str)
-                if isinstance(result, dict)
-                else f"ok:{result!r}"
-            )
-            self._ledger_update_outcome(key, outcome)
-            self._last_dispatch = {
-                **entry,
-                "run_id": run_id,
-                "outcome": outcome,
-                "at": self.clock(),
-            }
-            dispatched.append({**entry, "run_id": run_id, "outcome": outcome})
+                {**entry, "action": "dispatched", "run_id": run_id})
+            self._dispatch_and_record(key, entry, path, pointer, run_id,
+                                      dispatched)
 
         status = self._write_status("online")
         return {
@@ -912,6 +1316,8 @@ class ResidentWatcher:
             "dispatched": dispatched,
             "skipped": skipped,
             "dry_run": self.dry_run,
+            "degraded": status["degraded"],
+            "failures": status["failures"],
             "status": status,
         }
 
@@ -988,6 +1394,23 @@ updated_at=<current UTC time, ISO8601 Z>. Keep every other identity field \
 requested_at) unchanged."""
 
 
+def _parse_runner_result(stdout: str) -> Optional[str]:
+    """Extract ``result`` from the runner's JSON summary line (the last
+    JSON-object line of stdout), or None if unparseable."""
+    for line in reversed((stdout or "").splitlines()):
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            payload = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(payload, dict) and isinstance(
+                payload.get("result"), str):
+            return payload["result"]
+    return None
+
+
 def make_runner_dispatch(
     runner_path: str | Path,
     url: str,
@@ -998,9 +1421,13 @@ def make_runner_dispatch(
     Builds argv (no shell) with the pointer identity, the minimal pointer
     text from :func:`build_pointer_text`, and the canonical result ref
     ``REVIEWS/<task_id>-r<round>-<run_id>.md``. Runs with a
-    :data:`RUNNER_TIMEOUT_SECONDS` timeout and returns a dict containing
-    at least ``returncode`` and ``stdout_tail`` (``returncode`` is None
-    on timeout, with ``status="timeout"``).
+    :data:`RUNNER_TIMEOUT_SECONDS` timeout and returns a classified dict
+    (Rev2 F4): ``returncode`` (None on timeout/spawn failure),
+    ``runner_result`` parsed from the runner's JSON summary line, and
+    the :func:`classify_dispatch_result` fields (``classification``,
+    ``retryable``, ``recovery_owner``, ``ui_may_have_started``, ...).
+    A spawn failure is returned as ``classification="spawn_failed"``
+    (proven pre-claim, retryable), never raised into the watcher.
     """
     if not runner_path:
         raise ValueError("runner_path is required")
@@ -1028,20 +1455,42 @@ def make_runner_dispatch(
                 else (exc.stdout or "")
             stderr = exc.stderr.decode() if isinstance(exc.stderr, bytes) \
                 else (exc.stderr or "")
-            return {
+            result = {
                 "status": "timeout",
                 "returncode": None,
+                "runner_result": "timeout",
                 "argv": argv,
                 "stdout_tail": stdout[-2000:],
                 "stderr_tail": stderr[-2000:],
             }
-        return {
+            result.update(classify_dispatch_result(
+                result, dispatch_idempotent=True))
+            return result
+        except OSError as exc:
+            # Spawn failure: the runner process never started, so the
+            # task is provably unclaimed -- retryable, not consuming.
+            result = {
+                "status": "spawn_failed",
+                "returncode": None,
+                "runner_result": "spawn_failed",
+                "argv": argv,
+                "stdout_tail": "",
+                "stderr_tail": f"{type(exc).__name__}: {exc}"[-2000:],
+            }
+            result.update(classify_dispatch_result(
+                result, dispatch_idempotent=True))
+            return result
+        result = {
             "status": "ok" if proc.returncode == 0 else "failed",
             "returncode": proc.returncode,
+            "runner_result": _parse_runner_result(proc.stdout),
             "argv": argv,
             "stdout_tail": proc.stdout[-2000:],
             "stderr_tail": proc.stderr[-2000:],
         }
+        result.update(classify_dispatch_result(
+            result, dispatch_idempotent=True))
+        return result
 
     return dispatch
 
@@ -1079,14 +1528,27 @@ def _build_dispatch_cmd(template: str) -> Callable[[dict], dict]:
             "run_id": str(pointer["run_id"]),
         }
         argv = [token.format(**values) for token in argv_template]
-        proc = subprocess.run(argv, capture_output=True, text=True)
-        return {
+        try:
+            proc = subprocess.run(argv, capture_output=True, text=True)
+        except OSError as exc:
+            result = {
+                "status": "spawn_failed",
+                "returncode": None,
+                "argv": argv,
+                "stdout_tail": "",
+                "stderr_tail": f"{type(exc).__name__}: {exc}"[-2000:],
+            }
+            result.update(classify_dispatch_result(result))
+            return result
+        result = {
             "status": "ok" if proc.returncode == 0 else "failed",
             "returncode": proc.returncode,
             "argv": argv,
             "stdout_tail": proc.stdout[-2000:],
             "stderr_tail": proc.stderr[-2000:],
         }
+        result.update(classify_dispatch_result(result))
+        return result
 
     return dispatch
 
@@ -1178,8 +1640,13 @@ def main(argv: Optional[list[str]] = None) -> int:
     # No decide injected: ResidentWatcher uses the authoritative
     # validate_pointer.decide_action with ledger seen_keys (fail-closed
     # SKIP if validate_pointer.py is unavailable).
-    with ResidentWatcher(source, args.state_db, args.status,
-                         dispatch=dispatch) as watcher:
+    with ResidentWatcher(
+            source, args.state_db, args.status, dispatch=dispatch,
+            # runner_p2's persistent ledger refuses duplicate UI
+            # submission per key, so uncertain dispatches may be
+            # reconciled by re-dispatch; a generic --dispatch-cmd has
+            # no such guarantee and uncertain outcomes go to manual.
+            dispatch_idempotent=bool(args.runner_path)) as watcher:
         if args.loop:
             try:
                 watcher.loop(args.interval)
