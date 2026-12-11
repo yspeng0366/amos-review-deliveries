@@ -139,6 +139,7 @@ def test_valid_manifests_still_pass(db):
     from app.seed_data import SEED_AGENTS
     for s in SEED_AGENTS:
         reg.register_agent(db, dict(s, capabilities=[dict(c) for c in s["capabilities"]]))
+    reg.set_status(db, "cue", "healthy")  # D invariant: verified requires healthy
     a = reg.replace_capabilities(db, "cue", [{"name": "submit", "direction": "inbound_to_agent",
         "verified": True, "evidence_url": "https://example.com/official-docs#api"}])
     assert a.capabilities[0].verified is True

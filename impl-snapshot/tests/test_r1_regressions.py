@@ -203,7 +203,7 @@ def _verified_agent(db, agent_id="runner"):
                                               "verified": True, "supports_status": True,
                                               "supports_result": True, "supports_cancel": True,
                                               "evidence_url": "https://example.com/docs"}]})
-    reg.set_status(db, agent_id, "configured")
+    reg.set_status(db, agent_id, "healthy")
 
 def test_coordinator_running_child_not_failed(db):
     _verified_agent(db)

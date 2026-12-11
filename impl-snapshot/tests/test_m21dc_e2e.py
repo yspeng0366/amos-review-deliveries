@@ -131,7 +131,7 @@ def cue_ready(db, manus_server, monkeypatch):
     cap.verified = True
     cap.evidence_url = "https://example.invalid/m2-1d-c-mock-e2e"
     db.commit()
-    reg.set_status(db, "cue", "configured")
+    reg.set_status(db, "cue", "healthy")
     return db
 
 # ---------------------------------------------------------------- the loop

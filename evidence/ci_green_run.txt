@@ -1,0 +1,4 @@
+run 48718625149 conclusion=success headSha=579d57eb4e5814d477c74cab09e4a1bb483bbe96
+437 passed, 1 skipped, 5 warnings in 214.43s
+prior run 48718032647: 2 failed, 435 passed, 1 skipped
+local full suite before fix: 17 failed, 391 passed, 24 skipped (no PG/redis env; 18th = memory/tmpfs)

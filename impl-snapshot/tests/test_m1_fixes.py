@@ -161,7 +161,9 @@ def test_unverified_external_capability_cannot_be_marked_verified(db):
     _mk(db)
     with pytest.raises(reg.RegistryError):
         reg.replace_capabilities(db, "val-agent", [{"name": "submit", "direction": "inbound_to_agent", "verified": True}])
-    # with evidence it is allowed (verification is evidence-based)
+    # with evidence AND healthy status it is allowed (D invariant:
+    # submit.verified=true requires status=healthy)
+    reg.set_status(db, "val-agent", "healthy")
     a = reg.replace_capabilities(db, "val-agent", [{"name": "submit", "direction": "inbound_to_agent",
         "verified": True, "evidence_url": "https://example.com/docs"}])
     assert a.capabilities[0].verified is True

@@ -56,7 +56,7 @@ def _register_verified(db, agent_id="worker-bee"):
                                               "verified": True, "supports_status": True,
                                               "supports_result": True, "supports_cancel": True,
                                               "evidence_url": "https://example.com/docs"}]})
-    reg.set_status(db, agent_id, "configured")
+    reg.set_status(db, agent_id, "healthy")  # D invariant: verified submit requires healthy
 
 def test_auto_plan_selects_dispatchable(coord, seeded):
     # R1 gate: seed agents are unverified or manual-only, so automatic

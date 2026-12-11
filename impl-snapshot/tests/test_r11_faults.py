@@ -224,7 +224,7 @@ def test_parent_never_upgrades_mixed_verification(db):
                                               "verified": True, "supports_status": True,
                                               "supports_result": True, "supports_cancel": True,
                                               "evidence_url": "https://example.com/docs"}]})
-    reg.set_status(db, "worker-bee", "configured")
+    reg.set_status(db, "worker-bee", "healthy")
     co = Coordinator(db, task_service=TaskService(db, adapter_factory=lambda aid: MockAPIAdapter("mock-agent")))
     out = co.plan("job", required_agents=["worker-bee"])
     parent = co.svc.get(out["parent_task_id"])
