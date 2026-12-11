@@ -3,7 +3,7 @@
 日期：2026-12-11。依据：交付仓 `AMOS_CHATGPT_MUSE_SECURITY_TEST_PLAN_V3.md`（ST-01..42）、
 `P0C2_DELIVERY_REPORT.md`（Rev5）、实现仓 `~/workspace/amos-hub-impl/tests/` 测试名映射。
 状态纪律：PASS 须可重复证据；SQLite≠PG；设计≠实现；未跑标 PARTIAL/BLOCKED/NOT RUN。
-当前阶段事实（2026-12-11 12:15 CST 修订，泳道 I Rev2）：P0-B PASS、P0-C1 PASS、P0-C2 Rev6 **PASS 限定范围**（Rev5 REVISE 为历史轮次）；泳道 A Gateway Rev4 PASS 限定范围、泳道 G /revoke REVISE（confidential-client 认证未实现）、泳道 F Streamable HTTP 已交付待复审；CI 已解锁并有真实绿跑：实现仓 `yspeng0366/amos-hub-impl` workflow `ci` run `48710369593`，head `27ba32d4867c89fd646a6d7f5cc95e9473a031f4`，conclusion success（job test，含 PG integration 步）；但其后 head（1d2a6ea/1bcd2df/8ba3716/0a84d51）run 均为 failure，当前 HEAD 未绿，不得称当前 CI PASS；PG PARTIAL、真实 MinIO Rev2 场景 PASS（有 multipart 分页限制注记）。
+当前阶段事实（2026-12-11 12:15 CST 修订，泳道 I Rev2）：P0-B PASS、P0-C1 PASS、P0-C2 Rev6 **PASS 限定范围**（Rev5 REVISE 为历史轮次）；泳道 A Gateway Rev4 PASS 限定范围、泳道 G /revoke REVISE（confidential-client 认证未实现）、泳道 F Streamable HTTP 已交付待复审；CI 已解锁并有真实绿跑：实现仓 `yspeng0366/amos-hub-impl` workflow `ci` run `48710369593`，head `27ba32d4867c89fd646a6d7f5cc95e9473a031f4`，conclusion success（交付方报告证据，复审方未能独立核验私有仓 run——reviewer-unverified）（job test，含 PG integration 步）；但其后 head（1d2a6ea/1bcd2df/8ba3716/0a84d51）run 均为 failure，当前 HEAD 未绿，不得称当前 CI PASS；PG PARTIAL、真实 MinIO Rev2 场景 PASS（有 multipart 分页限制注记）。
 
 ## 1. 身份隔离与越权（ST-01..20, 26..28）
 
@@ -35,7 +35,7 @@
 | 审计写失败失败关闭 503 | 合同要求；C2 下载审计异常→503 `audit_unavailable`（Rev5） | PARTIAL：各敏感操作逐项注入未全覆盖，建议矩阵化 |
 | 超时分支审计有界、`audit_written=false` 明示 | Rev4 `test_upload/download_timeout_audit_bounded_under_db_lock` | 已覆盖（Rev4 接受） |
 | busy_timeout 全路径恢复、连接池不污染 | Rev5 `test_busy_timeout_restored_all_paths`、`test_pooled_connection_*` | 已覆盖（Rev5） |
-| 恢复双重失败废弃连接 | Rev6 `test_double_reset_failure_discards_connection`、`test_double_reset_failure_pending_rollback_discards` | 进行中，未验收（C2-I1-R5） |
+| 恢复双重失败废弃连接 | Rev6 `test_double_reset_failure_discards_connection`、`test_double_reset_failure_pending_rollback_discards` | C2 Rev6 聚焦修复 PASS 限定范围（原 C2-I1-R5 已关闭）；全套/PG 仍 PARTIAL |
 | 枚举失败 fail-closed（对象/multipart 分页） | Rev2 `test_minio_object/multipart_enum_fail_closed`、`test_reclaim_enum_failure_fail_closed` | 已覆盖；真 MinIO multipart continuation 服务器限制注记 |
 | fencing DB 故障 fail-closed | `test_r11_faults.py::test_fencing_fail_closed_on_db_failure` 等 | 已覆盖（旧线，注意与 P0 线口径区分） |
 | 凭据不落日志/响应、secret_ref 失败关闭 ST-36,37 | `test_m21de_credential_security.py` 全组 | 已覆盖（旧线）；P0 审计日志 Token 全量检索建议补跑留证 |

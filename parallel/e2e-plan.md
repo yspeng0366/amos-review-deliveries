@@ -100,4 +100,4 @@
 - 三轮全 PASS 且证据齐全 → 阶段 6 可判通过（仍须阶段 7 生产审批才算正式落地）
 - 任一 P0/P1 缺陷未关闭（越权可见、重复领取、旧 fencing 覆盖、幂等串号、终态改写、审计含 Token）→ 整体不通过
 - 状态标注只用 PASS/PARTIAL/BLOCKED/FAIL/NOT STARTED；设计完成≠实现、路由存在≠连通、SQLite≠PG、直连 Cue≠AMOS 闭环
-- 本包当前状态：**NOT STARTED**（前置门禁未齐：C2 复审、Gateway、Cue Adapter 均未就绪）
+- 本包当前状态：**NOT STARTED**（C2 Rev6 已 PASS 限定范围、不再是前置阻塞；前置门禁未齐：Gateway 真实连通、Cue Adapter/真实 E2E 未就绪）

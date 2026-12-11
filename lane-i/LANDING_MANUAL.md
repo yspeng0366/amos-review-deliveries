@@ -1,13 +1,16 @@
 # AMOS 落地手册（泳道 I 汇总，2026-12-11）
 
-> **一句话**：工程件基本齐了，落地只剩三道门——ChatGPT 阶段放行、用户生产批准、
-> 真实身份/Key 注入批准。本手册把部署、身份发放、回滚三份 runbook 串成一条
+> **一句话**：准备工作已有较多基础，但技术验收项仍未闭合（见 §0：当前 HEAD CI
+> 未绿、PG PARTIAL、Gateway 真实连通/G0 未验、Cue Adapter/Key 与真实 E2E 未完，
+> 泳道 B/D/F/G 与自研通道仍有未关闭 finding）；生产操作另外至少受三道审批门禁
+> 约束——ChatGPT 阶段放行、用户生产批准、真实身份/Key 注入批准，三道门是必要
+> 条件、不是剩余工作的全部。本手册把部署、身份发放、回滚三份 runbook 串成一条
 > 可执行时序，细节以各原文为准（文末索引），冲突时以最新复审 verdict 为准。
 >
 > **状态纪律**：本文是准备稿，**未执行任何生产操作**。生产仍 Alembic 005、
 > Manus Key 未注入、Cue L1 FAILED / L2–L5 UNVERIFIED。冒烟通过 ≠ 正式闭环。
 
-## 0. 当前状态快照（Revision 2，生成 2026-12-11 12:15 CST，审查截止交付仓 commit `12e3eca`）
+## 0. 当前状态快照（Revision 3，生成 2026-12-11，审查截止交付仓 commit `461a961`）
 
 依据为截止时点已写入 `REVIEWS/` 的 verdict；其后新 verdict 以 REVIEWS 最新文件为准，
 本表不自动更新。关键 review 路径见表内。
@@ -16,13 +19,13 @@
 |---|---|
 | P0-B 身份 / P0-C1 租约 / P0-C2 Artifact | 独立复审 **PASS 限定范围**（C2 Rev6 交付 `29bb4c7`，`REVIEWS/P0C2_IMPLEMENTATION_REVISION6_REVIEW_20261211.md`；全套 PARTIAL 328 passed/2 failed/6 skipped） |
 | 泳道 A Gateway（OAuth/owner/scope/撤销） | **PASS 限定范围**（Rev4 `10fccff`，`REVIEWS/LANE_A_GATEWAY_REVISION4_REVIEW_20261211.md`）；真实连通/G0 未验 |
-| 泳道 F Streamable HTTP/SSE | 已交付 `26187dc`，**待复审**；真实 Inspector 未连（PARTIAL） |
+| 泳道 F Streamable HTTP/SSE | **REVISE**（`REVIEWS/LANE_F_STREAMABLE_HTTP_REVISION1_REVIEW_20261211.md`）；真实 Inspector 未连（PARTIAL） |
 | 泳道 G /revoke client-bound（A-REV4-1） | **REVISE**：public-client 绑定 PASS，confidential-client authentication 未实现（`REVIEWS/LANE_G_A_REV4_1_REVOKE_REVIEW_20261211.md`） |
 | 泳道 C 身份/安全（审计失败关闭+轮换 runbook） | **PASS 限定范围**（Rev1） |
 | 泳道 E E2E 夹具+005→008 隔离迁移演练 | **PASS 限定范围**；女娲云电脑独立复核 PG 迁移 PASS |
 | 泳道 B PG/CI | **REVISE**（Rev2，`REVIEWS/LANE_B_PG_CI_REVISION2_REVIEW_20261211.md`：4s budget 与 7.5s 断言不匹配）；CI 见下行 |
-| CI | 已解锁：实现仓 `yspeng0366/amos-hub-impl` workflow `ci` run `48710369593`，head `27ba32d4867c89fd646a6d7f5cc95e9473a031f4`，conclusion **success**（job test 含 PG integration 步，https://github.com/yspeng0366/amos-hub-impl/actions/runs/48710369593 ）。**但其后 head 1d2a6ea/1bcd2df/8ba3716/0a84d51 的 run 均为 failure，当前 HEAD 未绿**，不得称当前 CI PASS |
-| 泳道 D Cue 准备 | **REVISE**（Rev4，`REVIEWS/LANE_D_CUE_REVISION4_REVIEW_20261211.md`：CAS-vs-CAS PASS，旧 ORM 写路径 lost-update 未堵，PG 并发未提供）；Rev5 修复中；未注入 Key、Cue unverified |
+| CI | 已解锁：实现仓 `yspeng0366/amos-hub-impl` workflow `ci` run `48710369593`，head `27ba32d4867c89fd646a6d7f5cc95e9473a031f4`，conclusion **success（交付方报告证据，复审方未能独立核验私有仓 run——reviewer-unverified）**（job test 含 PG integration 步，https://github.com/yspeng0366/amos-hub-impl/actions/runs/48710369593 ）。**但其后 head 1d2a6ea/1bcd2df/8ba3716/0a84d51 的 run 均为 failure，当前 HEAD 未绿**，不得称当前 CI PASS |
+| 泳道 D Cue 准备 | **REVISE**（Rev5，`REVIEWS/LANE_D_CUE_REVISION5_REVIEW_20261211.md`：全写入口 CAS+PG16 证据已供，并发证明完整性仍 REVISE）；未注入 Key、Cue unverified |
 | 自研正式通道（不升级套餐路线） | Rev3 **REVISE**（CH-1 PASS；CH-3 durable executor idempotency、CH-4 anchor trust-domain 未证明，`REVIEWS/CHANNEL_FORMAL_CHANNEL_REVISION3_REVIEW_20261211.md`）；Rev4 `6361946` **REVISE**（fencing 最大值未持久推进等，`REVIEWS/CHANNEL_REVISION4_REVIEW_20261211.md`），Rev5 修复中 |
 | PG | **PARTIAL**（隔离 PG16 多套件 PASS，全矩阵未全绿；CI 绿跑仅旧 head） |
 | 生产 | 005 / 6 容器 / 唯一发布 `127.0.0.1:8080`（2026-12-11 01:15 只读快照，部署前须复核）；未改生产 |

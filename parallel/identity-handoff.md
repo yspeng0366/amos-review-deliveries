@@ -2,7 +2,7 @@
 
 只读审计（初稿）。依据：合同 V3.1（基线 fe4ebed，CC-01 过期=410）、`P0_AUTHORIZATION_DESIGN.md`、实现仓 HEAD 6d05db2（初稿时点）。
 
-> **状态修订（2026-12-11 12:15 CST，泳道 I Rev2）**：P0-B/C1 PASS，P0-C2 Rev6 **PASS 限定范围**（见 REVIEWS P0C2 Rev6）；泳道 A Gateway Rev4 PASS 限定范围、泳道 G /revoke REVISE（public-client 绑定 PASS、confidential-client authentication 未实现，`REVIEWS/LANE_G_A_REV4_1_REVOKE_REVIEW_20261211.md`）；泳道 C 轮换 runbook 已交付 PASS 限定范围；CI 已解锁并有真实绿跑：实现仓 `yspeng0366/amos-hub-impl` workflow `ci` run `48710369593`，head `27ba32d4867c89fd646a6d7f5cc95e9473a031f4`，conclusion success（job test，含 PG integration 步）；但其后 head（1d2a6ea/1bcd2df/8ba3716/0a84d51）run 均为 failure，当前 HEAD 未绿，不得称当前 CI PASS。真实身份发放仍未做、未授权。
+> **状态修订（2026-12-11 12:15 CST，泳道 I Rev2）**：P0-B/C1 PASS，P0-C2 Rev6 **PASS 限定范围**（见 REVIEWS P0C2 Rev6）；泳道 A Gateway Rev4 PASS 限定范围、泳道 G /revoke REVISE（public-client 绑定 PASS、confidential-client authentication 未实现，`REVIEWS/LANE_G_A_REV4_1_REVOKE_REVIEW_20261211.md`）；泳道 C 轮换 runbook 已交付 PASS 限定范围；CI 已解锁并有真实绿跑：实现仓 `yspeng0366/amos-hub-impl` workflow `ci` run `48710369593`，head `27ba32d4867c89fd646a6d7f5cc95e9473a031f4`，conclusion success（交付方报告证据，复审方未能独立核验私有仓 run——reviewer-unverified）（job test，含 PG integration 步）；但其后 head（1d2a6ea/1bcd2df/8ba3716/0a84d51）run 均为 failure，当前 HEAD 未绿，不得称当前 CI PASS。真实身份发放仍未做、未授权。
 
 ## 结论
 身份/Owner/Handoff 的**代码面基本齐了**（阶段2 的 70% 主要差在真实身份发放+PG 并发证据+生产迁移，不差接口）。今天落地版不需要新写身份代码，需要的是：发一对真实 service identity（ChatGPT/Muse）、把 Gateway 接上、用 PG 跑一遍越权矩阵。
@@ -22,7 +22,7 @@
 | transfer 清 lease+fencing+1、同步 artifact owner、reason 必填 | ✅ | p0b_api:387-418 |
 | 审计：成功+拒绝（匿名指纹）、audit_outbox 事务性、失败关闭 503 | ✅ | audit_outbox.py |
 | Handoff API：claim（长轮询/槽位）/ack/renew/progress/result/release/cancel-ack、七元组校验、lease_owner=principal_id | ✅ | p0c_api 全套，C1 PASS |
-| Artifact owner 联表继承、上传 muse+租约、下载 chatgpt owner 校验 | ✅ | p0c_artifacts（C2 收尾中） |
+| Artifact owner 联表继承、上传 muse+租约、下载 chatgpt owner 校验 | ✅ | p0c_artifacts（C2 Rev6 聚焦修复 PASS 限定范围；全套/PG 仍 PARTIAL） |
 | ChatGPT/Muse 真实 service identity 发放（生产/预发各一对凭据+轮换演练） | ❌ 未做 | 只有测试凭据；生产冻结未授权 |
 | MCP Gateway 侧身份透传 | ⚠️ 隔离实现 PASS 限定范围（泳道 A Rev4）；真实连通/G0 未验，/revoke confidential-client 认证未实现（泳道 G REVISE） | parallel/LANE_A_GATEWAY_REPORT.md、LANE_G_REVOKE_REPORT.md |
 | 多 Muse principal 隔离 PG 并发越权测试 | ⚠️ 部分 | SQLite 有；PG PARTIAL，设计稿明列 P0-D 清单 |

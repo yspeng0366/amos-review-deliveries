@@ -1,0 +1,10 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/hatch/workspace/amos-hub-impl/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /tmp/lane-i-rev3/lane-i
+plugins: anyio-4.16.0
+collecting ... collected 1 item
+
+test_lane_i_manual.py::test_landing_manual_integrity PASSED              [100%]
+
+============================== 1 passed in 0.12s ===============================
