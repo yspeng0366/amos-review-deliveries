@@ -1,15 +1,17 @@
 python: 3.12.3  jsonschema: 4.10.3
-command: python3 evidence/hark_stageA_evidence_validator.py <record.json> evidence/hark_stageA_evidence_schema.json
-positive_sample: exit=0 expected=0 -> PASS
-neg_reply_mismatch: exit=1 expected=1 -> FAIL: reply_text != marker
-neg_over_180s: exit=1 expected=1 -> FAIL: reply after 180s deadline
-neg_poll_interval: exit=1 expected=1 -> FAIL: poll interval not in (0,15]s; poll event after reply_at; reply_seen poll time != reply_at (observation contract)
-neg_no_reply_seen: exit=1 expected=1 -> FAIL: no reply_seen poll event
-neg_poll_after_reply: exit=1 expected=1 -> FAIL: poll event after reply_at
-neg_baseline_after_submit: exit=1 expected=1 -> FAIL: baseline/identity not between marker generation and submission
-neg_naive_timestamp: exit=1 expected=1 -> FAIL: submitted_at timezone-naive
-neg_missing_field: exit=1 expected=1 -> FAIL: ValidationError: 'marker' is a required property
-neg_wrong_type: exit=1 expected=1 -> FAIL: ValidationError: 'x' is not of type 'array'
-neg_succeeded_unknown_submit: exit=1 expected=1 -> FAIL: succeeded with submit_state != visible_in_thread
-neg_duplicate_role: exit=1 expected=1 -> FAIL: screenshots must be exactly one baseline/submit/end
-neg_baseline_hash: exit=1 expected=1 -> FAIL: baseline screenshot/hash mismatch
+validator command: python3 evidence/hark_stageA_evidence_validator.py <record.json> evidence/hark_stageA_evidence_schema.json evidence/sample_artifacts
+positive_sample: exit=0 expected=0 OK -> PASS
+neg_reply_mismatch: exit=1 expected=1 OK -> FAIL: reply_text != marker
+neg_over_180s: exit=1 expected=1 OK -> FAIL: reply after 180s deadline
+neg_no_reply_seen: exit=1 expected=1 OK -> FAIL: no reply_seen poll event
+neg_missing_screenshot: exit=1 expected=1 OK -> FAIL: screenshot file missing: nope.png
+neg_path_traversal: exit=1 expected=1 OK -> FAIL: screenshot path escapes artifact root: ../hark_stageA_evidence_sample.json
+neg_hash_mismatch: exit=1 expected=1 OK -> FAIL: screenshot hash mismatch: submit.png
+neg_unknown_nested_baseline: exit=1 expected=1 OK -> FAIL: ValidationError: Additional properties are not allowed ('extra' was unexpected)
+neg_unknown_nested_identity: exit=1 expected=1 OK -> FAIL: ValidationError: Additional properties are not allowed ('extra' was unexpected)
+neg_unknown_nested_poll: exit=1 expected=1 OK -> FAIL: ValidationError: Additional properties are not allowed ('extra' was unexpected)
+neg_unknown_nested_screenshot: exit=1 expected=1 OK -> FAIL: ValidationError: Additional properties are not allowed ('extra' was unexpected)
+neg_missing_field: exit=1 expected=1 OK -> FAIL: ValidationError: 'marker' is a required property
+neg_naive_timestamp: exit=1 expected=1 OK -> FAIL: submitted_at timezone-naive
+aggregate: 13/13 as expected
+runner_exit=0

@@ -1,11 +1,53 @@
-{"run_id":"hark-stageA-20261212-a1b2c3","marker":"0123456789ab",
-"marker_generated_at":"2026-12-12T04:00:00+08:00",
-"browser_task_id":"browser-task:00000000-0000-0000-0000-000000000000",
-"tab_ref":"0123456789abcdef","thread_ref":"fedcba9876543210",
-"baseline":{"screenshot":"baseline.png","sha256":"0000000000000000000000000000000000000000000000000000000000000000","checked_at":"2026-12-12T04:00:10+08:00","marker_absent":true,"history_scope":"visible thread history at submit time"},
-"identity_check":{"domain":"hark.com","path":"/chat","display_name":"yuyin","checked_at":"2026-12-12T04:00:10+08:00"},
-"submitted_at":"2026-12-12T04:00:20+08:00","submit_state":"visible_in_thread",
-"poll_timeline":[{"at":"2026-12-12T04:00:35+08:00","result":"no_reply"},{"at":"2026-12-12T04:00:50+08:00","result":"reply_seen"}],
-"reply_text":"0123456789ab","reply_at":"2026-12-12T04:00:50+08:00",
-"screenshots":[{"role":"baseline","file":"baseline.png","sha256":"0000000000000000000000000000000000000000000000000000000000000000"},{"role":"submit","file":"submit.png","sha256":"1111111111111111111111111111111111111111111111111111111111111111"},{"role":"end","file":"end.png","sha256":"2222222222222222222222222222222222222222222222222222222222222222"}],
-"verdict":"succeeded"}
+{
+ "run_id": "hark-stageA-20261212-a1b2c3",
+ "marker": "0123456789ab",
+ "marker_generated_at": "2026-12-12T04:00:00+08:00",
+ "browser_task_id": "browser-task:00000000-0000-0000-0000-000000000000",
+ "tab_ref": "0123456789abcdef",
+ "thread_ref": "fedcba9876543210",
+ "baseline": {
+  "screenshot": "baseline.png",
+  "sha256": "92687f993e411ed1fbe503f4f743d39385c14b953e60ec5daf5c24e744d9e02f",
+  "checked_at": "2026-12-12T04:00:10+08:00",
+  "marker_absent": true,
+  "history_scope": "visible thread history at submit time"
+ },
+ "identity_check": {
+  "domain": "hark.com",
+  "path": "/chat",
+  "display_name": "yuyin",
+  "checked_at": "2026-12-12T04:00:10+08:00"
+ },
+ "submitted_at": "2026-12-12T04:00:20+08:00",
+ "submit_state": "visible_in_thread",
+ "poll_timeline": [
+  {
+   "at": "2026-12-12T04:00:35+08:00",
+   "result": "no_reply"
+  },
+  {
+   "at": "2026-12-12T04:00:50+08:00",
+   "result": "reply_seen"
+  }
+ ],
+ "reply_text": "0123456789ab",
+ "reply_at": "2026-12-12T04:00:50+08:00",
+ "screenshots": [
+  {
+   "role": "baseline",
+   "file": "baseline.png",
+   "sha256": "92687f993e411ed1fbe503f4f743d39385c14b953e60ec5daf5c24e744d9e02f"
+  },
+  {
+   "role": "submit",
+   "file": "submit.png",
+   "sha256": "7d3b754e1dd9ffd664c5977209cd962c54a77c5160060343f5e9d7cf87aad21d"
+  },
+  {
+   "role": "end",
+   "file": "end.png",
+   "sha256": "8873eb2cb308c751491223095237727b6b94d8a64ad0ef4f7c10178b178b36ce"
+  }
+ ],
+ "verdict": "succeeded"
+}

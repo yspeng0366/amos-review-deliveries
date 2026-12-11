@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Single-entrypoint validator for Hark Stage A evidence records.
-Usage: hark_stageA_evidence_validator.py <record.json> [schema.json]
+Usage: hark_stageA_evidence_validator.py <record.json> [schema.json] [artifact_root]
 Runs JSON Schema validation (with format checker) first, then
 cross-field rules. Fails closed: any malformed shape/type or
 exception yields controlled FAIL with nonzero exit."""
-import json, sys
+import hashlib, json, sys
+from pathlib import Path
 from datetime import datetime
 
 def parse_ts(x, errs, field):
@@ -16,7 +17,21 @@ def parse_ts(x, errs, field):
         errs.append(f"{field} timezone-naive"); return None
     return dt
 
-def validate(s):
+def check_artifacts(s, root):
+    errs = []
+    root = Path(root).resolve()
+    for x in s["screenshots"]:
+        f = (root / x["file"]).resolve()
+        if root not in f.parents and f != root:
+            errs.append(f"screenshot path escapes artifact root: {x['file']}"); continue
+        if not f.is_file():
+            errs.append(f"screenshot file missing: {x['file']}"); continue
+        digest = hashlib.sha256(f.read_bytes()).hexdigest()
+        if digest != x["sha256"]:
+            errs.append(f"screenshot hash mismatch: {x['file']}")
+    return errs
+
+def validate(s, root="."):
     errs = []
     gen = parse_ts(s["marker_generated_at"], errs, "marker_generated_at")
     base_at = parse_ts(s["baseline"]["checked_at"], errs, "baseline.checked_at")
@@ -54,6 +69,7 @@ def validate(s):
         errs.append("baseline screenshot/hash mismatch")
     if s["baseline"].get("marker_absent") is not True:
         errs.append("baseline marker_absent != true")
+    errs += check_artifacts(s, root)
     return errs
 
 def main(argv):
@@ -63,7 +79,7 @@ def main(argv):
         schema = json.load(open(schema_path))
         import jsonschema
         jsonschema.validate(rec, schema, format_checker=jsonschema.FormatChecker())
-        errs = validate(rec)
+        errs = validate(rec, argv[3] if len(argv) > 3 else ".")
     except Exception as e:
         print(f"FAIL: {type(e).__name__}: {str(e).splitlines()[0]}")
         return 1
