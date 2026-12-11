@@ -1,0 +1,28 @@
+fixture /home/hatch/workspace/amos-frr-wt/data/frr-repro/big-json.bin size=52428800
+round 1: codes=['201', '503', '503', '503'] wall=16.0s spool_left=[]
+  201 12.48s body='{"artifact_id":"86743ad4487042ffa9e907880d7604db","task_id":"486894b56d474254818df1f8d1a91673","filename":"big.json","content_type":"application/json","size_bytes":52428800,"sha256":"972b3c2ad0552488e40b8de0d4b96c207e9e7957bcc9b85e203d82002339454d","created_at":"2026-12-11T06:28:46.541491+00:00"}'
+  503 15.62s body='{"detail":{"code":"process_budget_exceeded"}}'
+  503 15.87s body='{"detail":{"code":"process_budget_exceeded","audit_written":false,"timing":{"budget_s":10.0,"server_process_s":10.409,"to_exceeded_s":10.404,"cleanup_audit_s":0.004}}}'
+  503 15.91s body='{"detail":{"code":"process_budget_exceeded","audit_written":false,"timing":{"budget_s":10.0,"server_process_s":10.226,"to_exceeded_s":10.223,"cleanup_audit_s":0.002}}}'
+Traceback (most recent call last):
+  File "/home/hatch/workspace/amos-frr-wt/data/frr-repro/repro.py", line 128, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/home/hatch/workspace/amos-frr-wt/data/frr-repro/repro.py", line 96, in main
+    m = principal("muse"); tid, c = claimed(m)
+                                    ^^^^^^^^^^
+  File "/home/hatch/workspace/amos-frr-wt/data/frr-repro/repro.py", line 74, in claimed
+    "claim_request_id": uuid.uuid4().hex}).json()["tasks"][0]
+                                           ^^^^^^
+  File "/home/hatch/workspace/amos-frr-wt/.venv/lib/python3.12/site-packages/httpx/_models.py", line 832, in json
+    return jsonlib.loads(self.content, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/json/decoder.py", line 337, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/json/decoder.py", line 355, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)

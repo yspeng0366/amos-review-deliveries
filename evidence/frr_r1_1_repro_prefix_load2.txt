@@ -1,0 +1,28 @@
+Using CPython 3.12.3 interpreter at: /usr/bin/python3.12
+Creating virtual environment at: .venv
+   Building amos-relay-hub @ file:///home/hatch/workspace/amos-frr-prefix
+      Built amos-relay-hub @ file:///home/hatch/workspace/amos-frr-prefix
+Installed 43 packages in 818ms
+fixture /home/hatch/workspace/amos-frr-prefix/data/frr-repro/big-json.bin size=52428800
+round 1: codes=['201', '201', '503', '503'] wall=16.7s spool_left=[]
+  201 10.6s body='{"artifact_id":"632618622fb544b480c28779c4a5c827","task_id":"c6e86df748d741a4bdeb42fb956c65ee","filename":"big.json","content_type":"application/json","size_bytes":52428800,"sha256":"972b3c2ad0552488e40b8de0d4b96c207e9e7957bcc9b85e203d82002339454d","created_at":"2026-12-11T06:43:01.037563+00:00"}'
+  201 14.28s body='{"artifact_id":"f2e14e82c212437cbc46533344360963","task_id":"5b95d26ef1c840bfa80d1915ac57a28e","filename":"big.json","content_type":"application/json","size_bytes":52428800,"sha256":"972b3c2ad0552488e40b8de0d4b96c207e9e7957bcc9b85e203d82002339454d","created_at":"2026-12-11T06:43:04.839215+00:00"}'
+  503 16.6s body='{"detail":{"code":"process_budget_exceeded","audit_written":true,"timing":{"budget_s":10.0,"server_process_s":11.295,"to_exceeded_s":11.093,"cleanup_audit_s":0.202}}}'
+  503 16.7s body='{"detail":{"code":"process_budget_exceeded","audit_written":false,"timing":{"budget_s":10.0,"server_process_s":11.216,"to_exceeded_s":11.213,"cleanup_audit_s":0.002}}}'
+round 2: codes=['201', '503', '503', '503'] wall=18.6s spool_left=[]
+  201 13.33s body='{"artifact_id":"a7ecd7fd6bf5499e8936f20b7c77aac8","task_id":"9d8e3aaab8b64d8a975acb44d77deece","filename":"big.json","content_type":"application/json","size_bytes":52428800,"sha256":"972b3c2ad0552488e40b8de0d4b96c207e9e7957bcc9b85e203d82002339454d","created_at":"2026-12-11T06:43:39.934020+00:00"}'
+  503 16.92s body='{"detail":{"code":"process_budget_exceeded","audit_written":true,"timing":{"budget_s":10.0,"server_process_s":10.569,"to_exceeded_s":10.371,"cleanup_audit_s":0.198}}}'
+  503 17.0s body='{"detail":{"code":"process_budget_exceeded","audit_written":true,"timing":{"budget_s":10.0,"server_process_s":10.296,"to_exceeded_s":10.071,"cleanup_audit_s":0.225}}}'
+  503 18.6s body='{"detail":{"code":"process_budget_exceeded","audit_written":true,"timing":{"budget_s":10.0,"server_process_s":10.892,"to_exceeded_s":10.681,"cleanup_audit_s":0.211}}}'
+round 3: codes=['201', '201', '201', '201'] wall=17.2s spool_left=[]
+  201 8.19s body='{"artifact_id":"c132e2ce945a453dad8975489b5e72de","task_id":"2832b36dfd1a4d3f9c3be391cd3e09fb","filename":"big.json","content_type":"application/json","size_bytes":52428800,"sha256":"972b3c2ad0552488e40b8de0d4b96c207e9e7957bcc9b85e203d82002339454d","created_at":"2026-12-11T06:44:13.738531+00:00"}'
+  201 11.81s body='{"artifact_id":"7cf622c6f5484655a865435c7ed92b3f","task_id":"8586d0d6af6a4d52b44b3c8bb2139b65","filename":"big.json","content_type":"application/json","size_bytes":52428800,"sha256":"972b3c2ad0552488e40b8de0d4b96c207e9e7957bcc9b85e203d82002339454d","created_at":"2026-12-11T06:44:17.336346+00:00"}'
+  201 14.81s body='{"artifact_id":"16068b89388c4e4893194b7517daf326","task_id":"c774fcfa20e34d9086913242468a3aeb","filename":"big.json","content_type":"application/json","size_bytes":52428800,"sha256":"972b3c2ad0552488e40b8de0d4b96c207e9e7957bcc9b85e203d82002339454d","created_at":"2026-12-11T06:44:20.339698+00:00"}'
+  201 17.17s body='{"artifact_id":"1f447049b8574a7fb5845abb64381707","task_id":"0c359aed946b4872b8e80bba0ef880a3","filename":"big.json","content_type":"application/json","size_bytes":52428800,"sha256":"972b3c2ad0552488e40b8de0d4b96c207e9e7957bcc9b85e203d82002339454d","created_at":"2026-12-11T06:44:22.736490+00:00"}'
+round 4: codes=['201', '503', '503', '503'] wall=16.3s spool_left=[]
+  201 11.3s body='{"artifact_id":"d184b90663ed404c998fd6e2e97344fb","task_id":"30d1db055d634077a9a19414a60b3718","filename":"big.json","content_type":"application/json","size_bytes":52428800,"sha256":"972b3c2ad0552488e40b8de0d4b96c207e9e7957bcc9b85e203d82002339454d","created_at":"2026-12-11T06:44:51.860708+00:00"}'
+  503 15.51s body='{"detail":{"code":"process_budget_exceeded","audit_written":true,"timing":{"budget_s":10.0,"server_process_s":11.081,"to_exceeded_s":10.852,"cleanup_audit_s":0.23}}}'
+  503 15.92s body='{"detail":{"code":"process_budget_exceeded","audit_written":true,"timing":{"budget_s":10.0,"server_process_s":11.456,"to_exceeded_s":11.176,"cleanup_audit_s":0.28}}}'
+  503 16.33s body='{"detail":{"code":"process_budget_exceeded","audit_written":true,"timing":{"budget_s":10.0,"server_process_s":11.782,"to_exceeded_s":11.489,"cleanup_audit_s":0.292}}}'
+server VmHWM:	  103760 kB
+TOTAL non-201: 8 / 16

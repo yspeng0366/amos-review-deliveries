@@ -1,0 +1,21 @@
+Captured 2026-12-11 ~14:28 CST, pre-fix code (8c20d61 lineage), 4-way
+concurrent 50MB JSON uploads under CPU load (6 busy-loop processes).
+Server stderr (uvicorn --log-level warning, log to file). The failing
+request returned HTTP 500 with an empty body; the traceback shows the
+auth SELECT locked out by a concurrent writer's EXCLUSIVE commit in
+rollback-journal SQLite. (Full server.log was overwritten by later
+fixed-code runs, which contained zero "database is locked" lines;
+this is the verbatim tail captured from that run's output.)
+
+  File "app/principal_auth.py", line 99, in dep
+    ctx = authenticate(db, authorization)
+  File "app/principal_auth.py", line 65, in authenticate
+    cred = db.query(Credential).filter_by(token_hash=h).first()
+  ...
+  File "sqlalchemy/engine/default.py", line 1977, in _exec_single_context
+    self.dialect.do_execute(...)
+  File "sqlalchemy/engine/default.py", line 1192, in do_execute
+    cursor.execute(statement, parameters)
+sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) database is locked
+[SQL: SELECT credentials.id, ... FROM credentials
+WHERE credentials.token_hash = ? LIMIT ? OFFSET ?]

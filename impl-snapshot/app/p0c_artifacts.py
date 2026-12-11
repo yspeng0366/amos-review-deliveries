@@ -14,13 +14,13 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 from starlette.responses import Response
 from .db import get_db, SessionLocal
 from .models import Artifact, Task
 from .principal_auth import authenticate, require_principal
-from .audit_outbox import enqueue
+from .audit_outbox import enqueue, AuditUnavailable
 from .lease import validate_lease, deny, aware
 from .artifacts import _default_storage
 from .storage import StorageDeadlineExceeded
@@ -600,6 +600,21 @@ def _timeout_detail(proc_start, audit_written, marks):
     return {"code": "process_budget_exceeded",
             "audit_written": audit_written, "timing": timing}
 
+def _is_lock_error(exc):
+    """True for transient DB lock contention (SQLite busy/snapshot,
+    PG lock_timeout) anywhere in the cause chain. FRR-R1-1: these
+    must retry within budget or surface as 503, never bare 500."""
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        msg = str(exc).lower()
+        if "database is locked" in msg or "database table is locked" in msg \
+                or "busy" in msg or "lock timeout" in msg \
+                or "canceling statement due to lock" in msg:
+            return True
+        exc = exc.__cause__ or exc.__context__
+    return False
+
 def _bound_db_timeouts(db, proc_start):
     """Bound lock/statement waits by the remaining processing budget
     so the metadata+audit commit cannot run past it unbounded.
@@ -750,6 +765,14 @@ async def upload_artifact(task_id: str, request: Request, db: Session = Depends(
                 _check_budget(proc_start)
                 return JSONResponse(status_code=200, content=_art_out(existing))
             deny(db, ctx, "artifact.upload", task_id, 409, "idempotency_conflict")
+        # FRR-R1-1: end the read transaction before the storage write.
+        # Holding it across the put made concurrent uploads pile up on
+        # SQLite's single-writer lock (reader SHARED vs committer
+        # EXCLUSIVE) until busy_timeout expired into a bare 500. The
+        # lease is re-validated in the final write transaction below,
+        # so expiry/cancel during the put is still caught.
+        owner_id, execution_id = t.owner_principal_id, t.execution_id
+        db.rollback()
         artifact_id = uuid.uuid4().hex
         key = f"{artifact_id}/{filename}"
         stored_key = key  # cleanup target even if write times out
@@ -768,34 +791,85 @@ async def upload_artifact(task_id: str, request: Request, db: Session = Depends(
         if barrier:
             open(barrier, "w").write(key); time.sleep(3600)
         _check_budget(proc_start)  # slow storage exceeding budget: clean up below
-        art = Artifact(artifact_id=artifact_id, task_id=task_id, filename=filename,
-                       media_type=ct, sha256=sha, size_bytes=size,
-                       storage_backend=storage.name, storage_key=key,
-                       verification_status="verified", source="upload",
-                       owner_principal_id=t.owner_principal_id, idempotency_key=idem,
-                       execution_id=t.execution_id, uploaded_by_principal_id=ctx.principal_id)
-        db.add(art)
-        try:
-            enqueue(db, ctx, "artifact.upload", "artifact", artifact_id,
-                    execution_id=t.execution_id)
-            _check_budget(proc_start)  # budget gate immediately before commit
-            _bound_db_timeouts(db, proc_start)
-            db.commit()  # metadata + audit commit inside the budget timer
-        except _ProcessBudgetExceeded:
-            raise
-        except IntegrityError:
-            db.rollback()
-            _delete_bounded(storage, key)
-            stored_key = None
-            winner = db.query(Artifact).filter_by(task_id=task_id, idempotency_key=idem).first()
-            if winner is not None and winner.sha256 == sha:
-                return JSONResponse(status_code=200, content=_art_out(winner))
-            raise HTTPException(409, detail={"code": "idempotency_conflict"})
-        except Exception:
-            db.rollback()
-            _delete_bounded(storage, key)
-            stored_key = None
-            raise HTTPException(503, detail={"code": "audit_unavailable"})
+        # Final write transaction, retried on transient lock contention
+        # (FRR-R1-1) within the remaining processing budget. Each
+        # attempt re-validates the lease and the idempotency key in a
+        # fresh transaction, so a concurrent winner replays as 200 and
+        # lease expiry/cancel during the put denies with cleanup.
+        attempt = 0
+        while True:
+            attempt += 1
+            try:
+                _bound_db_timeouts(db, proc_start)
+                t = validate_lease(db, ctx, task_id, str(form["lease_id"]),
+                                   fencing, "artifact.upload")
+                if t.cancel_requested:
+                    deny(db, ctx, "artifact.upload", task_id, 409,
+                         "cancel_requested")
+                owner_id, execution_id = t.owner_principal_id, t.execution_id
+                winner = db.query(Artifact).filter_by(
+                    task_id=task_id, idempotency_key=idem).first()
+                if winner is not None:
+                    if winner.sha256 == sha:
+                        _delete_bounded(storage, key)
+                        stored_key = None
+                        enqueue(db, ctx, "artifact.upload", "artifact",
+                                winner.artifact_id, "success",
+                                "idempotent_replay")
+                        _check_budget(proc_start)
+                        _bound_db_timeouts(db, proc_start)
+                        db.commit()
+                        return JSONResponse(status_code=200,
+                                            content=_art_out(winner))
+                    deny(db, ctx, "artifact.upload", task_id, 409,
+                         "idempotency_conflict")
+                art = Artifact(artifact_id=artifact_id, task_id=task_id,
+                               filename=filename, media_type=ct, sha256=sha,
+                               size_bytes=size, storage_backend=storage.name,
+                               storage_key=key, verification_status="verified",
+                               source="upload", owner_principal_id=owner_id,
+                               idempotency_key=idem, execution_id=execution_id,
+                               uploaded_by_principal_id=ctx.principal_id)
+                db.add(art)
+                enqueue(db, ctx, "artifact.upload", "artifact", artifact_id,
+                        execution_id=execution_id)
+                _check_budget(proc_start)  # budget gate immediately before commit
+                _bound_db_timeouts(db, proc_start)
+                db.commit()  # metadata + audit commit inside the budget timer
+                break
+            except _ProcessBudgetExceeded:
+                raise
+            except HTTPException:
+                # Lease deny after the put: stored bytes must not orphan.
+                db.rollback()
+                if stored_key:
+                    _delete_bounded(storage, key)
+                    stored_key = None
+                raise
+            except IntegrityError:
+                db.rollback()
+                _delete_bounded(storage, key)
+                stored_key = None
+                winner = db.query(Artifact).filter_by(
+                    task_id=task_id, idempotency_key=idem).first()
+                if winner is not None and winner.sha256 == sha:
+                    return JSONResponse(status_code=200,
+                                        content=_art_out(winner))
+                raise HTTPException(409, detail={"code": "idempotency_conflict"})
+            except (OperationalError, AuditUnavailable) as e:
+                db.rollback()
+                if _is_lock_error(e) and \
+                        time.monotonic() - proc_start < process_budget():
+                    time.sleep(min(0.05 * attempt, 0.5))
+                    continue
+                _delete_bounded(storage, key)
+                stored_key = None
+                raise HTTPException(503, detail={"code": "audit_unavailable"})
+            except Exception:
+                db.rollback()
+                _delete_bounded(storage, key)
+                stored_key = None
+                raise HTTPException(503, detail={"code": "audit_unavailable"})
         stored_key = None  # committed: bytes belong to the metadata row
         if time.monotonic() - proc_start > process_budget():
             # Commit landed complete (not half-visible) but over budget:

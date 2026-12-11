@@ -21,3 +21,28 @@
 ## 结论
 - 无确定性回归：438/440 通过，唯一失败隔离复跑通过，失败形态两跑不一致。
 - 整体仍 PARTIAL：真实 ChatGPT 平台连通、Cue 闭环等 BLOCKED 项不变；非生产，未改生产、未注入密钥。
+
+## Revision 2（FRR-R1-1 关闭，2026-12-11）
+
+状态：全套绿（448 passed / 1 skipped / EXIT=0）；项目整体仍 PARTIAL（平台连通 BLOCKED_BY_PLAN_FREE、Cue 闭环未注入、CI 独立核验 PARTIAL 不变）；非生产，未改生产、未注入密钥、未部署。测试未跳过、断言未降低，新增 4 项回归测试。
+
+### 根因（实测，非 flaky 定性）
+- 复现 harness（服务端日志落文件+捕获响应体，pytest Server helper 的 PIPE 丢弃正是原 500 无 traceback 的原因）：无负载 6 轮 24/24 全 201；加 CPU 负载后出现失败，服务端 traceback 为 `sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) database is locked`，发生在 `principal_auth.authenticate` 的 credential SELECT（evidence/frr_r1_1_server_traceback.txt、evidence/frr_r1_1_repro_prefix_load.txt）。
+- 机理：文件 SQLite 默认 rollback-journal，写者 commit 需 EXCLUSIVE 锁，并发读者（auth/lease SELECT）被锁出，busy_timeout（默认 5s，上传内绑剩余处理预算）过期后未捕获 OperationalError 裸 500 空 body；且上传把读事务横跨 50MB storage put 持有，加剧锁堆积。原失败 [500,201,201,201] 与此一致。
+
+### 修复（实现 5cf4da166ce2154d44c23737c70d892bedd2771b，基于最终合并版 8c20d61，含平台连通+多副本，已推 amos-hub-impl master 并 ls-remote 回读）
+- `app/db.py`：文件 SQLite 连接启用 WAL（读者不被单写者锁；内存库跳过）。
+- `app/p0c_artifacts.py`：storage put 前结束读事务；最终写事务每 attempt 重新 validate lease+幂等键（put 期间过期/取消仍 deny 且清理已存字节，并发赢家 200 replay）；锁冲突（OperationalError/AuditUnavailable cause 链）在处理预算内有界重试，超预算 503 不裸 500。
+- `app/api.py`：OperationalError 全局映射 503 `database_unavailable`（auth 等路径锁冲突亦然）。
+- `tests/test_frr_r1_1.py` 新增 4 项：锁错误 cause 链识别、最终阶段锁失败重试后 201、超预算锁失败 503 非 500、WAL 读者不被写者锁。
+
+### 压力验证（同 harness，4 路并发 50MB JSON）
+- 修复后无负载 8 轮：32/32 全 201，spool 每轮空，server VmHWM 107244 kB（evidence/frr_r1_1_repro_fixed.txt）。
+- 修复后 CPU 负载（3 busy-loop，load ~3.3）4 轮：15/16 全 201，唯一非 201 为契约内 503 `process_budget_exceeded`（audit_written=true），零 500、服务端日志零 "database is locked"，spool 每轮空（evidence/frr_r1_1_repro_fixed_load.txt）。极端负载下处理预算 10s 仍是契约边界，如实标注，不冒充无限负载全绿。
+- 相关套件：test_p0c2_rev2/rev4/rev5/rev6 + test_frr_r1_1 共 42 passed。
+
+### 最终合并版全套回归（FRR-R1-2 一并关闭）
+- 实现 SHA：5cf4da166ce2154d44c23737c70d892bedd2771b（8c20d61 合并版 + 本修复；平台连通测试已在套内）。
+- 环境：Python 3.12.3，隔离 PG 16.2（127.0.0.1:54334），AMOS_PG_TEST_ALLOW_RESET=YES，AMOS_ALLOW_DESTRUCTIVE_TEST_DB=1，REDIS_URL 未设（与 CI 差异如实标注）。
+- 实测：449 collect，448 passed, 1 skipped, EXIT=0（393.64s）。原始输出 evidence/full_regression_rerun_rev2.txt（含 collect 清单与逐项结果）。原失败项 test_http_memory_bound_50mb_and_concurrent 在套内 PASS。
+- FRR-R1-3（CI 独立核验）不在本轮范围，维持 REPORTED SUCCESS / PARTIAL 边界。

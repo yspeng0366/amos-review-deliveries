@@ -27,6 +27,15 @@ from .audit_outbox import AuditUnavailable
 async def _audit_unavailable_handler(request, exc):
     return JSONResponse(status_code=503, content={"detail": {"code": "audit_unavailable"}})
 
+# FRR-R1-1: transient DB lock contention (SQLite busy / PG lock
+# timeout) anywhere in a request (auth, lease, commit) is a retryable
+# 503, never a bare 500 with an empty body.
+from sqlalchemy.exc import OperationalError
+
+@app.exception_handler(OperationalError)
+async def _db_operational_handler(request, exc):
+    return JSONResponse(status_code=503, content={"detail": {"code": "database_unavailable"}})
+
 @app.on_event("startup")
 def _startup():
     init_db()
