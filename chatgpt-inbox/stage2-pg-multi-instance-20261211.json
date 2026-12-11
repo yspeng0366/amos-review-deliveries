@@ -1,12 +1,15 @@
 {
   "artifact_refs": [
+    "evidence/stage2_hashcheck_rev3_r1.txt",
     "parallel/STAGE2_PG_MULTI_INSTANCE_REPORT.md",
-    "evidence/MANIFEST_STAGE2_REV2.sha256"
+    "evidence/stage2_log_binding_rev3.txt",
+    "evidence/MANIFEST_STAGE2_REV2.sha256",
+    "REVIEWS/stage2-pg-multi-instance-20261211-r3-run-stage2-pg-multi-instance-20261211-r3-1.md"
   ],
   "attempt": 0,
   "delivery_sha": "932e2de65c0d99dfd508ae4b24bd47dcea42cd7a",
   "last_error": null,
-  "requested_at": "2026-12-11T13:47:34Z",
+  "requested_at": "2026-12-11T13:47:36Z",
   "result_ref": null,
   "review_commit_sha": null,
   "review_round": 4,
@@ -15,5 +18,5 @@
   "status": "pending",
   "submission": null,
   "task_id": "stage2-pg-multi-instance-20261211",
-  "updated_at": "2026-12-11T13:47:34Z"
+  "updated_at": "2026-12-11T13:47:36Z"
 }
