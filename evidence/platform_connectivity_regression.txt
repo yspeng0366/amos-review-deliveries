@@ -1,0 +1,36 @@
+..................................................................       [100%]
+=============================== warnings summary ===============================
+app/api.py:30
+  /home/hatch/workspace/amos-fix-wt/tests/../app/api.py:30: DeprecationWarning: 
+          on_event is deprecated, use lifespan dependencies instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Dependencies](https://fastapi.tiangolo.com/advanced/lifespan/).
+          
+    @app.on_event("startup")
+
+../amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/applications.py:5036
+  /home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/applications.py:5036: DeprecationWarning: 
+          on_event is deprecated, use lifespan dependencies instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Dependencies](https://fastapi.tiangolo.com/advanced/lifespan/).
+          
+    return self.router.on_event(event_type)  # ty: ignore[deprecated]
+
+../amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+tests/test_gateway_audit_fixes.py::test_prefork_children_cannot_inherit_lock_or_serve
+tests/test_gateway_audit_fixes.py::test_prefork_children_cannot_inherit_lock_or_serve
+  /home/hatch/workspace/amos-fix-wt/tests/test_gateway_audit_fixes.py:261: DeprecationWarning: This process (pid=16677) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    pid = os.fork()
+
+tests/test_gateway_lane_a_rev3.py: 24 warnings
+tests/test_gateway_lane_a_rev4.py: 8 warnings
+  /usr/lib/python3.12/multiprocessing/popen_fork.py:66: DeprecationWarning: This process (pid=16677) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+66 passed, 37 warnings in 16.55s

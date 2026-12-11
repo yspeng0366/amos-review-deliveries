@@ -38,6 +38,31 @@ TOOLS = {
  "amos_cancel_task": ("POST", "/chatgpt/v1/tasks/{task_id}/cancel", 10, ["task_id"]),
 }
 SCOPES = "tasks:create tasks:read-own tasks:cancel-own artifacts:read-own"
+# Platform-connectivity metadata (ChatGPT custom MCP): the platform
+# respects readOnlyHint; tools WITHOUT it are treated as write actions
+# (confirmation prompt, and unavailable on read/fetch-only plans).
+# Descriptions are action-oriented "Use this when..." per platform
+# guidance; annotations must stay truthful (reads never mutate).
+TOOL_META = {
+ "amos_create_task": ("Create an AMOS task for Muse to execute. Use this when work must be dispatched to the Muse hub; returns the task_id to poll with amos_get_task / amos_get_task_result.",
+   {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False}),
+ "amos_get_task": ("Get one AMOS task's current status. Use this when checking whether a dispatched task is queued, running, or finished.",
+   {"readOnlyHint": True, "openWorldHint": False}),
+ "amos_get_task_events": ("List progress events for one AMOS task. Use this when inspecting what happened during execution.",
+   {"readOnlyHint": True, "openWorldHint": False}),
+ "amos_get_task_result": ("Get the final result of a finished AMOS task. Use this after amos_get_task reports a terminal status.",
+   {"readOnlyHint": True, "openWorldHint": False}),
+ "amos_list_task_artifacts": ("List artifacts produced by one AMOS task. Use this before amos_download_artifact to find artifact_ids.",
+   {"readOnlyHint": True, "openWorldHint": False}),
+ "amos_download_artifact": ("Download one AMOS artifact (base64 + sha256). Use this to retrieve a file a task produced.",
+   {"readOnlyHint": True, "openWorldHint": False}),
+ "amos_cancel_task": ("Cancel one AMOS task you own. Use this only when the task should stop; cancellation of a running task is cooperative.",
+   {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False}),
+}
+SERVER_INSTRUCTIONS = ("AMOS task hub (Muse is the orchestrator; you are a dispatched "
+  "agent). Create work with amos_create_task, poll amos_get_task, read the outcome "
+  "with amos_get_task_result, fetch files via amos_list_task_artifacts then "
+  "amos_download_artifact. Only your own tasks are visible.")
 # Rev3 A-REV2-1: required OAuth scope per tool, enforced before dispatch.
 TOOL_SCOPES = {"amos_create_task": "tasks:create",
  "amos_get_task": "tasks:read-own", "amos_get_task_events": "tasks:read-own",
@@ -801,12 +826,15 @@ class Gateway:
                 if sess is not None: sess["protocol"] = ver
                 return result({"protocolVersion": ver,
                                "capabilities": {"tools": {"listChanged": False}},
-                               "serverInfo": {"name": "amos-gateway", "version": "0.4.0"}})
+                               "serverInfo": {"name": "amos-gateway", "version": "0.4.0"},
+                               "instructions": SERVER_INSTRUCTIONS})
             if isinstance(method, str) and method.startswith("notifications/"):
                 return Response(status_code=202)  # no body per spec
             if method == "ping": return result({})
             if method == "tools/list":
-                return result({"tools": [{"name": n, "description": n,
+                return result({"tools": [{"name": n,
+                    "description": TOOL_META[n][0],
+                    "annotations": TOOL_META[n][1],
                     "inputSchema": {"type": "object", "required": req_,
                       "additionalProperties": False,
                       "properties": {k: {"type": {str: "string", int: "integer",
