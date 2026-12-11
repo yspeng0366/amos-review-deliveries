@@ -1,0 +1,4 @@
+parallel/HARK_LIVE_VERIFY_PLAN_REV4_20261212.md: OK
+evidence/hark_plan_rev4_dispatch_input.md: OK
+evidence/hark_plan_rev4_dispatch_gate.txt: OK
+evidence/dispatch_gate_script_snapshot.py: OK

@@ -1,0 +1,19 @@
+run_id: gate-1077d5151f80
+command: python3 /home/hatch/workspace/custom-skills/mechanical-gates/scripts/dispatch-gate.py /home/hatch/workspace/goals/amos-multi-agent-hub-and-cue-integration/hidden_files/hark-plan-rev4-dispatch-20261212.md --kind=publish
+script_path: /home/hatch/workspace/custom-skills/mechanical-gates/scripts/dispatch-gate.py
+script_sha256: 8603e2543719aed3e2795fb44fe5bc6cd153beecfd89f475bb94431f7fd4a15f
+script_snapshot: evidence/dispatch_gate_script_snapshot.py (same sha256)
+input_path: /home/hatch/workspace/goals/amos-multi-agent-hub-and-cue-integration/hidden_files/hark-plan-rev4-dispatch-20261212.md
+input_sha256: d433bafb03222794f2a8eb02881c09c4441a53ea3772af40d6634388b18abe44
+input_snapshot: evidence/hark_plan_rev4_dispatch_input.md (same sha256)
+python: 3.12.3
+host: Linux 7.0.0-56-generic x86_64
+started_at: 2026-12-11T19:33:13.619609+00:00
+ended_at: 2026-12-11T19:33:13.688877+00:00
+exit_code: 0
+scope: PASS 仅许可本轮方案材料提交与送审，不构成阶段A登录或标记派发授权
+--- stdout ---
+PASS  /home/hatch/workspace/goals/amos-multi-agent-hub-and-cue-integration/hidden_files/hark-plan-rev4-dispatch-20261212.md（sha256:d433bafb0322，五段齐全、无凭据形态、只读/执行已分开）
+dispatch-gate: PASS，可以发送/落盘
+--- stderr ---
+--- end ---
