@@ -1,0 +1,19 @@
+{
+  "artifact_refs": [
+    "parallel/STAGE1_OFFLINE_CONTRACT_REPORT.md",
+    "evidence/stage1_tests.txt"
+  ],
+  "attempt": 0,
+  "delivery_sha": "6d092b75cbee8e714a94f50bed7230a2f5321fdc",
+  "last_error": null,
+  "requested_at": "2026-12-11T12:08:32Z",
+  "result_ref": null,
+  "review_commit_sha": null,
+  "review_round": 1,
+  "run_id": null,
+  "schema_version": "1.1",
+  "status": "pending",
+  "submission": null,
+  "task_id": "stage1-offline-contract-20261211",
+  "updated_at": "2026-12-11T12:08:32Z"
+}
