@@ -63,3 +63,19 @@ class MalformedIdentityFailClosed(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_watcher_ref_prefix_allowlisted():
+    # E2E integration: watcher/ is a delivery code dir; pointers must be
+    # able to reference it (found live when the E2E drill pointer was
+    # rejected PATH_NOT_ALLOWED for watcher/watcher_auto.py).
+    import copy
+    import json as _json
+    import pathlib as _pl
+    base = _json.loads((_pl.Path(__file__).parent / "examples" /
+                        "valid-pending.json").read_text())
+    for ref in ("watcher/watcher_auto.py", "watcher/readback_auto.py"):
+        p = copy.deepcopy(base)
+        p["artifact_refs"] = [ref]
+        errors = vp.validate_pointer(p)
+        assert not [e for e in errors if e["code"] == "PATH_NOT_ALLOWED"], errors
