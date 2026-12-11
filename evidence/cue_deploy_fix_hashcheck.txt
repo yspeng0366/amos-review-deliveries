@@ -1,10 +1,13 @@
 parallel/CUE_DEPLOY_FIX_REPORT.md: OK
 evidence/cue_deploy_fix_task1_ledger.json: OK
 evidence/cue_deploy_fix_task2_ledger.json: OK
+evidence/cue_deploy_fix_task1_post_sweep.json: OK
+evidence/cue_deploy_fix_task1_post_sweep_read.json: OK
 evidence/cue_deploy_fix_baseline_before.json: OK
 evidence/cue_deploy_fix_baseline_after.json: OK
+evidence/cue_deploy_fix_baseline_final.json: OK
+evidence/cue_deploy_fix_tests.txt: OK
 impl-snapshot/app/worker.py: OK
 impl-snapshot/app/coordinator.py: OK
 impl-snapshot/app/adapters/manus_cue.py: OK
 impl-snapshot/tests/test_cue_unknown_recovery.py: OK
-evidence/cue_deploy_fix_tests.txt: OK

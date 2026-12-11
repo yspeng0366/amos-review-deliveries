@@ -47,3 +47,7 @@ child 事件链（16.4s 终局）：created→enqueued→lease→queued→submit
 - `evidence/cue_deploy_fix_baseline_before.json` / `evidence/cue_deploy_fix_baseline_after.json`
 - `evidence/MANIFEST_CUE_DEPLOY_FIX.sha256` + hashcheck
 - 快照 `impl-snapshot/app/worker.py`（ad9f5e4）、`impl-snapshot/tests/test_cue_unknown_recovery.py`
+
+## Revision 2（R1 REVISE 处置）
+
+R1（review `6405ee8`）唯一阻断：Task1 启动扫除后 parent 终态缺 ledger 级证据。补交只读核验原始记录（`evidence/cue_deploy_fix_task1_post_sweep_read.json`，读取时间 2026-12-11T17:00:28Z）与重算对账（`evidence/cue_deploy_fix_task1_post_sweep.json`）：parent `865c7cfa…` status=succeeded、completed_at 2026-12-11T16:56:24.895208+00:00；child `6f845f82…` succeeded，dispatch 1 completed、turn 1 delivered 未新增；manual_run_calls 仍为空。计数区分：扫除时 succeeded 17→20 = Task1 parent +1 与 2 个历史滞留 parent +2；Task1 本身 parent+child succeeded 合计 +2，与预期一致。首次停批记录保留在原 ledger 未抹去。终局基线 `evidence/cue_deploy_fix_baseline_final.json`：tasks 28/dispatches 12/turns 18/delivered 9/succeeded 22/unknown 0/in_flight 0/alembic 005，health/ready 200，Cue healthy rev6。manifest/hashcheck 已同步重算。

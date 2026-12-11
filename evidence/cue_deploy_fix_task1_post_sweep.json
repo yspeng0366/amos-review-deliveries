@@ -1,0 +1,40 @@
+{
+ "task1_parent_id": "865c7cfadc3c40e9924edc78dcce864c",
+ "read_at_utc": "2026-12-11T17:00:28.667158+00:00",
+ "parent_status_after_sweep": "succeeded",
+ "parent_completed_at": "2026-12-11T16:56:24.895208+00:00",
+ "child_id": "6f845f821db04c99bea6f60a926825f9",
+ "child_status": "succeeded",
+ "dispatches": [
+  "cue|dTxmctzOmfzDs4dmjLqQ1N|completed"
+ ],
+ "turns": [
+  "cue|dTxmctzOmfzDs4dmjLqQ1N|delivered"
+ ],
+ "counts_at_read": {
+  "tasks": 28,
+  "dispatches": 12,
+  "turns": 18,
+  "delivered": 9,
+  "succeeded": 22,
+  "unknown": 0,
+  "in_flight": 0,
+  "alembic": "005"
+ },
+ "manual_run_calls": [],
+ "new_dispatch_since_task1": 0,
+ "reconciliation_after_sweep": {
+  "parent_planned_to_succeeded": true,
+  "child_succeeded": true,
+  "dispatch_completed_1": true,
+  "turn_delivered_1": true,
+  "provider_user1_assistant1": true,
+  "credits_1300_to_1300": true,
+  "note": "succeeded count 17->20 at sweep = task1 parent +1 and 2 historical stranded parents +2; task1 own delta after sweep: succeeded +2 total for parent+child, no new dispatch/turn"
+ },
+ "reconciliation_pass_after_sweep": true,
+ "historical_stop_preserved": {
+  "reason": "task1 reconciliation/stop: ['terminal not succeeded parent=planned child=succeeded', \"global delta {'tasks': 2, 'dispatches': 1, 'turns': 1, 'delivered': 1, 'succeeded': 1, 'unknown': 0, 'in_flight': 0} != {'tasks': 2, 'dispatches': 1, 'turns': 1, 'delivered': 1, 'succeeded': 2, 'unknown': 0, 'in_flight': 0}\"]",
+  "at_cst": "2026-12-12T00:54:57+08:00"
+ }
+}
