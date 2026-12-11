@@ -17,8 +17,16 @@ def token(g):
     code=g.issue_code("c1","https://cb.example/cb",ch,g.resource)
     return g.exchange(code,v,"https://cb.example/cb",g.resource,"c1")["access_token"]
 
+_SESS={}
 def rpc(c,tok,method,params=None):
-    return c.post("/mcp",headers={"Authorization":f"Bearer {tok}"},
+    h={"Authorization":f"Bearer {tok}"}
+    if method!="initialize" and not tok.startswith("amos_admin_"):
+        if tok not in _SESS:
+            r=c.post("/mcp",headers=h,json={"jsonrpc":"2.0","id":0,"method":"initialize",
+                     "params":{"protocolVersion":"2025-06-18"}})
+            _SESS[tok]=r.headers["mcp-session-id"]
+        h.update({"Mcp-Session-Id":_SESS[tok],"MCP-Protocol-Version":"2025-06-18"})
+    return c.post("/mcp",headers=h,
                   json={"jsonrpc":"2.0","id":1,"method":method,"params":params or {}})
 
 def test_discovery_and_pkce():

@@ -242,7 +242,8 @@ class Gateway:
     def __init__(self, hub_base="http://127.0.0.1:8080", hub_token="", resource="https://gateway.invalid/mcp",
                  issuer="https://gateway.invalid", transport=None, rate_per_min=120,
                  store=None, clients=None, subject_map=None, subject_provider=None, allowed_origins=None,
-                 oauth_rate_per_min=60):
+                 oauth_rate_per_min=60, stateless_compat=False,
+                 heartbeat_seconds=15):
         self.hub_base, self.resource, self.issuer = hub_base, resource, issuer
         self.transport, self.rate = transport, rate_per_min
         self.store = store or OAuthStore()
@@ -276,8 +277,13 @@ class Gateway:
         self.hits = defaultdict(deque)
         self.oauth_hits = defaultdict(deque)
         self.oauth_rate = oauth_rate_per_min
-        # Lane F sessions: sid -> {principal, seq, events: deque[(id, payload)]}
+        # Lane F sessions: sid -> {principal, protocol, seq,
+        #   events: deque[(id, payload)], subscribers: set[(loop, Queue)]}
         self.sessions = {}
+        # Rev2 F-1: stateless legacy behaviour is opt-in only; the default
+        # Streamable HTTP path enforces session id + negotiated version.
+        self.stateless_compat = stateless_compat
+        self.heartbeat_seconds = heartbeat_seconds
         self.allowed_origins = allowed_origins  # None = localhost origins only
         self.app = FastAPI(title="amos-gateway")
         self._routes()
@@ -491,30 +497,80 @@ class Gateway:
         return ident, None
 
     def _session(self, req, ident, create=False):
-        """Returns (sid, session, error_response). Stateless calls (no
-        Mcp-Session-Id, non-initialize) stay allowed for back-compat;
-        a presented-but-unknown/foreign session id is 404 per spec
-        (client must re-initialize)."""
+        """Returns (sid, session, error_response).
+
+        Rev2 F-1: after initialize, every POST/GET/DELETE must carry the
+        assigned Mcp-Session-Id and the negotiated MCP-Protocol-Version.
+        Missing session id / missing or mismatched version -> 400;
+        unknown or foreign session id -> 404 (re-initialize). Legacy
+        stateless calls are allowed only when the operator explicitly
+        constructed Gateway(stateless_compat=True)."""
         sid = req.headers.get("mcp-session-id")
         if create:
             sid = uuid.uuid4().hex
-            self.sessions[sid] = {"principal": ident["principal"], "seq": 0,
-                                  "events": deque(maxlen=100)}
+            self.sessions[sid] = {"principal": ident["principal"],
+                                  "protocol": DEFAULT_PROTOCOL, "seq": 0,
+                                  "events": deque(maxlen=100),
+                                  "subscribers": set()}
             return sid, self.sessions[sid], None
-        if sid is None: return None, None, None
+        if sid is None:
+            if self.stateless_compat: return None, None, None
+            return None, None, JSONResponse({"error": "missing_session_id"}, 400)
         sess = self.sessions.get(sid)
         if not sess or sess["principal"] != ident["principal"]:
             return None, None, JSONResponse({"error": "session_not_found"}, 404)
+        proto = req.headers.get("mcp-protocol-version")
+        if proto is None:
+            return None, None, JSONResponse(
+                {"error": "missing_protocol_version"}, 400)
+        if proto not in SUPPORTED_PROTOCOLS:
+            return None, None, JSONResponse(
+                {"error": "unsupported_protocol_version",
+                 "supported": list(SUPPORTED_PROTOCOLS)}, 400)
+        if proto != sess["protocol"]:
+            return None, None, JSONResponse(
+                {"error": "protocol_version_mismatch",
+                 "negotiated": sess["protocol"]}, 400)
         return sid, sess, None
 
-    def _sse(self, sess, payload):
-        seq = 0
-        if sess is not None:
-            sess["seq"] += 1; seq = sess["seq"]
-            sess["events"].append((seq, payload))
+    def _emit(self, sess, payload):
+        """Append a session event and fan out to live GET subscribers.
+
+        Rev2 F-2: subscriber queues are bounded (100); a slow consumer
+        drops its oldest queued event instead of growing memory."""
+        sess["seq"] += 1; seq = sess["seq"]
+        sess["events"].append((seq, payload))
+        for loop, q in list(sess["subscribers"]):
+            # notify() may run on a non-event-loop thread (sync worker)
+            try: loop.call_soon_threadsafe(self._deliver, q, (seq, payload))
+            except RuntimeError: sess["subscribers"].discard((loop, q))
+        return seq
+
+    @staticmethod
+    def _deliver(q, item):
+        if q.full():  # bounded: slow consumer drops oldest
+            try: q.get_nowait()
+            except asyncio.QueueEmpty: pass
+        try: q.put_nowait(item)
+        except asyncio.QueueFull: pass
+
+    def notify(self, sid, payload):
+        """Server-initiated session event (delivered live to an open GET
+        stream and buffered for Last-Event-ID replay). No Hub event
+        source is wired to this yet."""
+        sess = self.sessions.get(sid)
+        if sess is None: raise KeyError(sid)
+        return self._emit(sess, payload)
+
+    def _sse(self, sess, payload, sid=None):
+        # Rev2 F-3: session id header on SSE responses too, so an
+        # SSE-only initialize client can continue its session.
+        seq = self._emit(sess, payload) if sess is not None else 0
         body = f"id: {seq}\nevent: message\ndata: {json.dumps(payload)}\n\n"
+        headers = {"Cache-Control": "no-cache"}
+        if sid: headers["Mcp-Session-Id"] = sid
         return StreamingResponse(iter([body]), media_type="text/event-stream",
-                                 headers={"Cache-Control": "no-cache"})
+                                 headers=headers)
 
     def _routes(self):
         app = self.app
@@ -639,7 +695,7 @@ class Gateway:
             ident = {**fresh, "_tok": ident["_tok"]}
             want_sse = "text/event-stream" in accept and "application/json" not in accept
             def respond(payload):
-                if want_sse: return self._sse(sess, payload)
+                if want_sse: return self._sse(sess, payload, sid)
                 r = JSONResponse(payload)
                 if sid: r.headers["Mcp-Session-Id"] = sid
                 return r
@@ -647,6 +703,7 @@ class Gateway:
             if method == "initialize":
                 want = (msg.get("params") or {}).get("protocolVersion")
                 ver = want if want in SUPPORTED_PROTOCOLS else DEFAULT_PROTOCOL
+                if sess is not None: sess["protocol"] = ver
                 return result({"protocolVersion": ver,
                                "capabilities": {"tools": {"listChanged": False}},
                                "serverInfo": {"name": "amos-gateway", "version": "0.4.0"}})
@@ -675,7 +732,8 @@ class Gateway:
         async def mcp_stream(req: Request):
             """Server->client SSE stream (Streamable HTTP). Priming event
             first; Last-Event-ID replays buffered session events, then
-            heartbeat comments keep the stream alive."""
+            events emitted after the stream opens are delivered live
+            (Rev2 F-2) with heartbeat comments between them."""
             if not self._origin_ok(req):
                 return JSONResponse({"error": "origin_forbidden"}, 403)
             ident, err = self._auth(req)
@@ -684,19 +742,37 @@ class Gateway:
                 return JSONResponse({"error": "not_acceptable"}, 406)
             sid, sess, serr = self._session(req, ident)
             if serr: return serr
+            if sess is None:  # stateless_compat: no session to stream
+                return JSONResponse({"error": "missing_session_id"}, 400)
+            queue = asyncio.Queue(maxsize=100)
+            sub = (asyncio.get_running_loop(), queue)
+            sess["subscribers"].add(sub)  # register before snapshot: no gap
             last = req.headers.get("last-event-id")
-            replay = []
-            if sess is not None and last and last.isdigit():
-                replay = [(i, pl) for i, pl in sess["events"] if i > int(last)]
+            last_sent = int(last) if last and last.isdigit() else sess["seq"]
+            replay = [(i, pl) for i, pl in sess["events"] if i > last_sent] \
+                if last and last.isdigit() else []
+            if replay: last_sent = max(last_sent, replay[-1][0])
             async def gen():
-                yield "retry: 3000\n\n"
-                for i, pl in replay:
-                    yield f"id: {i}\nevent: message\ndata: {json.dumps(pl)}\n\n"
-                while True:
-                    await asyncio.sleep(15)
-                    yield ": heartbeat\n\n"
-            headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
-            if sid: headers["Mcp-Session-Id"] = sid
+                try:
+                    yield "retry: 3000\n\n"
+                    for i, pl in replay:
+                        yield f"id: {i}\nevent: message\ndata: {json.dumps(pl)}\n\n"
+                    sent = last_sent
+                    while True:
+                        try:
+                            item = await asyncio.wait_for(
+                                queue.get(), self.heartbeat_seconds)
+                        except asyncio.TimeoutError:
+                            yield ": heartbeat\n\n"; continue
+                        if item is None: break  # session terminated
+                        i, pl = item
+                        if i <= sent: continue  # already replayed
+                        sent = i
+                        yield f"id: {i}\nevent: message\ndata: {json.dumps(pl)}\n\n"
+                finally:
+                    sess["subscribers"].discard(sub)
+            headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no",
+                       "Mcp-Session-Id": sid}
             return StreamingResponse(gen(), media_type="text/event-stream", headers=headers)
 
         @app.delete("/mcp")
@@ -705,10 +781,13 @@ class Gateway:
                 return JSONResponse({"error": "origin_forbidden"}, 403)
             ident, err = self._auth(req)
             if err: return err
-            sid = req.headers.get("mcp-session-id")
-            sess = self.sessions.get(sid) if sid else None
-            if not sess or sess["principal"] != ident["principal"]:
-                return JSONResponse({"error": "session_not_found"}, 404)
+            sid, sess, serr = self._session(req, ident)
+            if serr: return serr
+            if sess is None:
+                return JSONResponse({"error": "missing_session_id"}, 400)
+            for loop, q in list(sess["subscribers"]):  # close live streams
+                try: loop.call_soon_threadsafe(self._deliver, q, None)
+                except RuntimeError: pass
             del self.sessions[sid]
             return Response(status_code=204)
 

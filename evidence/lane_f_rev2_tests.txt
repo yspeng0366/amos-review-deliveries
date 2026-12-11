@@ -1,0 +1,76 @@
+impl SHA: f1bb6b30e1e97a8986e0a4b66f89e6f185909674
+Python 3.12.3
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/hatch/workspace/amos-hub-impl/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /tmp/lane-f-wt
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collecting ... collected 52 items
+
+tests/test_gateway_lane_f.py::test_initialize_assigns_session_and_negotiates PASSED [  1%]
+tests/test_gateway_lane_f.py::test_session_enforced_and_delete_terminates PASSED [  3%]
+tests/test_gateway_lane_f.py::test_sse_response_framing_and_replay PASSED [  5%]
+tests/test_gateway_lane_f.py::test_notifications_202_and_accept_406 PASSED [  7%]
+tests/test_gateway_lane_f.py::test_origin_and_protocol_version_guards PASSED [  9%]
+tests/test_gateway_lane_f.py::test_inspector_handshake_sequence PASSED   [ 11%]
+tests/test_gateway_lane_f.py::test_f1_missing_session_or_version_rejected PASSED [ 13%]
+tests/test_gateway_lane_f.py::test_f1_stateless_only_behind_explicit_compat PASSED [ 15%]
+tests/test_gateway_lane_f.py::test_f3_sse_initialize_returns_session_header PASSED [ 17%]
+tests/test_gateway_lane_f.py::test_f2_live_event_after_stream_open PASSED [ 19%]
+tests/test_gateway_lane_a.py::test_discovery_and_pkce PASSED             [ 21%]
+tests/test_gateway_lane_a.py::test_seven_tools_only_and_admin_rejected PASSED [ 23%]
+tests/test_gateway_lane_a.py::test_all_tools_forward_to_hub PASSED       [ 25%]
+tests/test_gateway_lane_a_rev2.py::test_real_authorize_consent_flow_and_deny PASSED [ 26%]
+tests/test_gateway_lane_a_rev2.py::test_authorize_validation_and_fail_closed PASSED [ 28%]
+tests/test_gateway_lane_a_rev2.py::test_consent_bound_to_subject PASSED  [ 30%]
+tests/test_gateway_lane_a_rev2.py::test_dual_principal_isolation_and_override_stripped PASSED [ 32%]
+tests/test_gateway_lane_a_rev2.py::test_refresh_rotation_and_reuse_revokes_family PASSED [ 34%]
+tests/test_gateway_lane_a_rev2.py::test_persistence_across_restart_and_hash_at_rest PASSED [ 36%]
+tests/test_gateway_lane_a_rev2.py::test_code_single_use_and_pkce_failure_burns_code PASSED [ 38%]
+tests/test_gateway_lane_a_rev2.py::test_mcp_adversarial PASSED           [ 40%]
+tests/test_gateway_lane_a_rev2.py::test_rate_limit_isolation PASSED      [ 42%]
+tests/test_gateway_lane_a_rev3.py::test_readonly_token_cannot_create_or_cancel PASSED [ 44%]
+tests/test_gateway_lane_a_rev3.py::test_cancel_scope_cannot_read_artifacts_and_create_scope_only_creates PASSED [ 46%]
+tests/test_gateway_lane_a_rev3.py::test_missing_and_mismatched_client_id_rejected_both_grants PASSED [ 48%]
+tests/test_gateway_lane_a_rev3.py::test_strict_argument_allowlist_and_types PASSED [ 50%]
+tests/test_gateway_lane_a_rev3.py::test_cross_process_single_use_code PASSED [ 51%]
+tests/test_gateway_lane_a_rev3.py::test_cross_process_single_use_consent PASSED [ 53%]
+tests/test_gateway_lane_a_rev3.py::test_cross_process_refresh_rotation_exactly_one PASSED [ 55%]
+tests/test_gateway_lane_a_rev4.py::test_concurrent_duplicate_refresh_one_winner_family_dead PASSED [ 57%]
+tests/test_gateway_lane_a_rev4.py::test_sequential_refresh_then_replay_kills_replacements PASSED [ 59%]
+tests/test_gateway_lane_a_rev4.py::test_wrong_client_refresh_does_not_burn_or_revoke PASSED [ 61%]
+tests/test_gateway_lane_a_rev4.py::test_revoke_access_kills_refresh_no_resurrection PASSED [ 63%]
+tests/test_gateway_lane_a_rev4.py::test_revoke_refresh_kills_access PASSED [ 65%]
+tests/test_gateway_lane_a_rev4.py::test_revoke_idempotent_unknown_and_family_scoped PASSED [ 67%]
+tests/test_gateway_lane_a_rev4.py::test_refresh_atomic_insert_failure_rolls_back_consumption PASSED [ 69%]
+tests/test_gateway_lane_g_revoke.py::test_missing_client_id_400_no_revoke PASSED [ 71%]
+tests/test_gateway_lane_g_revoke.py::test_wrong_client_no_revoke_no_leak PASSED [ 73%]
+tests/test_gateway_lane_g_revoke.py::test_cross_client_isolation_and_owner_family_revoke PASSED [ 75%]
+tests/test_gateway_lane_g_revoke.py::test_confidential_missing_credentials_401_no_revoke PASSED [ 76%]
+tests/test_gateway_lane_g_revoke.py::test_confidential_wrong_secret_401_no_revoke PASSED [ 78%]
+tests/test_gateway_lane_g_revoke.py::test_confidential_forged_form_client_id_rejected PASSED [ 80%]
+tests/test_gateway_lane_g_revoke.py::test_confidential_correct_credentials_family_revoke PASSED [ 82%]
+tests/test_gateway_lane_g_revoke.py::test_confidential_cross_client_credentials_no_revoke_no_leak PASSED [ 84%]
+tests/test_gateway_lane_g_revoke.py::test_confidential_token_endpoint_requires_auth PASSED [ 86%]
+tests/test_gateway_lane_g_revoke.py::test_confidential_misconfig_fails_closed PASSED [ 88%]
+tests/test_gateway_lane_g_revoke.py::test_explicit_public_with_secret_hash_fails_closed PASSED [ 90%]
+tests/test_gateway_lane_g_revoke.py::test_explicit_public_without_hash_is_public PASSED [ 92%]
+tests/test_gateway_lane_g_revoke.py::test_undeclared_type_with_hash_is_confidential_and_requires_basic PASSED [ 94%]
+tests/test_gateway_audit_fixes.py::test_oversized_mcp_body_413_and_form_413 PASSED [ 96%]
+tests/test_gateway_audit_fixes.py::test_oauth_rate_limit_token_revoke_authorize PASSED [ 98%]
+tests/test_gateway_audit_fixes.py::test_mcp_revalidates_token_at_dispatch PASSED [100%]
+
+=============================== warnings summary ===============================
+../../home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+tests/test_gateway_lane_a_rev3.py: 24 warnings
+tests/test_gateway_lane_a_rev4.py: 8 warnings
+  /usr/lib/python3.12/multiprocessing/popen_fork.py:66: DeprecationWarning: This process (pid=89598) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================= 52 passed, 33 warnings in 43.39s =======================
+EXIT=0

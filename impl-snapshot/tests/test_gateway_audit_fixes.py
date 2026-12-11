@@ -58,6 +58,11 @@ def test_oauth_rate_limit_token_revoke_authorize():
 def test_mcp_revalidates_token_at_dispatch():
     g, c = make(); tok = token(g, c)
     h = {"Authorization": f"Bearer {tok['access_token']}"}
+    init = c.post("/mcp", headers=h, json={"jsonrpc": "2.0", "id": 0,
+                  "method": "initialize",
+                  "params": {"protocolVersion": "2025-06-18"}})
+    h.update({"Mcp-Session-Id": init.headers["mcp-session-id"],
+              "MCP-Protocol-Version": "2025-06-18"})
     msg = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
            "params": {"name": "amos_get_task", "arguments": {"task_id": "t1"}}}
     r = c.post("/mcp", json=msg, headers=h)

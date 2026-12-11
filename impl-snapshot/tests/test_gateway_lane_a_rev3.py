@@ -36,8 +36,18 @@ def token_with_scope(g, c, scope):
     assert t.status_code == 200, t.text
     return t.json()
 
+_SESS = {}
+def sess_headers(c, tok):
+    if tok not in _SESS:
+        r = c.post("/mcp", headers={"Authorization": f"Bearer {tok}"},
+                   json={"jsonrpc": "2.0", "id": 0, "method": "initialize",
+                         "params": {"protocolVersion": "2025-06-18"}})
+        _SESS[tok] = r.headers["mcp-session-id"]
+    return {"Authorization": f"Bearer {tok}", "Mcp-Session-Id": _SESS[tok],
+            "MCP-Protocol-Version": "2025-06-18"}
+
 def call(c, tok, name, args):
-    r = c.post("/mcp", headers={"Authorization": f"Bearer {tok}"},
+    r = c.post("/mcp", headers=sess_headers(c, tok),
                json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                      "params": {"name": name, "arguments": args}})
     return r.json()["result"]
@@ -114,7 +124,7 @@ def test_strict_argument_allowlist_and_types():
     res = call(c, tok, "amos_get_task", {"task_id": "t1", "limit": 5})
     assert res["status"] == 422
     assert seen == []
-    r = c.post("/mcp", headers={"Authorization": f"Bearer {tok}"},
+    r = c.post("/mcp", headers=sess_headers(c, tok),
                json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})
     for tool in r.json()["result"]["tools"]:
         assert tool["inputSchema"]["additionalProperties"] is False

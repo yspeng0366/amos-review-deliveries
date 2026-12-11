@@ -44,8 +44,18 @@ def full_token(g, c):
     assert t.status_code == 200, t.text
     return t.json()
 
+_SESS = {}
 def rpc(c, tok, method, params=None, headers=None):
-    h = {"Authorization": f"Bearer {tok}"}; h.update(headers or {})
+    h = {"Authorization": f"Bearer {tok}"}
+    if method != "initialize":
+        if tok not in _SESS:
+            r = c.post("/mcp", headers=h, json={"jsonrpc": "2.0", "id": 0,
+                       "method": "initialize",
+                       "params": {"protocolVersion": "2025-06-18"}})
+            _SESS[tok] = r.headers["mcp-session-id"]
+        h.update({"Mcp-Session-Id": _SESS[tok],
+                  "MCP-Protocol-Version": "2025-06-18"})
+    h.update(headers or {})
     return c.post("/mcp", headers=h, json={"jsonrpc": "2.0", "id": 1,
                                            "method": method, "params": params or {}})
 
