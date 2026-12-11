@@ -16,10 +16,10 @@
 | 3 | Cue 前置核查 PASS（unverified 不变） | 87873ad | 95c77e7 PASS 限定 | 617368a | parallel/CUE_READINESS_REPORT.md；evidence/cue_readiness_tests.txt；lane-d/ 两脚本哈希锁定 | 130 passed / 1 skipped（真实 Manus harness 双门控跳过） | 本地/mock；未调用真实 API | 否 | Adapter+注入脚本 Rev6 复审 PASS；真实闭环未验，注入等单独授权 |
 | 4 | CI 核验替代路径 PASS 限定 | 261921c | PASS 限定 | 733effe（CI run 48720321263） | parallel/CI_VERIFICATION_REPORT.md；parallel/ci_verify.py | 437 passed / 1 skipped（REPORTED SUCCESS） | 私有仓 Actions 对复审方不可见 | 否（ci_verify 可一键复核哈希链） | 证据包支持的 REPORTED SUCCESS，不升级为独立核验 |
 | 5 | 小豆/Today/Hark 接入复核（官方口径 BLOCKED） | 4816a49 | b226f2b PASS 限定 | 7bfcdce | parallel/AGENT_ACCESS_RECHECK_REPORT.md；evidence/agent_access_recheck_tests.txt | 16 passed | 官方文档/条款当日实读 | 否 | 官方口径无 API；小豆/Hark 非官方协议路径见 #11，实验车道未开 |
-| 6 | 多副本共享后端 PASS+合并 | c9fcbd8→ae06705→b55462b | 3962d1a / 665ca1c PASS | 58b4778→分支 7c8f260→合并 8c20d61 | parallel/MULTI_REPLICA_REPORT.md；evidence/multi_replica_tests.txt；MANIFEST_MULTI_REPLICA_REV2 | 双实例真 TCP 2→4 passed；Gateway 回归 66 passed | 隔离 PG 16.2（db=amos_h3_test） | 否 | 非生产接线；gateway_main 传 shared_backend、DSN 注入、LB、TTL 清理待授权 |
+| 6 | 多副本共享后端 PASS+合并 | c9fcbd8→ae06705→b55462b | 3962d1a / 665ca1c PASS | 58b4778→分支 7c8f260→合并 8c20d61 | parallel/MULTI_REPLICA_REPORT.md；evidence/multi_replica_rev2_tests.txt（manifest 绑定件，Rev5 R4-2 更正）；MANIFEST_MULTI_REPLICA_REV2 | 双实例真 TCP 2→4 passed；Gateway 回归 66 passed | 隔离 PG 16.2（db=amos_h3_test） | 否 | 非生产接线；gateway_main 传 shared_backend、DSN 注入、LB、TTL 清理待授权 |
 | 7 | 全套回归 Rev3 PASS（FRR-R1-1 关闭） | 23f930b | ac3da9e PASS | 766a598 | parallel/FULL_REGRESSION_RERUN_REPORT.md；evidence/full_regression_* | 450 passed / 1 skipped EXIT=0 | 隔离 PG 16.2；REDIS_URL 未设（已标注） | 否 | 本地全套；CI 独立核验仍 BLOCKED |
 | 8 | 全局集成验证 PASS 限定 | 07121df | ff63986 PASS 限定 | 617368a | parallel/INTEGRATION_VALIDATION_REPORT.md | 端到端真链 35 passed | 本地 ASGI transport | 否 | 本地集成；整体 PARTIAL |
-| 9 | 零费用正式通道 E2E PASS | 81564de（final5） | d0973ca PASS | —（channel/watcher） | parallel/ZERO_COST_E2E_REPORT.md、ZERO_COST_E2E_R3_EVIDENCE.md；evidence/ZERO_COST_E2E_FINAL*_RAW.json | final2+final3 完成轮 runner done+readback committed+replay 抑制 | 云电脑常驻 runner+本机 readback | 否 | 限定已完成轮次；不含生产就绪/Cue |
+| 9 | 零费用正式通道 E2E PASS | 81564de（final5 聚合交付）；final2/final3 证据 cbc1da3 | d0973ca PASS（验收 final2+final3） | —（channel/watcher） | parallel/ZERO_COST_E2E_R3_EVIDENCE.md；evidence/ZERO_COST_E2E_FINAL2_RUNNER_RAW.json、ZERO_COST_E2E_FINAL2_READBACK_RAW.json、ZERO_COST_E2E_FINAL3_RUNNER_RAW.json、ZERO_COST_E2E_FINAL3_READBACK_RAW.json（精确溯源见 Revision 5） | final2+final3 完成轮 runner done+readback committed+replay 抑制 | 云电脑常驻 runner+本机 readback | 否 | 限定已完成轮次；不含生产就绪/Cue |
 | 10 | P1 指纹去重+额度选号 PASS | 119d22d（Rev6） | d1d3be4 PASS | —（orchestration/） | parallel/P1_DIEHAO_MECHANISMS_REPORT.md；MANIFEST_P1_DIEHAO_REV6 | orchestration 120 passed；全套 401 passed/1 skipped | Mock/离线 | 否 | Mock 范围；真实账号未接 |
 | 11 | 叠号审计 PASS 限定 | 3c333c0 | 541582f PASS 限定 | —（只读静态审计 v0.7.0 cd2d411） | parallel/DIEHAO_AUDIT_REPORT.md；MANIFEST_DIEHAO_AUDIT | 356 文件静态审计，未运行二进制 | 只读 | 否 | 参考价值；不整套并入；Hark/小豆非官方路径暂不开 |
 | 12 | P2 有界编排 PASS | 7516162（Rev2） | 29a1149 PASS | —（orchestration/） | parallel/P2_BOUNDED_ORCHESTRATION_REPORT.md；evidence/p2_rev2_tests.txt；MANIFEST_P2_BOUNDED_REV2 | 494 passed / 248 subtests EXIT=0 | Mock/离线 | 否 | Mock 范围；生产/真实账号/Cue 另行授权 |
@@ -87,7 +87,7 @@
 | 多副本 | evidence/MANIFEST_MULTI_REPLICA.sha256 / _REV2 / _MERGE | Rev2 固定 SHA 处吻合，HEAD 报告漂移 |
 | 全套回归 | evidence/MANIFEST_FULL_REGRESSION_RERUN_REV3.sha256 | 原始输出 evidence/full_regression_* |
 | 集成验证 | evidence/MANIFEST_INTEGRATION_VALIDATION.sha256 | — |
-| 零费用 E2E | evidence/MANIFEST_ZERO_COST_E2E_FINAL5.sha256（如存在）/ ZERO_COST_E2E_FINAL*_RAW.json | 无单一 manifest 时以 raw JSON+verdict commit 为准 |
+| 零费用 E2E | evidence/MANIFEST_ZERO_COST_E2E_FINAL2.sha256 + MANIFEST_ZERO_COST_E2E_FINAL3.sha256（固定 ref cbc1da3 校验 7/7，见 Revision 5）；final5 另有 MANIFEST_ZERO_COST_E2E_FINAL5.sha256 | final5 为聚合/文档交付，验收对象是 final2+final3 |
 | P1 | evidence/MANIFEST_P1_DIEHAO_REV6.sha256 | — |
 | 叠号审计 | evidence/MANIFEST_DIEHAO_AUDIT.sha256 | — |
 | P2 | evidence/MANIFEST_P2_BOUNDED_REV2.sha256 | HEAD 全 OK |
@@ -97,3 +97,19 @@ Rev3 补：platform review | amos-review-deliveries | `c2731f91ec8747238a772fec5
 Rev3 补：ci review | amos-review-deliveries | `6a467fda01355b6d7ca7f463e60b580dbd5c3fa3` | Review CI verification alternative: PASS limited to offline evidence validation
 
 Rev4 补：HEAD 漂移清单三项（PG impl-snapshot/app/db.py、平台 impl-snapshot/app/gateway.py、多副本 parallel/MULTI_REPLICA_REPORT.md）均为后续编辑所致；固定 ref 逐条 manifest 校验 62/62 OK（evidence/stage0_reconcile.txt），HEAD 检查仅作漂移诊断。
+
+## Revision 5（关闭 Rev4 verdict 62e4c24 R4-1/R4-2/R4-3）
+
+- **R4-1 提交清单实证**：`evidence/stage0_reconcile.txt` Rev5 节含本轮实跑的 40 条 commit inventory（台账全部交付/复审 SHA + 全部实现 SHA，含附录 A 遗漏的 impl `58b47789fbe34b536f812333fb79c63a50c20337` 与 final2/final3 证据/verdict 提交）：每条记录仓库（amos-review-deliveries 与 amos-hub-impl 分开）、确切命令 `git -C <checkout> log -1 --format=%H%x09%s <sha>^{commit}`、解析全 SHA、实测 subject、exit=0。40/40 解析成功。
+- **R4-2 路径更正**：claim #6 证据路径改为 manifest 绑定件 `evidence/multi_replica_rev2_tests.txt`（固定 ref ae06705 校验见 reconcile check#35）。
+- **R4-3 claim #9 精确溯源**（验收对象 = final2+final3 完成轮；final5 仅聚合/文档交付，不以 final2/final3 证明推定 final5 执行）：
+
+| 轮次 | 精确证据路径 | 内容 sha256 | 证据提交（不可变） | verdict 提交 |
+|---|---|---|---|---|
+| final2 runner | evidence/ZERO_COST_E2E_FINAL2_RUNNER_RAW.json | e86fec78b9e5a988eda47a06ac73082e6965aa89cb41001ff96bf5237f536046 | cbc1da333f795efcf83c711f8f1928bf60bcfaea（首绑 7d34de225177015ca0df1fd6d48c30d774093af0，同哈希） | 0fa9089834880ede72f27e57bbe83369b46f6032 REVISE |
+| final2 readback | evidence/ZERO_COST_E2E_FINAL2_READBACK_RAW.json | 4117fcc696de3c9882927deddbbe846ea66b97810f03542c9e50ad3a1374b9e0 | cbc1da333f795efcf83c711f8f1928bf60bcfaea | 同上 |
+| final3 runner | evidence/ZERO_COST_E2E_FINAL3_RUNNER_RAW.json | 93fd2dd178df0f04518d747f57600537baaf3f127cb4f670c854f71a16762c14 | cbc1da333f795efcf83c711f8f1928bf60bcfaea（完成账本交付 c44fb68b678169539315d6b4e6c0da9001fd8284，同哈希） | c1151f5afe32ee89c8d63691739371099613780c REVISE |
+| final3 readback | evidence/ZERO_COST_E2E_FINAL3_READBACK_RAW.json | 42663b6146cb610be30f2eda6412f8b8ab8cb4638681c0503856e90c3dc8ac28 | cbc1da333f795efcf83c711f8f1928bf60bcfaea（c44fb68 同哈希） | 同上 |
+| 验收 | 上述四件 + replay 抑制记录（raw 内） | manifest MANIFEST_ZERO_COST_E2E_FINAL2/3.sha256 固定 ref cbc1da3 校验 7/7 OK（reconcile e2e-check#1–7） | final5 聚合交付 81564de2fb65e3555abb4a92e558e3dfc2f4d968 | d0973ca34ee2444e6a57474a283d464fea3d89a1 PASS（限定 final2+final3） |
+
+边界不变：未改代码/生产、未注入密钥（本车道）、Cue unverified、CI REPORTED SUCCESS/UNVERIFIED、整体 PARTIAL 非生产。
