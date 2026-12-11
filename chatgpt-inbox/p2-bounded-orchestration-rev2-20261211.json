@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.1",
+  "task_id": "p2-bounded-orchestration-rev2-20261211",
+  "delivery_sha": "7516162b8c097b0b5239955ec8e1eb3aaf93d4e8",
+  "review_round": 1,
+  "artifact_refs": [
+    "parallel/P2_BOUNDED_ORCHESTRATION_REPORT.md",
+    "evidence/MANIFEST_P2_BOUNDED_REV2.sha256",
+    "evidence/p2_rev2_tests.txt",
+    "evidence/p2_rev2_red_on_old.txt"
+  ],
+  "requested_at": "2026-12-11T10:52:17Z",
+  "updated_at": "2026-12-11T10:52:17Z",
+  "status": "pending",
+  "run_id": null,
+  "result_ref": null,
+  "review_commit_sha": null,
+  "attempt": 0,
+  "submission": null,
+  "last_error": null
+}
