@@ -1,0 +1,65 @@
+/tmp/pylibs/platformdirs/api.py:441: RuntimeDirWarning: XDG_RUNTIME_DIR is not set, falling back to /tmp/runtime-0
+  return Path(self.user_runtime_dir)
+date= 2026-12-11T15:48:45.431624+00:00
+candidate: 766a598cc3c3027ad414552d191ba9decf5f680e clean worktree /tmp/candidate-shadow
+DB: disposable clone of restored production backup (sha256 ae74f9c6..., alembic 005) in isolated PG; production never connected
+method: alembic upgrade in test fixture neutralized via plugin so schema stays at production 005; fixture truncates clone tables only
+CREATE DATABASE
+pg_restore exit 0
+alembic before = 005
+cue before = healthy|rev6
+CMD candidate x prod005 applicable subset: /home/hatch/workspace/amos-frr-wt/.venv/bin/python -m pytest -q -p no_upgrade_plugin tests/test_postgres_integration.py -v -k not migration_002 and not migration_003
+sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/home/hatch/workspace/amos-frr-wt/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1977: in _exec_single_context
+    self.dialect.do_execute(
+/home/hatch/workspace/amos-frr-wt/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:1192: in do_execute
+    cursor.execute(statement, parameters)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <psycopg.Cursor [closed] [IDLE] (user=postgres database=amos_prod005_test) at 0x797c75dffb90>
+query = 'INSERT INTO tasks (task_id, parent_task_id, title, objective, requester, status, agent_id, required_agents, plan, pay..._at)s::TIMESTAMP WITH TIME ZONE, %(updated_at)s::TIMESTAMP WITH TIME ZONE, %(completed_at)s::TIMESTAMP WITH TIME ZONE)'
+params = {'task_id': 'pg-wait-u', 'parent_task_id': None, 'title': 'h', 'objective': 'o', ...}
+prepare = None, binary = None
+
+    def execute(
+        self,
+        query: Query,
+        params: Params | None = None,
+        *,
+        prepare: bool | None = None,
+        binary: bool | None = None,
+    ) -> Self:
+        """
+        Execute a query or command to the database.
+        """
+        try:
+            with self._conn.lock:
+                self._conn.wait(
+                    self._execute_gen(query, params, prepare=prepare, binary=binary)
+                )
+        except e._NO_TRACEBACK as ex:
+>           raise ex.with_traceback(None)
+E           sqlalchemy.exc.ProgrammingError: (psycopg.errors.UndefinedColumn) column "owner_principal_id" of relation "tasks" does not exist
+E           LINE 1: ...ts, plan, payload, provider_ref, idempotency_key, owner_prin...
+E                                                                        ^
+E           [SQL: INSERT INTO tasks (task_id, parent_task_id, title, objective, requester, status, agent_id, required_agents, plan, payload, provider_ref, idempotency_key, owner_principal_id, created_by_principal_id, execution_id, lease_id, claim_count, deadline_at, cancel_requested, task_type, cancel_requested_at, last_progress_at, content_digest, lease_owner, lease_expires_at, fencing_token, created_at, updated_at, completed_at) VALUES (%(task_id)s::VARCHAR, %(parent_task_id)s::VARCHAR, %(title)s::VARCHAR, %(objective)s::VARCHAR, %(requester)s::VARCHAR, %(status)s::VARCHAR, %(agent_id)s::VARCHAR, %(required_agents)s::JSON, %(plan)s::JSON, %(payload)s::JSON, %(provider_ref)s::VARCHAR, %(idempotency_key)s::VARCHAR, %(owner_principal_id)s::VARCHAR, %(created_by_principal_id)s::VARCHAR, %(execution_id)s::VARCHAR, %(lease_id)s::VARCHAR, %(claim_count)s::INTEGER, %(deadline_at)s::TIMESTAMP WITH TIME ZONE, %(cancel_requested)s, %(task_type)s::VARCHAR, %(cancel_requested_at)s::TIMESTAMP WITH TIME ZONE, %(last_progress_at)s::TIMESTAMP WITH TIME ZONE, %(content_digest)s::VARCHAR, %(lease_owner)s::VARCHAR, %(lease_expires_at)s::TIMESTAMP WITH TIME ZONE, %(fencing_token)s::INTEGER, %(created_at)s::TIMESTAMP WITH TIME ZONE, %(updated_at)s::TIMESTAMP WITH TIME ZONE, %(completed_at)s::TIMESTAMP WITH TIME ZONE)]
+E           [parameters: {'task_id': 'pg-wait-u', 'parent_task_id': None, 'title': 'h', 'objective': 'o', 'requester': 't', 'status': 'waiting_user', 'agent_id': None, 'required_agents': Json([]), 'plan': Json({}), 'payload': Json({}), 'provider_ref': None, 'idempotency_key': None, 'owner_principal_id': None, 'created_by_principal_id': None, 'execution_id': None, 'lease_id': None, 'claim_count': 0, 'deadline_at': None, 'cancel_requested': False, 'task_type': None, 'cancel_requested_at': None, 'last_progress_at': None, 'content_digest': None, 'lease_owner': None, 'lease_expires_at': None, 'fencing_token': 0, 'created_at': datetime.datetime(2026, 12, 11, 15, 48, 53, 676157, tzinfo=datetime.timezone.utc), 'updated_at': datetime.datetime(2026, 12, 11, 15, 48, 53, 676161, tzinfo=datetime.timezone.utc), 'completed_at': None}]
+E           (Background on this error at: https://sqlalche.me/e/21/f405)
+
+/home/hatch/workspace/amos-frr-wt/.venv/lib/python3.12/site-packages/psycopg/cursor.py:117: ProgrammingError
+=========================== short test summary info ============================
+FAILED tests/test_postgres_integration.py::test_pg_tables_and_columns_match_models
+FAILED tests/test_postgres_integration.py::test_pg_registry_crud_and_audit - ...
+FAILED tests/test_postgres_integration.py::test_pg_unique_constraint_and_fk_cascade
+FAILED tests/test_postgres_integration.py::test_pg_concurrent_dispatch_single_submit
+FAILED tests/test_postgres_integration.py::test_pg_takeover_race_stale_worker_rejected
+FAILED tests/test_postgres_integration.py::test_pg_token_rejections - sqlalch...
+FAILED tests/test_postgres_integration.py::test_pg_no_row_lock_held_during_remote_call
+FAILED tests/test_postgres_integration.py::test_pg_lock_renew_and_steal_race
+FAILED tests/test_postgres_integration.py::test_pg_waiting_holder_steal_guard
+================== 9 failed, 9 passed, 2 deselected in 5.62s ===================
+
+
+CANDIDATE_005_EXIT 1
+alembic after = 005
+N/A mapping (candidate-only, out of scope): test_p0b_postgres (006_p0b_identity), test_p0c_postgres (007_p0c_claim), test_p0c2_postgres + test_p0c2_pg_bound (008_p0c2_artifacts), test_pg12_crash_recovery (audit_outbox) — not run against 005, not claimed passed.
