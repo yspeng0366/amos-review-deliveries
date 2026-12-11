@@ -90,7 +90,7 @@ def test_wrong_client_refresh_does_not_burn_or_revoke():
 def test_revoke_access_kills_refresh_no_resurrection():
     g, c = make()
     tok = full_token(g, c)
-    r = c.post("/revoke", data={"token": tok["access_token"]})
+    r = c.post("/revoke", data={"token": tok["access_token"], "client_id": "chatgpt"})
     assert r.status_code == 200
     assert g.validate(tok["access_token"]) is None
     assert refresh(c, tok["refresh_token"]).status_code == 400
@@ -100,7 +100,7 @@ def test_revoke_refresh_kills_access():
     tok = full_token(g, c)
     # rotate once so family holds two access + two refresh rows
     new = refresh(c, tok["refresh_token"]).json()
-    r = c.post("/revoke", data={"token": new["refresh_token"]})
+    r = c.post("/revoke", data={"token": new["refresh_token"], "client_id": "chatgpt"})
     assert r.status_code == 200
     assert g.validate(new["access_token"]) is None
     assert g.validate(tok["access_token"]) is None
@@ -110,9 +110,9 @@ def test_revoke_idempotent_unknown_and_family_scoped():
     g, c = make()
     a, b = full_token(g, c), full_token(g, c)
     for _ in range(2):
-        assert c.post("/revoke", data={"token": a["access_token"]}).status_code == 200
-    assert c.post("/revoke", data={"token": "no-such-token"}).status_code == 200
-    assert c.post("/revoke", data={"token": ""}).status_code == 200
+        assert c.post("/revoke", data={"token": a["access_token"], "client_id": "chatgpt"}).status_code == 200
+    assert c.post("/revoke", data={"token": "no-such-token", "client_id": "chatgpt"}).status_code == 200
+    assert c.post("/revoke", data={"token": "", "client_id": "chatgpt"}).status_code == 200
     # other family untouched
     assert g.validate(b["access_token"]) is not None
     assert refresh(c, b["refresh_token"]).status_code == 200

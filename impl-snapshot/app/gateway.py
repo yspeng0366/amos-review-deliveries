@@ -204,18 +204,18 @@ class OAuthStore:
             return ("ok", row)
         return self._atomic(fn)
 
-    def revoke(self, tok):
-        """Rev4 A-REV3-2 (RFC 7009): revoking either token revokes the
-        whole family -- access + all refresh -- atomically, so a revoked
-        access token cannot be resurrected via its refresh token and a
-        revoked refresh token kills live access tokens. Unknown token is
-        a no-op; repeat revocation is idempotent."""
+    def revoke(self, tok, client_id=None):
+        """Rev4 family revoke + Lane G A-REV4-1 client-bound: only the
+        owning client may revoke. Missing/wrong client_id and unknown
+        token are all no-ops (route distinguishes missing client_id);
+        wrong-client response must not leak token existence/ownership."""
         def fn():
+            if not client_id: return False
             h = _h(tok)
             row = self.db.execute(
-                "SELECT family FROM access WHERE hash=? UNION "
-                "SELECT family FROM refresh WHERE hash=?", (h, h)).fetchone()
-            if not row: return False
+                "SELECT family, client_id FROM access WHERE hash=? UNION "
+                "SELECT family, client_id FROM refresh WHERE hash=?", (h, h)).fetchone()
+            if not row or row[1] != client_id: return False
             self.db.execute("UPDATE access SET revoked=1 WHERE family=?", (row[0],))
             self.db.execute("UPDATE refresh SET revoked=1 WHERE family=?", (row[0],))
             return True
@@ -302,7 +302,7 @@ class Gateway:
             return None
         return {"principal": t["subject"], "subject": t["subject"], "scope": t["scope"]}
 
-    def revoke(self, tok): return self.store.revoke(tok)
+    def revoke(self, tok, client_id=None): return self.store.revoke(tok, client_id)
 
     def _rate_ok(self, principal):
         now, q = time.time(), self.hits[principal]
@@ -432,7 +432,10 @@ class Gateway:
             except ValueError as e: return JSONResponse({"error": str(e)}, 400)
         @app.post("/revoke")
         async def revoke(req: Request):
-            f = await req.form(); self.revoke(f.get("token", "")); return {}
+            f = await req.form()
+            if not f.get("client_id"):
+                return JSONResponse({"error": "invalid_client"}, 400)
+            self.revoke(f.get("token", ""), f.get("client_id")); return {}
         @app.post("/mcp")
         async def mcp(req: Request):
             auth = req.headers.get("authorization", "")
