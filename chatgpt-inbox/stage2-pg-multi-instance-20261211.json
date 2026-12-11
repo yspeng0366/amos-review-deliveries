@@ -1,28 +1,19 @@
 {
   "artifact_refs": [
     "parallel/STAGE2_PG_MULTI_INSTANCE_REPORT.md",
-    "evidence/stage2_log_binding_rev3.txt",
     "evidence/MANIFEST_STAGE2_REV2.sha256"
   ],
-  "attempt": 1,
-  "delivery_sha": "8eb0c9f77af3cc89df59e326505be9be40029417",
+  "attempt": 0,
+  "delivery_sha": "932e2de65c0d99dfd508ae4b24bd47dcea42cd7a",
   "last_error": null,
-  "requested_at": "2026-12-11T13:43:56Z",
-  "result_ref": "REVIEWS/stage2-pg-multi-instance-20261211-r3-run-stage2-pg-multi-instance-20261211-r3-1.md",
-  "review_commit_sha": "1ae58500a4fff94f204911f9e5b57f5a760946c6",
-  "review_round": 3,
-  "run_id": "run-stage2-pg-multi-instance-20261211-r3-1",
+  "requested_at": "2026-12-11T13:47:34Z",
+  "result_ref": null,
+  "review_commit_sha": null,
+  "review_round": 4,
+  "run_id": null,
   "schema_version": "1.1",
-  "status": "replied",
-  "submission": {
-    "phase": "submitted",
-    "attempt_id": "run-stage2-pg-multi-instance-20261211-r3-1",
-    "evidence": {
-      "kind": "ui_confirmed",
-      "at": "2026-12-11T13:46:38Z",
-      "detail": "The resident AMOS runner submitted this run_id pointer text into this ChatGPT UI conversation; the composer cleared, confirming submission; generation completed with a stable reply, and this review is that reply."
-    }
-  },
+  "status": "pending",
+  "submission": null,
   "task_id": "stage2-pg-multi-instance-20261211",
-  "updated_at": "2026-12-11T13:46:38Z"
+  "updated_at": "2026-12-11T13:47:34Z"
 }
