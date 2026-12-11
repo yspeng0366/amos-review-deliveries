@@ -11,8 +11,8 @@
     "REVIEWS/zero-cost-e2e-final3-20261211-r1-run-zero-cost-e2e-final3-20261211-r1-1.md"
   ],
   "requested_at": "2026-12-11T09:54:13Z",
-  "updated_at": "2026-12-11T09:55:21Z",
-  "status": "replied",
+  "updated_at": "2026-12-11T09:59:28Z",
+  "status": "committed",
   "run_id": "run-zero-cost-e2e-final4-20261211-r1-1",
   "result_ref": "REVIEWS/zero-cost-e2e-final4-20261211-r1-run-zero-cost-e2e-final4-20261211-r1-1.md",
   "review_commit_sha": "68c9eea9856d515d92fda78ca498ec19df654e62",
