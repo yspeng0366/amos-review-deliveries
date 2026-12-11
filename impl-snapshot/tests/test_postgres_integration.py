@@ -118,8 +118,17 @@ def test_pg_tables_and_columns_match_models(pg_engine):
         assert db_cols == model_cols, f"{name}: db={db_cols} model={model_cols}"
     assert {"tasks", "task_events", "artifacts", "adapter_turns", "dispatches",
             "agent_conversation_locks"} <= tables
+    # Fixture upgrades to head; compare against the migration script
+    # directory's head instead of a hardcoded revision (005 at M2-0,
+    # stale once 006+ landed) so this asserts "at head", not a date.
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    heads = ScriptDirectory.from_config(cfg).get_heads()
+    assert len(heads) == 1, f"expected single migration head, got {heads}"
     with pg_engine.connect() as c:
-        assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == "005"
+        assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == heads[0]
 
 @requires_pg
 def test_pg_registry_crud_and_audit(pg_db):
