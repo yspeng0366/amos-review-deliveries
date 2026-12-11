@@ -1,0 +1,6 @@
+P0-C2 Revision 4 (C2-I1-R3) test summary
+impl HEAD 1155d6670fccf07a67f6f94c3171e04d0e37dcf9
+matrix (rev4+rev3+rev2+artifacts): 50 passed (evidence/p0c2_rev4_matrix.txt)
+full suite excl test_postgres_integration: 326 passed, 6 skipped (evidence/p0c2_rev4_full_suite.txt)
+fault injection: real-HTTP S3-shaped stall + competing SQLite write lock, tests/test_p0c2_rev4.py (2 tests)
+CI BLOCKED, PostgreSQL PARTIAL (SQLite lock evidence only, no new PG run), real MinIO Rev2 PASS stands

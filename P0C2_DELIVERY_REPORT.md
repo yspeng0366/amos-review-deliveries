@@ -1,48 +1,46 @@
-# P0-C2 Implementation Delivery — Revision 3
+# P0-C2 Implementation Delivery — Revision 4
 
-- Implementation HEAD: `d1cdf664f5c9157b8390dd4b424b14e85329800a` (parent `15c16e0` Revision 2)
-- Review addressed: `REVIEWS/P0C2_IMPLEMENTATION_REVISION2_REVIEW_20261211.md` (commit `84f25b8`, verdict REVISE, sole blocker **C2-I1-R2**)
-- Scheme: `P0C2_SCHEME.md` Revision 5 (`d0b4b3a`), scheme review PASS `87c9058`; non-production implementation authorized 2026-12-11. Scope not expanded: C2-I2..I6 accepted in Revision 2 review, not redone.
-- CI: **BLOCKED** (no workflow run; not claimed PASS). PostgreSQL: **PARTIAL** (unchanged; no new PG run in this focused revision, Revision 2 PG evidence stands). Real MinIO: Revision 2 scenario PASS stands; this revision's fault injection is a real-HTTP S3-shaped server, not claimed as real MinIO. Non-production; no deployment, no production migration 008, no secrets committed.
+- Implementation HEAD: `1155d6670fccf07a67f6f94c3171e04d0e37dcf9` (parent `d1cdf66` Revision 3)
+- Review addressed: `REVIEWS/P0C2_IMPLEMENTATION_REVISION3_REVIEW_20261211.md` (commit `41a4c98`, verdict REVISE, sole blocker **C2-I1-R3**)
+- Scheme: `P0C2_SCHEME.md` Revision 5 (`d0b4b3a`), scheme review PASS `87c9058`; non-production implementation authorized 2026-12-11. Scope not expanded: storage hard deadline (C2-I1-R2) accepted in Revision 3 review, C2-I2..I6 accepted in Revision 2 review, neither redone.
+- CI: **BLOCKED** (no workflow run; not claimed PASS). PostgreSQL: **PARTIAL** (unchanged; no new PG run in this focused revision, Revision 2 PG evidence stands; the new lock test is SQLite evidence and is not represented as PostgreSQL proof). Real MinIO: Revision 2 scenario PASS stands; Revision 3/4 fault injection is a real-HTTP S3-shaped server, not claimed as real MinIO. Non-production; no deployment, no production migration 008, no secrets committed.
 
-## C2-I1-R2 fix: storage I/O inside the 10s processing hard deadline
+## C2-I1-R3 fix: timeout-path failure audit commit inside the processing deadline
 
-Absolute monotonic deadline (`proc_start + process_budget()`) is now propagated through the storage interface; checking elapsed time only after a blocking call returns is no longer the mechanism.
+Both timeout handlers previously enqueued the failure audit and committed with no DB wait bound after the deadline had expired; a contended DB lock could hold the request past the 10s processing budget.
 
-| Layer | Change |
+| Change (`app/p0c_artifacts.py`) | Detail |
 |---|---|
-| `app/storage.py` `StorageDeadlineExceeded`, `_remaining()`, `_sleep_bounded()` | Deadline type + remaining-budget computation; test delay hooks cannot sleep past the deadline. |
-| `MinioStorage._request(..., deadline=)` | Every HTTP request gets `httpx.Timeout(connect/read/write/pool = min(30s default, remaining))`; timeout at/past deadline raises `StorageDeadlineExceeded`. Multipart create/part/complete and post-complete HEAD all pass the **same** absolute deadline — no fresh allowance per request. |
-| `MinioStorage.put_stream/open_read/delete/abort_multipart(..., deadline=)` | Deadline threaded through; multipart abort and object delete cleanup are themselves hard-bounded (0.5s grace past deadline), failure leaves the upload/object to the reclaim ledger. Download stream checks deadline per chunk; read timeout = remaining at stream start. |
-| `LocalStorage.put_stream/open_read/delete(..., deadline=)` | Chunked copy/read checks deadline between chunks; slow-storage test hooks (`AMOS_TEST_PUT_DELAY_S`/`AMOS_TEST_GET_DELAY_S`) are deadline-bounded. |
-| `app/p0c_artifacts.py` `_put_bounded()` | Hard boundary: write runs in a daemon thread with deadline propagated; route waits at most until deadline + 0.5s cleanup grace, then 503 `process_budget_exceeded`. If the thread has not settled, any late-completing object is unreferenced (no metadata row) and reclaim-ledger eligible — explicit recovery, no half-visible Artifact. |
-| `app/p0c_artifacts.py` `_read_bounded()` | Download verify read: producer thread + bounded queue; consumer waits only until the absolute deadline (covers stall-before-headers and trickle-then-stall mid-body). Read-only producer, abandoning it has no side effects; spool deleted, audit `process_budget_exceeded`. |
-| Cleanup | `stored_key` set before the write so timeout cleanup deletes (bounded, `_delete_bounded`) even when the write itself timed out; spool unlink in `finally`; DB rollback; no Artifact row on timeout; audit row `artifact.upload/download failed process_budget_exceeded`. Backends/fakes without a `deadline` parameter still work via `_call_storage` signature check, bounded by the route thread boundary. Processing-delay test hook also deadline-bounded. |
+| `_bound_db_timeouts(db, proc_start)` | Now returns the bound and is documented must-call-before-enqueue: `enqueue()` flushes, and that flush is itself a DB write that can block on a competing lock. Bound derives from the same absolute deadline (`proc_start + process_budget()`); expired budget → 1ms minimal wait, fail closed, no fresh allowance. PG: `SET LOCAL lock_timeout`/`statement_timeout`; SQLite: `PRAGMA busy_timeout`. |
+| `_failure_audit_bounded(...)` (new) | Shared by upload and download timeout branches: bound → enqueue → commit. Returns `True` iff the audit committed exactly once; on lock contention past the bound it rolls back and returns `False`. |
+| Upload `except _ProcessBudgetExceeded` | Rollback and bounded object cleanup unchanged; failure audit now via `_failure_audit_bounded`; 503 detail reports it explicitly: `{"code": "process_budget_exceeded", "audit_written": <bool>}`. |
+| Download `except _ProcessBudgetExceeded` | Spool unlink unchanged, session rolled back, failure audit via `_failure_audit_bounded`, same explicit `audit_written` in the 503 detail (previously this branch had no try/except at all — a blocked audit commit would have hung or 500'd). |
+| Download success path | Bound moved before `enqueue()` (its flush could previously block unbounded before the bound was applied); commit unchanged. |
+| `_reset_db_timeouts(db)` (new) | SQLite `busy_timeout` is per-connection and survives pool return; restored to the sqlite3 default (5000ms) after bounded audit work so a 1ms bound cannot poison the pooled connection for the next request. PG `SET LOCAL` expires with the transaction. |
 
-## Fault-injection tests (`tests/test_p0c2_rev3.py`, real HTTP)
+## Fault-injection tests (`tests/test_p0c2_rev4.py`, real HTTP + DB lock)
 
-Local S3-shaped HTTP server (real sockets, multipart/GET/HEAD/DELETE) + uvicorn subprocess with shortened budget (1s / 1.2s); stall duration 6s, so a pass cannot be explained by the storage operation completing:
+Revision 3 `FaultS3` real-HTTP stall server + uvicorn subprocess, budget 1s, storage stall 6s. A competing SQLite writer (`BEGIN IMMEDIATE` + update) seizes the write lock after storage stall begins and holds it across the timeout handler:
 
-- `test_storage_write_stall_hard_deadline`: upload-part stalls 6s → 503 `process_budget_exceeded` in <2.5s; spool empty, 0 Artifact rows, no object, no incomplete multipart, exactly 1 abort recorded, audit reason present; same lease uploads 201 after.
-- `test_multipart_parts_share_one_deadline`: 9MB (2 parts), each part delayed 0.7s, budget 1.2s → part 2 gets only remaining ~0.5s, 503 in <2.2s (not 0.7+0.7+complete); spool/DB/object/multipart/audit consistent, 1 abort.
-- `test_storage_read_stall_and_trickle_hard_deadline`: GET stalls 6s before body and trickle-then-stall mid-body → both 503 `process_budget_exceeded` in <2.5s; spool empty, metadata row intact (1), 2 audit reasons; normal download 200 with exact bytes after.
+- `test_upload_timeout_audit_bounded_under_db_lock`: upload-part stalls, write lock held → 503 `process_budget_exceeded` with `audit_written=false` in <2.5s; spool empty, 0 Artifact rows, no object/incomplete multipart, exactly 1 abort, 0 `process_budget_exceeded` audit rows (failure explicit, not silent). Same timeout without the lock → `audit_written=true`, audit exactly once. Same lease then uploads 201 (pool not poisoned).
+- `test_download_timeout_audit_bounded_under_db_lock`: GET stalls, write lock held → 503 `audit_written=false` in <2.5s; spool empty, metadata row intact (1), 0 audit rows. Without lock → `audit_written=true`, exactly once. Normal download 200 with exact bytes after.
 
 ## Evidence (raw outputs in `evidence/`)
 
-- `evidence/p0c2_rev3_matrix.txt`: `tests/test_p0c2_rev3.py` + `tests/test_p0c2_rev2.py` + `tests/test_p0c2_artifacts.py` — **48 passed** (includes Revision 2 memory/timeout/reclaim/XML/pagination matrix, no regression).
-- `evidence/p0c2_rev3_full_suite.txt`: full suite excl. pre-existing `test_postgres_integration` — **324 passed, 6 skipped** (PG-gated in that run).
-- `evidence/p0c2_rev3_tests.txt`: summary. Manifest: `evidence/MANIFEST_P0C2_REV3.sha256`.
-- Note: one matrix run initially failed the 4x50MB concurrent test with HTTP 500 caused by `/tmp` tmpfs exhaustion (starlette form spool, `OSError: No space left on device` in server log), unrelated to this change; after cleaning test leftovers the same test and full matrix pass as recorded above.
+- `evidence/p0c2_rev4_matrix.txt`: `tests/test_p0c2_rev4.py` + `test_p0c2_rev3.py` + `test_p0c2_rev2.py` + `test_p0c2_artifacts.py` — **50 passed**.
+- `evidence/p0c2_rev4_full_suite.txt`: full suite excl. pre-existing `test_postgres_integration` — **326 passed, 6 skipped** (PG-gated in that run).
+- `evidence/p0c2_rev4_tests.txt`: summary. Manifest: `evidence/MANIFEST_P0C2_REV4.sha256`.
+- Note: first full-suite run failed `test_http_memory_bound_50mb_and_concurrent` with `/tmp` tmpfs exhaustion (test leftovers, same class as Revision 3 note); after cleaning, that test passes standalone and the recorded full run is clean 326 passed.
 
 ## CI / PG / MinIO status (per item, no blanket PASS)
 
 - CI: **BLOCKED** — no GitHub workflow run available; unchanged, not disguised.
-- PostgreSQL: **PARTIAL** — unchanged from Revision 2 (PG16.2 scenarios incl. dual-process PG-29a/b); this focused revision did not re-run PG and does not claim broader PG coverage. The new deadline code paths are storage/route level and covered over SQLite + real HTTP.
-- Real MinIO: Revision 2 **PASS** for the scenario actually demonstrated stands, with its multipart-continuation server limitation. Revision 3 fault injection uses a real-HTTP S3-shaped fault server and is **not** claimed as real-MinIO evidence.
+- PostgreSQL: **PARTIAL** — unchanged from Revision 2 (PG16.2 scenarios incl. dual-process PG-29a/b); this focused revision did not re-run PG. The PG branch of `_bound_db_timeouts` (`SET LOCAL lock_timeout`/`statement_timeout` from remaining budget) is code-inspectable in the snapshot but has no new PG lock-contention run; not claimed as PG proof.
+- Real MinIO: Revision 2 **PASS** for the scenario actually demonstrated stands, with its multipart-continuation server limitation. Revision 4 fault injection uses a real-HTTP S3-shaped fault server + SQLite lock and is **not** claimed as real-MinIO or PostgreSQL evidence.
 - Production: untouched. No deployment, no production migration 008, `.github/` untracked and not committed, no `.env`/secrets in snapshot.
 
 ## Snapshot
 
-`impl-snapshot/` refreshed in full from implementation HEAD `d1cdf66` via `git archive` (no `.github`, no `.env`, no secrets). Manifest: `evidence/MANIFEST_P0C2_REV3.sha256`.
+`impl-snapshot/` refreshed in full from implementation HEAD `1155d66` via `git archive` (no `.github`, no `.env`, no secrets). Manifest: `evidence/MANIFEST_P0C2_REV4.sha256`.
 
 Stop for independent fixed-SHA review. Production deployment/migration not authorized.

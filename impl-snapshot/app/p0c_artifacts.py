@@ -581,13 +581,49 @@ def _delete_bounded(storage, key):
 
 def _bound_db_timeouts(db, proc_start):
     """Bound lock/statement waits by the remaining processing budget
-    so the metadata+audit commit cannot run past it unbounded."""
+    so the metadata+audit commit cannot run past it unbounded.
+    Expired budget -> 1ms minimal wait (fail closed, no fresh allowance).
+    Must be called BEFORE enqueue(): enqueue flushes, and that flush
+    is itself a DB write that can block on a competing lock."""
     remaining_ms = max(int((process_budget() - (time.monotonic() - proc_start)) * 1000), 1)
     if db.bind.dialect.name == "postgresql":
         db.execute(text(f"SET LOCAL lock_timeout = '{min(5000, remaining_ms)}ms'"))
         db.execute(text(f"SET LOCAL statement_timeout = '{remaining_ms}ms'"))
     else:
         db.execute(text(f"PRAGMA busy_timeout = {remaining_ms}"))
+    return remaining_ms
+
+def _reset_db_timeouts(db):
+    """SQLite busy_timeout is per-connection and survives pool return;
+    restore the sqlite3 default so a bounded request does not poison
+    the pooled connection for the next one. PG SET LOCAL expires with
+    the transaction, nothing to reset."""
+    try:
+        if db.bind.dialect.name != "postgresql":
+            db.execute(text("PRAGMA busy_timeout = 5000"))
+    except Exception:
+        pass
+
+def _failure_audit_bounded(db, proc_start, ctx, action, resource_type,
+                           resource_id, failure_reason):
+    """Timeout-path failure audit (C2-I1-R3): same absolute processing
+    deadline bounds the audit flush+commit; no fresh allowance after
+    expiry. Returns True iff audit committed exactly once; on lock
+    contention past the bound, rolls back and returns False so the
+    caller reports the audit failure explicitly in the 503 detail
+    instead of extending the request."""
+    try:
+        _bound_db_timeouts(db, proc_start)
+        enqueue(db, ctx, action, resource_type, resource_id, "failed",
+                failure_reason)
+        db.commit()
+        return True
+    except Exception:
+        try: db.rollback()
+        except Exception: pass
+        return False
+    finally:
+        _reset_db_timeouts(db)
 
 @router.post("/muse/v1/tasks/{task_id}/artifacts", status_code=201)
 async def upload_artifact(task_id: str, request: Request, db: Session = Depends(get_db)):
@@ -712,12 +748,11 @@ async def upload_artifact(task_id: str, request: Request, db: Session = Depends(
         db.rollback()
         if stored_key:
             _delete_bounded(storage, stored_key)
-        try:
-            enqueue(db, ctx, "artifact.upload", "task", task_id, "failed",
-                    "process_budget_exceeded"); db.commit()
-        except Exception:
-            db.rollback()
-        raise HTTPException(503, detail={"code": "process_budget_exceeded"})
+        audit_written = _failure_audit_bounded(
+            db, proc_start, ctx, "artifact.upload", "task", task_id,
+            "process_budget_exceeded")
+        raise HTTPException(503, detail={"code": "process_budget_exceeded",
+                                         "audit_written": audit_written})
     finally:
         try: os.unlink(spool_path)
         except OSError: pass
@@ -796,9 +831,12 @@ async def download_artifact(artifact_id: str, request: Request,
         _check_budget(proc_start)
     except _ProcessBudgetExceeded:
         os.unlink(spool_path)
-        enqueue(db, ctx, "artifact.download", "artifact", artifact_id, "failed",
-                "process_budget_exceeded"); db.commit()
-        raise HTTPException(503, detail={"code": "process_budget_exceeded"})
+        db.rollback()
+        audit_written = _failure_audit_bounded(
+            db, proc_start, ctx, "artifact.download", "artifact", artifact_id,
+            "process_budget_exceeded")
+        raise HTTPException(503, detail={"code": "process_budget_exceeded",
+                                         "audit_written": audit_written})
     except HTTPException:
         os.unlink(spool_path); raise
     except Exception:
@@ -811,9 +849,10 @@ async def download_artifact(artifact_id: str, request: Request,
         enqueue(db, ctx, "artifact.download", "artifact", artifact_id, "failed",
                 "integrity_check_failed"); db.commit()
         raise HTTPException(503, detail={"code": "integrity_check_failed"})
+    _bound_db_timeouts(db, proc_start)  # before enqueue: its flush can block
     enqueue(db, ctx, "artifact.download", "artifact", artifact_id)
-    _bound_db_timeouts(db, proc_start)
     db.commit()  # audit commit inside processing budget timer
+    _reset_db_timeouts(db)
     if time.monotonic() - proc_start > process_budget():
         os.unlink(spool_path)
         raise HTTPException(503, detail={"code": "process_budget_exceeded"})
