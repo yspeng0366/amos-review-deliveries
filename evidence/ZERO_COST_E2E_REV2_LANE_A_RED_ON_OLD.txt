@@ -1,0 +1,609 @@
+Zero-cost E2E Rev2 lane A (F1/F2/F4) -- new tests on OLD code (red evidence)
+Base: master 169ea07 (pre-fix watcher/watcher_auto.py)
+Command: python3 -m unittest watcher.tests.test_watcher_auto_rev2 -v
+Result: Ran 30 tests, FAILED (failures=9, errors=26 incl. subTests);
+only the valid-pointer control test passed. After the fix: 30/30 OK.
+
+test_crash_after_discovery_commit_recovers_same_run_id (watcher.tests.test_watcher_auto_rev2.TestF1RecoverableOutbox.test_crash_after_discovery_commit_recovers_same_run_id) ... ERROR
+test_dispatch_exception_idempotent_recovers (watcher.tests.test_watcher_auto_rev2.TestF1RecoverableOutbox.test_dispatch_exception_idempotent_recovers) ... ERROR
+test_dispatch_exception_non_idempotent_needs_manual (watcher.tests.test_watcher_auto_rev2.TestF1RecoverableOutbox.test_dispatch_exception_non_idempotent_needs_manual) ... ERROR
+test_legacy_dispatching_row_migrates_and_recovers (watcher.tests.test_watcher_auto_rev2.TestF1RecoverableOutbox.test_legacy_dispatching_row_migrates_and_recovers) ... ERROR
+test_queued_row_recovers_after_restart (watcher.tests.test_watcher_auto_rev2.TestF1RecoverableOutbox.test_queued_row_recovers_after_restart) ... ERROR
+test_recovery_pointer_invalid_now_no_dispatch (watcher.tests.test_watcher_auto_rev2.TestF1RecoverableOutbox.test_recovery_pointer_invalid_now_no_dispatch) ... ERROR
+test_recovery_pointer_no_longer_pending_no_dispatch (watcher.tests.test_watcher_auto_rev2.TestF1RecoverableOutbox.test_recovery_pointer_no_longer_pending_no_dispatch) ... ERROR
+test_spawn_failure_is_retryable_then_recovers (watcher.tests.test_watcher_auto_rev2.TestF1RecoverableOutbox.test_spawn_failure_is_retryable_then_recovers) ... ERROR
+test_timeout_runner_claimed_safe_duplicate_no_second_ui (watcher.tests.test_watcher_auto_rev2.TestF1RecoverableOutbox.test_timeout_runner_claimed_safe_duplicate_no_second_ui) ... ERROR
+test_timeout_runner_unclaimed_recovers (watcher.tests.test_watcher_auto_rev2.TestF1RecoverableOutbox.test_timeout_runner_unclaimed_recovers) ... ERROR
+test_bad_timestamp (watcher.tests.test_watcher_auto_rev2.TestF2FullValidation.test_bad_timestamp) ... FAIL
+test_credential_shaped_field (watcher.tests.test_watcher_auto_rev2.TestF2FullValidation.test_credential_shaped_field) ... FAIL
+test_credential_shaped_value (watcher.tests.test_watcher_auto_rev2.TestF2FullValidation.test_credential_shaped_value) ... FAIL
+test_extra_field (watcher.tests.test_watcher_auto_rev2.TestF2FullValidation.test_extra_field) ... FAIL
+test_fixed_pointer_same_key_executes_after_invalid (watcher.tests.test_watcher_auto_rev2.TestF2FullValidation.test_fixed_pointer_same_key_executes_after_invalid) ... FAIL
+test_invalid_artifact_ref (watcher.tests.test_watcher_auto_rev2.TestF2FullValidation.test_invalid_artifact_ref) ... FAIL
+test_missing_field (watcher.tests.test_watcher_auto_rev2.TestF2FullValidation.test_missing_field) ... FAIL
+test_nonhex_delivery_sha (watcher.tests.test_watcher_auto_rev2.TestF2FullValidation.test_nonhex_delivery_sha) ... FAIL
+test_oversize_raw_pointer (watcher.tests.test_watcher_auto_rev2.TestF2FullValidation.test_oversize_raw_pointer) ... ERROR
+test_short_delivery_sha (watcher.tests.test_watcher_auto_rev2.TestF2FullValidation.test_short_delivery_sha) ... FAIL
+test_valid_pointer_executes_control (watcher.tests.test_watcher_auto_rev2.TestF2FullValidation.test_valid_pointer_executes_control) ... ok
+test_validator_import_failure_never_executes (watcher.tests.test_watcher_auto_rev2.TestF2FullValidation.test_validator_import_failure_never_executes) ... ERROR
+test_validator_unavailable_never_executes_then_recovers (watcher.tests.test_watcher_auto_rev2.TestF2FullValidation.test_validator_unavailable_never_executes_then_recovers) ... ERROR
+test_runner_result_classes (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_runner_result_classes) ... 
+  test_runner_result_classes (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_runner_result_classes) (result='done') ... ERROR
+  test_runner_result_classes (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_runner_result_classes) (result='skipped_no_claim') ... ERROR
+  test_runner_result_classes (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_runner_result_classes) (result='lock_held') ... ERROR
+  test_runner_result_classes (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_runner_result_classes) (result='failed_pre_send') ... ERROR
+  test_runner_result_classes (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_runner_result_classes) (result='milestone_write_failed') ... ERROR
+  test_runner_result_classes (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_runner_result_classes) (result='submission_unknown') ... ERROR
+  test_runner_result_classes (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_runner_result_classes) (result='failed') ... ERROR
+test_runner_spawn_failure_classified_not_raised (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_runner_spawn_failure_classified_not_raised) ... ERROR
+test_runner_timeout_classified_uncertain (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_runner_timeout_classified_uncertain) ... ERROR
+test_watcher_lock_held_retries_then_done (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_watcher_lock_held_retries_then_done) ... ERROR
+test_watcher_milestone_failure_no_resend_degraded (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_watcher_milestone_failure_no_resend_degraded) ... ERROR
+test_watcher_runner_failed_no_resend (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_watcher_runner_failed_no_resend) ... ERROR
+test_watcher_safe_duplicate_terminal (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_watcher_safe_duplicate_terminal) ... ERROR
+
+======================================================================
+ERROR: test_crash_after_discovery_commit_recovers_same_run_id (watcher.tests.test_watcher_auto_rev2.TestF1RecoverableOutbox.test_crash_after_discovery_commit_recovers_same_run_id)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 127, in test_crash_after_discovery_commit_recovers_same_run_id
+    with self.watcher(src, dying, dispatch_idempotent=True) as w:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 98, in watcher
+    return ResidentWatcher(source, self.db, self.status_path,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: ResidentWatcher.__init__() got an unexpected keyword argument 'dispatch_idempotent'
+
+======================================================================
+ERROR: test_dispatch_exception_idempotent_recovers (watcher.tests.test_watcher_auto_rev2.TestF1RecoverableOutbox.test_dispatch_exception_idempotent_recovers)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 204, in test_dispatch_exception_idempotent_recovers
+    with self.watcher(src, flaky, dispatch_idempotent=True) as w:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 98, in watcher
+    return ResidentWatcher(source, self.db, self.status_path,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: ResidentWatcher.__init__() got an unexpected keyword argument 'dispatch_idempotent'
+
+======================================================================
+ERROR: test_dispatch_exception_non_idempotent_needs_manual (watcher.tests.test_watcher_auto_rev2.TestF1RecoverableOutbox.test_dispatch_exception_non_idempotent_needs_manual)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 221, in test_dispatch_exception_non_idempotent_needs_manual
+    self.assertEqual(self.rows()[0]["state"], "needs_manual")
+                     ~~~~~~~~~~~~~~^^^^^^^^^
+KeyError: 'state'
+
+======================================================================
+ERROR: test_legacy_dispatching_row_migrates_and_recovers (watcher.tests.test_watcher_auto_rev2.TestF1RecoverableOutbox.test_legacy_dispatching_row_migrates_and_recovers)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 299, in test_legacy_dispatching_row_migrates_and_recovers
+    with self.watcher(src, self.done_dispatch,
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 98, in watcher
+    return ResidentWatcher(source, self.db, self.status_path,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: ResidentWatcher.__init__() got an unexpected keyword argument 'dispatch_idempotent'
+
+======================================================================
+ERROR: test_queued_row_recovers_after_restart (watcher.tests.test_watcher_auto_rev2.TestF1RecoverableOutbox.test_queued_row_recovers_after_restart)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 149, in test_queued_row_recovers_after_restart
+    with self.watcher(src, self.done_dispatch,
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 98, in watcher
+    return ResidentWatcher(source, self.db, self.status_path,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: ResidentWatcher.__init__() got an unexpected keyword argument 'dispatch_idempotent'
+
+======================================================================
+ERROR: test_recovery_pointer_invalid_now_no_dispatch (watcher.tests.test_watcher_auto_rev2.TestF1RecoverableOutbox.test_recovery_pointer_invalid_now_no_dispatch)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 327, in test_recovery_pointer_invalid_now_no_dispatch
+    with self.watcher(src, dying, dispatch_idempotent=True) as w:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 98, in watcher
+    return ResidentWatcher(source, self.db, self.status_path,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: ResidentWatcher.__init__() got an unexpected keyword argument 'dispatch_idempotent'
+
+======================================================================
+ERROR: test_recovery_pointer_no_longer_pending_no_dispatch (watcher.tests.test_watcher_auto_rev2.TestF1RecoverableOutbox.test_recovery_pointer_no_longer_pending_no_dispatch)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 311, in test_recovery_pointer_no_longer_pending_no_dispatch
+    with self.watcher(src, dying, dispatch_idempotent=True) as w:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 98, in watcher
+    return ResidentWatcher(source, self.db, self.status_path,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: ResidentWatcher.__init__() got an unexpected keyword argument 'dispatch_idempotent'
+
+======================================================================
+ERROR: test_spawn_failure_is_retryable_then_recovers (watcher.tests.test_watcher_auto_rev2.TestF1RecoverableOutbox.test_spawn_failure_is_retryable_then_recovers)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 183, in test_spawn_failure_is_retryable_then_recovers
+    self.assertEqual(summary["dispatched"][0]["classification"],
+                     ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+KeyError: 'classification'
+
+======================================================================
+ERROR: test_timeout_runner_claimed_safe_duplicate_no_second_ui (watcher.tests.test_watcher_auto_rev2.TestF1RecoverableOutbox.test_timeout_runner_claimed_safe_duplicate_no_second_ui)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 273, in test_timeout_runner_claimed_safe_duplicate_no_second_ui
+    with self.watcher(src, dispatch, dispatch_idempotent=True) as w:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 98, in watcher
+    return ResidentWatcher(source, self.db, self.status_path,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: ResidentWatcher.__init__() got an unexpected keyword argument 'dispatch_idempotent'
+
+======================================================================
+ERROR: test_timeout_runner_unclaimed_recovers (watcher.tests.test_watcher_auto_rev2.TestF1RecoverableOutbox.test_timeout_runner_unclaimed_recovers)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 247, in test_timeout_runner_unclaimed_recovers
+    with self.watcher(src, dispatch, dispatch_idempotent=True) as w:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 98, in watcher
+    return ResidentWatcher(source, self.db, self.status_path,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: ResidentWatcher.__init__() got an unexpected keyword argument 'dispatch_idempotent'
+
+======================================================================
+ERROR: test_oversize_raw_pointer (watcher.tests.test_watcher_auto_rev2.TestF2FullValidation.test_oversize_raw_pointer)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 395, in test_oversize_raw_pointer
+    self.assert_never_dispatched(pointer, raw=raw)
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 346, in assert_never_dispatched
+    summary = w.poll_once()
+              ^^^^^^^^^^^^^
+  File "/tmp/zc-rev2-a/watcher/watcher_auto.py", line 816, in poll_once
+    for path, pointer in sorted(pointers, key=_requested_sort_key):
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/zc-rev2-a/watcher/watcher_auto.py", line 614, in _requested_sort_key
+    path, pointer = item
+    ^^^^^^^^^^^^^
+ValueError: too many values to unpack (expected 2)
+
+======================================================================
+ERROR: test_validator_import_failure_never_executes (watcher.tests.test_watcher_auto_rev2.TestF2FullValidation.test_validator_import_failure_never_executes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 433, in test_validator_import_failure_never_executes
+    self.assertTrue(self.status()["degraded"])
+                    ~~~~~~~~~~~~~^^^^^^^^^^^^
+KeyError: 'degraded'
+
+======================================================================
+ERROR: test_validator_unavailable_never_executes_then_recovers (watcher.tests.test_watcher_auto_rev2.TestF2FullValidation.test_validator_unavailable_never_executes_then_recovers)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 415, in test_validator_unavailable_never_executes_then_recovers
+    self.assertTrue(self.status()["degraded"])
+                    ~~~~~~~~~~~~~^^^^^^^^^^^^
+KeyError: 'degraded'
+
+======================================================================
+ERROR: test_runner_result_classes (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_runner_result_classes) (result='done')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 467, in test_runner_result_classes
+    self.assertEqual(out["classification"], classification)
+                     ~~~^^^^^^^^^^^^^^^^^^
+KeyError: 'classification'
+
+======================================================================
+ERROR: test_runner_result_classes (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_runner_result_classes) (result='skipped_no_claim')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 467, in test_runner_result_classes
+    self.assertEqual(out["classification"], classification)
+                     ~~~^^^^^^^^^^^^^^^^^^
+KeyError: 'classification'
+
+======================================================================
+ERROR: test_runner_result_classes (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_runner_result_classes) (result='lock_held')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 467, in test_runner_result_classes
+    self.assertEqual(out["classification"], classification)
+                     ~~~^^^^^^^^^^^^^^^^^^
+KeyError: 'classification'
+
+======================================================================
+ERROR: test_runner_result_classes (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_runner_result_classes) (result='failed_pre_send')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 467, in test_runner_result_classes
+    self.assertEqual(out["classification"], classification)
+                     ~~~^^^^^^^^^^^^^^^^^^
+KeyError: 'classification'
+
+======================================================================
+ERROR: test_runner_result_classes (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_runner_result_classes) (result='milestone_write_failed')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 467, in test_runner_result_classes
+    self.assertEqual(out["classification"], classification)
+                     ~~~^^^^^^^^^^^^^^^^^^
+KeyError: 'classification'
+
+======================================================================
+ERROR: test_runner_result_classes (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_runner_result_classes) (result='submission_unknown')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 467, in test_runner_result_classes
+    self.assertEqual(out["classification"], classification)
+                     ~~~^^^^^^^^^^^^^^^^^^
+KeyError: 'classification'
+
+======================================================================
+ERROR: test_runner_result_classes (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_runner_result_classes) (result='failed')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 467, in test_runner_result_classes
+    self.assertEqual(out["classification"], classification)
+                     ~~~^^^^^^^^^^^^^^^^^^
+KeyError: 'classification'
+
+======================================================================
+ERROR: test_runner_spawn_failure_classified_not_raised (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_runner_spawn_failure_classified_not_raised)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 476, in test_runner_spawn_failure_classified_not_raised
+    out = dispatch(self.pointer())
+          ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/zc-rev2-a/watcher/watcher_auto.py", line 1023, in dispatch
+    proc = subprocess.run(
+           ^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 548, in run
+    with Popen(*popenargs, **kwargs) as process:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 1026, in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+  File "/usr/lib/python3.12/subprocess.py", line 1955, in _execute_child
+    raise child_exception_type(errno_num, err_msg, err_filename)
+FileNotFoundError: [Errno 2] No such file or directory: '/nonexistent/python-xyz'
+
+======================================================================
+ERROR: test_runner_timeout_classified_uncertain (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_runner_timeout_classified_uncertain)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 490, in test_runner_timeout_classified_uncertain
+    self.assertEqual(out["classification"], "timeout")
+                     ~~~^^^^^^^^^^^^^^^^^^
+KeyError: 'classification'
+
+======================================================================
+ERROR: test_watcher_lock_held_retries_then_done (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_watcher_lock_held_retries_then_done)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 506, in test_watcher_lock_held_retries_then_done
+    self.assertEqual(self.rows()[0]["state"], "retryable")
+                     ~~~~~~~~~~~~~~^^^^^^^^^
+KeyError: 'state'
+
+======================================================================
+ERROR: test_watcher_milestone_failure_no_resend_degraded (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_watcher_milestone_failure_no_resend_degraded)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 523, in test_watcher_milestone_failure_no_resend_degraded
+    with self.watcher(self.source(), dispatch,
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 98, in watcher
+    return ResidentWatcher(source, self.db, self.status_path,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: ResidentWatcher.__init__() got an unexpected keyword argument 'dispatch_idempotent'
+
+======================================================================
+ERROR: test_watcher_runner_failed_no_resend (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_watcher_runner_failed_no_resend)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 541, in test_watcher_runner_failed_no_resend
+    with self.watcher(self.source(), dispatch,
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 98, in watcher
+    return ResidentWatcher(source, self.db, self.status_path,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: ResidentWatcher.__init__() got an unexpected keyword argument 'dispatch_idempotent'
+
+======================================================================
+ERROR: test_watcher_safe_duplicate_terminal (watcher.tests.test_watcher_auto_rev2.TestF4OutcomeClassification.test_watcher_safe_duplicate_terminal)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 558, in test_watcher_safe_duplicate_terminal
+    self.assertEqual(summary["dispatched"][0]["classification"],
+                     ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+KeyError: 'classification'
+
+======================================================================
+FAIL: test_bad_timestamp (watcher.tests.test_watcher_auto_rev2.TestF2FullValidation.test_bad_timestamp)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 382, in test_bad_timestamp
+    self.assert_never_dispatched(
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 348, in assert_never_dispatched
+    self.assertEqual(self.calls, [])
+AssertionError: Lists differ: [{'schema_version': '1.1', 'task_id': 'tas[388 chars]on'}] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+{'schema_version': '1.1', 'task_id': 'task-1', 'delivery_sha': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'review_round': 1, 'artifact_refs': ['REVIEWS/DELIVERY.md'], 'requested_at': '2026-12-11 10:00:00', 'updated_at': '2026-12-11T10:00:00Z', 'status': 'pending', 'run_id': 'run-task-1-r1-1', 'result_ref': None, 'review_commit_sha': None, 'attempt': 0, 'submission': None, 'last_error': None, '_path': 'chatgpt-inbox/task-1.json'}
+
++ []
+- [{'_path': 'chatgpt-inbox/task-1.json',
+-   'artifact_refs': ['REVIEWS/DELIVERY.md'],
+-   'attempt': 0,
+-   'delivery_sha': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+-   'last_error': None,
+-   'requested_at': '2026-12-11 10:00:00',
+-   'result_ref': None,
+-   'review_commit_sha': None,
+-   'review_round': 1,
+-   'run_id': 'run-task-1-r1-1',
+-   'schema_version': '1.1',
+-   'status': 'pending',
+-   'submission': None,
+-   'task_id': 'task-1',
+-   'updated_at': '2026-12-11T10:00:00Z'}]
+
+======================================================================
+FAIL: test_credential_shaped_field (watcher.tests.test_watcher_auto_rev2.TestF2FullValidation.test_credential_shaped_field)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 386, in test_credential_shaped_field
+    self.assert_never_dispatched(make_pointer(token="abc"))
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 348, in assert_never_dispatched
+    self.assertEqual(self.calls, [])
+AssertionError: Lists differ: [{'schema_version': '1.1', 'task_id': 'tas[405 chars]on'}] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+{'schema_version': '1.1', 'task_id': 'task-1', 'delivery_sha': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'review_round': 1, 'artifact_refs': ['REVIEWS/DELIVERY.md'], 'requested_at': '2026-12-11T10:00:00Z', 'updated_at': '2026-12-11T10:00:00Z', 'status': 'pending', 'run_id': 'run-task-1-r1-1', 'result_ref': None, 'review_commit_sha': None, 'attempt': 0, 'submission': None, 'last_error': None, 'token': 'abc', '_path': 'chatgpt-inbox/task-1.json'}
+
++ []
+- [{'_path': 'chatgpt-inbox/task-1.json',
+-   'artifact_refs': ['REVIEWS/DELIVERY.md'],
+-   'attempt': 0,
+-   'delivery_sha': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+-   'last_error': None,
+-   'requested_at': '2026-12-11T10:00:00Z',
+-   'result_ref': None,
+-   'review_commit_sha': None,
+-   'review_round': 1,
+-   'run_id': 'run-task-1-r1-1',
+-   'schema_version': '1.1',
+-   'status': 'pending',
+-   'submission': None,
+-   'task_id': 'task-1',
+-   'token': 'abc',
+-   'updated_at': '2026-12-11T10:00:00Z'}]
+
+======================================================================
+FAIL: test_credential_shaped_value (watcher.tests.test_watcher_auto_rev2.TestF2FullValidation.test_credential_shaped_value)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 389, in test_credential_shaped_value
+    self.assert_never_dispatched(make_pointer(
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 348, in assert_never_dispatched
+    self.assertEqual(self.calls, [])
+AssertionError: Lists differ: [{'schema_version': '1.1', 'task_id': 'tas[404 chars]on'}] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+{'schema_version': '1.1', 'task_id': 'task-1', 'delivery_sha': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'review_round': 1, 'artifact_refs': ['REVIEWS/sk-abcdefghijklmnopqrst.md'], 'requested_at': '2026-12-11T10:00:00Z', 'updated_at': '2026-12-11T10:00:00Z', 'status': 'pending', 'run_id': 'run-task-1-r1-1', 'result_ref': None, 'review_commit_sha': None, 'attempt': 0, 'submission': None, 'last_error': None, '_path': 'chatgpt-inbox/task-1.json'}
+
++ []
+- [{'_path': 'chatgpt-inbox/task-1.json',
+-   'artifact_refs': ['REVIEWS/sk-abcdefghijklmnopqrst.md'],
+-   'attempt': 0,
+-   'delivery_sha': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+-   'last_error': None,
+-   'requested_at': '2026-12-11T10:00:00Z',
+-   'result_ref': None,
+-   'review_commit_sha': None,
+-   'review_round': 1,
+-   'run_id': 'run-task-1-r1-1',
+-   'schema_version': '1.1',
+-   'status': 'pending',
+-   'submission': None,
+-   'task_id': 'task-1',
+-   'updated_at': '2026-12-11T10:00:00Z'}]
+
+======================================================================
+FAIL: test_extra_field (watcher.tests.test_watcher_auto_rev2.TestF2FullValidation.test_extra_field)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 373, in test_extra_field
+    self.assert_never_dispatched(make_pointer(extra_field="x"))
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 348, in assert_never_dispatched
+    self.assertEqual(self.calls, [])
+AssertionError: Lists differ: [{'schema_version': '1.1', 'task_id': 'tas[409 chars]on'}] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+{'schema_version': '1.1', 'task_id': 'task-1', 'delivery_sha': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'review_round': 1, 'artifact_refs': ['REVIEWS/DELIVERY.md'], 'requested_at': '2026-12-11T10:00:00Z', 'updated_at': '2026-12-11T10:00:00Z', 'status': 'pending', 'run_id': 'run-task-1-r1-1', 'result_ref': None, 'review_commit_sha': None, 'attempt': 0, 'submission': None, 'last_error': None, 'extra_field': 'x', '_path': 'chatgpt-inbox/task-1.json'}
+
++ []
+- [{'_path': 'chatgpt-inbox/task-1.json',
+-   'artifact_refs': ['REVIEWS/DELIVERY.md'],
+-   'attempt': 0,
+-   'delivery_sha': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+-   'extra_field': 'x',
+-   'last_error': None,
+-   'requested_at': '2026-12-11T10:00:00Z',
+-   'result_ref': None,
+-   'review_commit_sha': None,
+-   'review_round': 1,
+-   'run_id': 'run-task-1-r1-1',
+-   'schema_version': '1.1',
+-   'status': 'pending',
+-   'submission': None,
+-   'task_id': 'task-1',
+-   'updated_at': '2026-12-11T10:00:00Z'}]
+
+======================================================================
+FAIL: test_fixed_pointer_same_key_executes_after_invalid (watcher.tests.test_watcher_auto_rev2.TestF2FullValidation.test_fixed_pointer_same_key_executes_after_invalid)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 402, in test_fixed_pointer_same_key_executes_after_invalid
+    self.assertEqual(self.calls, [])
+AssertionError: Lists differ: [{'schema_version': '1.1', 'task_id': 'tas[409 chars]on'}] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+{'schema_version': '1.1', 'task_id': 'task-1', 'delivery_sha': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'review_round': 1, 'artifact_refs': ['REVIEWS/DELIVERY.md'], 'requested_at': '2026-12-11T10:00:00Z', 'updated_at': '2026-12-11T10:00:00Z', 'status': 'pending', 'run_id': 'run-task-1-r1-1', 'result_ref': None, 'review_commit_sha': None, 'attempt': 0, 'submission': None, 'last_error': None, 'extra_field': 'x', '_path': 'chatgpt-inbox/task-1.json'}
+
++ []
+- [{'_path': 'chatgpt-inbox/task-1.json',
+-   'artifact_refs': ['REVIEWS/DELIVERY.md'],
+-   'attempt': 0,
+-   'delivery_sha': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+-   'extra_field': 'x',
+-   'last_error': None,
+-   'requested_at': '2026-12-11T10:00:00Z',
+-   'result_ref': None,
+-   'review_commit_sha': None,
+-   'review_round': 1,
+-   'run_id': 'run-task-1-r1-1',
+-   'schema_version': '1.1',
+-   'status': 'pending',
+-   'submission': None,
+-   'task_id': 'task-1',
+-   'updated_at': '2026-12-11T10:00:00Z'}]
+
+======================================================================
+FAIL: test_invalid_artifact_ref (watcher.tests.test_watcher_auto_rev2.TestF2FullValidation.test_invalid_artifact_ref)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 376, in test_invalid_artifact_ref
+    self.assert_never_dispatched(
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 348, in assert_never_dispatched
+    self.assertEqual(self.calls, [])
+AssertionError: Lists differ: [{'schema_version': '1.1', 'task_id': 'tas[382 chars]on'}] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+{'schema_version': '1.1', 'task_id': 'task-1', 'delivery_sha': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'review_round': 1, 'artifact_refs': ['../secret.md'], 'requested_at': '2026-12-11T10:00:00Z', 'updated_at': '2026-12-11T10:00:00Z', 'status': 'pending', 'run_id': 'run-task-1-r1-1', 'result_ref': None, 'review_commit_sha': None, 'attempt': 0, 'submission': None, 'last_error': None, '_path': 'chatgpt-inbox/task-1.json'}
+
++ []
+- [{'_path': 'chatgpt-inbox/task-1.json',
+-   'artifact_refs': ['../secret.md'],
+-   'attempt': 0,
+-   'delivery_sha': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+-   'last_error': None,
+-   'requested_at': '2026-12-11T10:00:00Z',
+-   'result_ref': None,
+-   'review_commit_sha': None,
+-   'review_round': 1,
+-   'run_id': 'run-task-1-r1-1',
+-   'schema_version': '1.1',
+-   'status': 'pending',
+-   'submission': None,
+-   'task_id': 'task-1',
+-   'updated_at': '2026-12-11T10:00:00Z'}]
+
+======================================================================
+FAIL: test_missing_field (watcher.tests.test_watcher_auto_rev2.TestF2FullValidation.test_missing_field)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 370, in test_missing_field
+    self.assert_never_dispatched(pointer)
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 348, in assert_never_dispatched
+    self.assertEqual(self.calls, [])
+AssertionError: Lists differ: [{'schema_version': '1.1', 'task_id': 'tas[347 chars]on'}] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+{'schema_version': '1.1', 'task_id': 'task-1', 'delivery_sha': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'review_round': 1, 'requested_at': '2026-12-11T10:00:00Z', 'updated_at': '2026-12-11T10:00:00Z', 'status': 'pending', 'run_id': 'run-task-1-r1-1', 'result_ref': None, 'review_commit_sha': None, 'attempt': 0, 'submission': None, 'last_error': None, '_path': 'chatgpt-inbox/task-1.json'}
+
++ []
+- [{'_path': 'chatgpt-inbox/task-1.json',
+-   'attempt': 0,
+-   'delivery_sha': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+-   'last_error': None,
+-   'requested_at': '2026-12-11T10:00:00Z',
+-   'result_ref': None,
+-   'review_commit_sha': None,
+-   'review_round': 1,
+-   'run_id': 'run-task-1-r1-1',
+-   'schema_version': '1.1',
+-   'status': 'pending',
+-   'submission': None,
+-   'task_id': 'task-1',
+-   'updated_at': '2026-12-11T10:00:00Z'}]
+
+======================================================================
+FAIL: test_nonhex_delivery_sha (watcher.tests.test_watcher_auto_rev2.TestF2FullValidation.test_nonhex_delivery_sha)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 365, in test_nonhex_delivery_sha
+    self.assert_never_dispatched(make_pointer(delivery_sha="g" * 40))
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 348, in assert_never_dispatched
+    self.assertEqual(self.calls, [])
+AssertionError: Lists differ: [{'schema_version': '1.1', 'task_id': 'tas[389 chars]on'}] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+{'schema_version': '1.1', 'task_id': 'task-1', 'delivery_sha': 'gggggggggggggggggggggggggggggggggggggggg', 'review_round': 1, 'artifact_refs': ['REVIEWS/DELIVERY.md'], 'requested_at': '2026-12-11T10:00:00Z', 'updated_at': '2026-12-11T10:00:00Z', 'status': 'pending', 'run_id': 'run-task-1-r1-1', 'result_ref': None, 'review_commit_sha': None, 'attempt': 0, 'submission': None, 'last_error': None, '_path': 'chatgpt-inbox/task-1.json'}
+
++ []
+- [{'_path': 'chatgpt-inbox/task-1.json',
+-   'artifact_refs': ['REVIEWS/DELIVERY.md'],
+-   'attempt': 0,
+-   'delivery_sha': 'gggggggggggggggggggggggggggggggggggggggg',
+-   'last_error': None,
+-   'requested_at': '2026-12-11T10:00:00Z',
+-   'result_ref': None,
+-   'review_commit_sha': None,
+-   'review_round': 1,
+-   'run_id': 'run-task-1-r1-1',
+-   'schema_version': '1.1',
+-   'status': 'pending',
+-   'submission': None,
+-   'task_id': 'task-1',
+-   'updated_at': '2026-12-11T10:00:00Z'}]
+
+======================================================================
+FAIL: test_short_delivery_sha (watcher.tests.test_watcher_auto_rev2.TestF2FullValidation.test_short_delivery_sha)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 362, in test_short_delivery_sha
+    self.assert_never_dispatched(make_pointer(delivery_sha="abc123"))
+  File "/tmp/zc-rev2-a/watcher/tests/test_watcher_auto_rev2.py", line 348, in assert_never_dispatched
+    self.assertEqual(self.calls, [])
+AssertionError: Lists differ: [{'schema_version': '1.1', 'task_id': 'tas[355 chars]on'}] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+{'schema_version': '1.1', 'task_id': 'task-1', 'delivery_sha': 'abc123', 'review_round': 1, 'artifact_refs': ['REVIEWS/DELIVERY.md'], 'requested_at': '2026-12-11T10:00:00Z', 'updated_at': '2026-12-11T10:00:00Z', 'status': 'pending', 'run_id': 'run-task-1-r1-1', 'result_ref': None, 'review_commit_sha': None, 'attempt': 0, 'submission': None, 'last_error': None, '_path': 'chatgpt-inbox/task-1.json'}
+
++ []
+- [{'_path': 'chatgpt-inbox/task-1.json',
+-   'artifact_refs': ['REVIEWS/DELIVERY.md'],
+-   'attempt': 0,
+-   'delivery_sha': 'abc123',
+-   'last_error': None,
+-   'requested_at': '2026-12-11T10:00:00Z',
+-   'result_ref': None,
+-   'review_commit_sha': None,
+-   'review_round': 1,
+-   'run_id': 'run-task-1-r1-1',
+-   'schema_version': '1.1',
+-   'status': 'pending',
+-   'submission': None,
+-   'task_id': 'task-1',
+-   'updated_at': '2026-12-11T10:00:00Z'}]
+
+----------------------------------------------------------------------
+Ran 30 tests in 0.376s
+
+FAILED (failures=9, errors=26)
