@@ -1,0 +1,6 @@
+P0-C2 Revision 6 (C2-I1-R5) test summary
+impl HEAD 694d8e01b710fb01e0160da58a5b3edf629ffc9d
+matrix (rev6+rev5+rev4+rev3+rev2+artifacts): 54 passed (evidence/p0c2_rev6_matrix.txt)
+full suite excl test_postgres_integration: final recorded 328 passed, 2 failed (pre-existing timing-sensitive rev3 storage-deadline tests, pass standalone + in matrix), 6 skipped (evidence/p0c2_rev6_full_suite.txt); earlier attempts 329 passed with 1 rotating tmpfs/timing failure each, all pass standalone. Not a clean full-suite PASS claim.
+regression: tests/test_p0c2_rev6.py (2 tests) - double busy_timeout reset failure (normal + pending-rollback entry) discards DBAPI connection; next session fresh connection, busy_timeout=5000, data intact, writes usable. Both fail on Revision 5 code, pass with fix.
+CI BLOCKED, PG PARTIAL (SQLite evidence only, not PG proof)

@@ -600,6 +600,15 @@ def _reset_db_timeouts(db):
     the transaction, nothing to reset."""
     if db.bind.dialect.name == "postgresql":
         return
+    # Capture the pooled connection record up front: if both reset
+    # attempts fail, rollback may already have returned the poisoned
+    # connection to the pool, where Session/Connection.invalidate()
+    # is a no-op; the record can still be invalidated (C2-I1-R5).
+    record = None
+    try:
+        record = db.connection().connection._connection_record
+    except Exception:
+        pass
     try:
         db.execute(text("PRAGMA busy_timeout = 5000"))
     except Exception:
@@ -611,7 +620,27 @@ def _reset_db_timeouts(db):
             db.rollback()
             db.execute(text("PRAGMA busy_timeout = 5000"))
         except Exception:
-            pass
+            # C2-I1-R5: reset failure must not be swallowed as success.
+            # Discard the connection so it cannot re-enter the pool
+            # carrying this request's low busy_timeout: detach +
+            # invalidate the current checkout, and invalidate the
+            # captured pool record in case rollback already returned
+            # the poisoned connection to the pool.
+            try:
+                conn = db.connection()
+                conn.detach()
+                conn.invalidate()
+            except Exception:
+                pass
+            try:
+                if record is not None:
+                    record.invalidate()
+            except Exception:
+                pass
+            try:
+                db.rollback()
+            except Exception:
+                pass
 
 def _failure_audit_bounded(db, proc_start, ctx, action, resource_type,
                            resource_id, failure_reason):

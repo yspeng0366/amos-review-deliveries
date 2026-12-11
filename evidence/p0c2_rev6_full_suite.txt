@@ -1,0 +1,80 @@
+........................................................................ [ 21%]
+.......s................................................................ [ 42%]
+.............ss.............s.................................FF........ [ 64%]
+......ss................................................................ [ 85%]
+................................................                         [100%]
+=================================== FAILURES ===================================
+___________________ test_multipart_parts_share_one_deadline ____________________
+
+tmp_path = PosixPath('/home/hatch/workspace/goals/amos-multi-agent-hub-and-cue-integration/hidden_files/pytest-tmp/pytest-of-root/pytest-0/test_multipart_parts_share_one0')
+
+    def test_multipart_parts_share_one_deadline(tmp_path):
+        s3 = FaultS3(); s3.mode = "slow_parts"; s3.part_delay = 0.7
+        srv = Server(tmp_path, {**s3.env(), "ARTIFACT_PROCESS_BUDGET_S": "1.2"})
+        try:
+            cg, m1 = srv.principal("chatgpt"), srv.principal("muse")
+            tid, c = srv.claimed(cg, m1)
+            big = b"\x89PNG\r\n\x1a\n" + b"y" * (9 * 1024 * 1024)  # 2 parts
+            t0 = time.monotonic()
+            r = srv.upload(tid, c, m1, data=big)
+            elapsed = time.monotonic() - t0
+            # part1 0.7s ok; part2 gets only remaining ~0.5s, not a fresh
+            # allowance: total ~1.2s budget, well under 0.7+0.7+complete.
+            assert r.status_code == 503, r.text
+            assert "process_budget_exceeded" in r.text
+>           assert elapsed < 2.2, f"multipart deadline not shared: {elapsed:.2f}s"
+E           AssertionError: multipart deadline not shared: 2.79s
+E           assert 2.786594621000404 < 2.2
+
+tests/test_p0c2_rev3.py:175: AssertionError
+______________ test_storage_read_stall_and_trickle_hard_deadline _______________
+
+fault = (<test_p0c2_rev3.FaultS3 object at 0x71ca60795070>, <test_p0c2_rev2.Server object at 0x71ca607950d0>)
+
+    def test_storage_read_stall_and_trickle_hard_deadline(fault):
+        s3, srv = fault
+        cg, m1 = srv.principal("chatgpt"), srv.principal("muse")
+        tid, c = srv.claimed(cg, m1)
+        r = srv.upload(tid, c, m1, data=PNG + b"z" * 5000)
+>       assert r.status_code == 201, r.text
+E       AssertionError: {"detail":{"code":"process_budget_exceeded","audit_written":true}}
+E       assert 503 == 201
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests/test_p0c2_rev3.py:187: AssertionError
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+app/api.py:24
+  /home/hatch/workspace/amos-hub-impl/tests/../app/api.py:24: DeprecationWarning: 
+          on_event is deprecated, use lifespan dependencies instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Dependencies](https://fastapi.tiangolo.com/advanced/lifespan/).
+          
+    @app.on_event("startup")
+
+.venv/lib/python3.12/site-packages/fastapi/applications.py:5036
+  /home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/applications.py:5036: DeprecationWarning: 
+          on_event is deprecated, use lifespan dependencies instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Dependencies](https://fastapi.tiangolo.com/advanced/lifespan/).
+          
+    return self.router.on_event(event_type)  # ty: ignore[deprecated]
+
+tests/test_p0c2_artifacts.py::test_reclaim_orphan_and_fencing
+  /usr/lib/python3.12/multiprocessing/popen_fork.py:66: DeprecationWarning: This process (pid=72111) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+tests/test_p0c2_artifacts.py::test_minio_multipart_and_reclaim
+  /home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:1192: DeprecationWarning: The default datetime adapter is deprecated as of Python 3.12; see the sqlite3 documentation for suggested replacement recipes
+    cursor.execute(statement, parameters)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_p0c2_rev3.py::test_multipart_parts_share_one_deadline - Ass...
+FAILED tests/test_p0c2_rev3.py::test_storage_read_stall_and_trickle_hard_deadline
+2 failed, 328 passed, 6 skipped, 5 warnings in 336.81s (0:05:36)
