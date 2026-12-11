@@ -61,7 +61,7 @@
   - `agent.list` 200：绑定任务 `dTxmctzOmfzDs4dmjLqQ1N` 在 4 个 agent 中恰出现 1 次。
   - `task.detail` 200：该任务 title=Cue Agent、status=stopped、updated_at=1796992573（与 marker 回收时刻一致）。
   - `task.listMessages` 200：50 条事件中 marker 恰出现 2 次——1 条 user_message（派发）+ 1 条 assistant_message（回收），exactly-once 成立；双 AMOS child（`6ab0ad0a…`/`86df8bc8…`）映射同一 provider 任务。
-  - `task.list` 200：20 条常规任务无 agent 任务，与绑定 agent 任务模型一致。
+  - `task.list` 200：返回页 20 条常规任务无 agent 任务（该页 `has_more=true`，仅为该页结论，不作全账号穷举声称），与绑定 agent 任务模型一致。
 - 生产保持不变：无重复注入、无新增生产写；本轮仅证据与授权记录补齐。
 
 ## Revision 5（复审 Rev4-r1 BLOCKED 补齐）
@@ -81,3 +81,10 @@
 - 分页链可审计：`evidence/cue_provider_paginated_minimal.json` 更新为游标链版——13 页每页 input_cursor_sha256 与上页 returned_next_cursor_sha256 链接、request_id/状态/字节/原始 sha256、每页 event_ids 全集可复算 614 去重；marker 全史恰 user 1 + assistant 1。
 - task.list 口径更正：20 条为分页首屏（has_more=true），不作账号级穷尽证明；绑定任务身份以 agent.list+task.detail 为准。
 - 授权源：仍为 Muse 对话用户原话引用（见授权记录）；复审通道不可见原对话，请求限定验收或由用户在复审对话直接确认。生产不变、不重复注入。
+
+## Revision 7（复审 Rev6/Rev7-r1 BLOCKED 补齐）
+
+- 授权原文补齐：2026-12-11 21:13 CST 用户在对话明确授权原文「我授权：仅 Cue 注入+绑定+marker 验证，排除生产接线/部署/其他 agent」，已写入 `parallel/CUE_AUTHORIZATION_RECORD.md`（含时间戳、范围与排除项；来源对话 ID 同前，通道可见性限制明示）。
+- 分页游标链可审计：`evidence/cue_provider_cursor_chain.json`，2026-12-11 只读重拉 task.listMessages 全分页 13 页（50×12+14=614，去重 614，marker 事件恰 2）；每页含 request_id/状态/响应 sha256+字节、输入游标 sha256 与返回 next_cursor sha256（相邻页哈希相等构成链，游标原文不入档）、该页全部 event ID（可复算并集与去重）、marker 事件 id/type/哈希。无消息正文、无 URL。
+- task.list 口径修正：20 条仅为返回页结论（has_more=true），不作全账号穷举声称（见 Revision 4 段已改）。
+- 生产不变、不重复注入、无新增派发；本轮仅只读证据与授权记录补齐。
