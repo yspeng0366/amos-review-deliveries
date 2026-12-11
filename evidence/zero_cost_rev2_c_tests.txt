@@ -1,0 +1,72 @@
+date=2026-12-11T07:58:46+00:00
+Python 3.12.3
+pytest 9.2.0
+cmd: pytest channel/tests/ channel/test_validate_pointer.py -v -W error::pytest.PytestUnhandledThreadExceptionWarning (Rev2 lane C C-1 migration concurrency)
+base=d834a80 branch=lane/zc-rev2-c
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/hatch/workspace/amos-hub-impl/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /tmp/zc-rev2-c
+plugins: anyio-4.16.0
+collecting ... collected 57 items
+
+channel/tests/test_channel.py::test_valid_and_chain PASSED               [  1%]
+channel/tests/test_channel.py::test_verdict_enum_and_sha PASSED          [  3%]
+channel/tests/test_channel.py::test_replay_nonce_and_idem PASSED         [  5%]
+channel/tests/test_channel.py::test_unknown_field_and_actor PASSED       [  7%]
+channel/tests/test_channel.py::test_watcher_scan_dedup PASSED            [  8%]
+channel/tests/test_channel.py::test_tamper_breaks_chain PASSED           [ 10%]
+channel/tests/test_channel_p1_reliability.py::test_executor_restart_lost_response_and_conflict PASSED [ 12%]
+channel/tests/test_channel_p1_reliability.py::test_executor_concurrent_same_key_multiprocess PASSED [ 14%]
+channel/tests/test_channel_p1_reliability.py::test_expired_lease_owner_cannot_commit_without_takeover PASSED [ 15%]
+channel/tests/test_channel_p1_reliability.py::test_fencing_e2e_takeover_old_owner_blocked_everywhere PASSED [ 17%]
+channel/tests/test_channel_p1_reliability.py::test_envelope_id_immutable_identity PASSED [ 19%]
+channel/tests/test_channel_p1_reliability.py::test_anchor_concurrent_writers_one_wins PASSED [ 21%]
+channel/tests/test_channel_p1_reliability.py::test_anchor_strict_checkpoint_fields PASSED [ 22%]
+channel/tests/test_channel_p1_reliability.py::test_schema_tz_charset_blocker_caps PASSED [ 24%]
+channel/tests/test_channel_rev2.py::test_forged_admin_and_tamper PASSED  [ 26%]
+channel/tests/test_channel_rev2.py::test_concurrent_append_unique_chain PASSED [ 28%]
+channel/tests/test_channel_rev2.py::test_checkpoint_detects_rewrite PASSED [ 29%]
+channel/tests/test_channel_rev2.py::test_watcher_e2e_restart_no_reexec PASSED [ 31%]
+channel/tests/test_channel_rev2.py::test_payload_schema PASSED           [ 33%]
+channel/tests/test_channel_rev3.py::test_permission_matrix PASSED        [ 35%]
+channel/tests/test_channel_rev3.py::test_crash_window_exactly_once[after_claim] PASSED [ 36%]
+channel/tests/test_channel_rev3.py::test_crash_window_exactly_once[after_executor] PASSED [ 38%]
+channel/tests/test_channel_rev3.py::test_crash_window_exactly_once[after_result_stored] PASSED [ 40%]
+channel/tests/test_channel_rev3.py::test_crash_window_exactly_once[after_outbox] PASSED [ 42%]
+channel/tests/test_channel_rev3.py::test_multi_watcher_single_winner PASSED [ 43%]
+channel/tests/test_channel_rev3.py::test_stale_fencing_rejected PASSED   [ 45%]
+channel/tests/test_channel_rev3.py::test_anchor_pushed_to_remote_detects_rewrite PASSED [ 47%]
+channel/tests/test_channel_rev4.py::test_executor_process_crash_windows PASSED [ 49%]
+channel/tests/test_channel_rev4.py::test_executor_concurrent_same_key_and_stale_fencing PASSED [ 50%]
+channel/tests/test_channel_rev4.py::test_watcher_real_executor_restart PASSED [ 52%]
+channel/tests/test_channel_rev4.py::test_same_name_new_content_not_skipped PASSED [ 54%]
+channel/tests/test_channel_rev4.py::test_anchor_dedicated_ref_fresh_monotonic PASSED [ 56%]
+channel/tests/test_channel_rev4.py::test_anchor_fail_closed PASSED       [ 57%]
+channel/tests/test_channel_rev4.py::test_strict_schema PASSED            [ 59%]
+channel/tests/test_channel_rev5.py::test_fencing_replay_advances_max_then_old_owner_stale PASSED [ 61%]
+channel/tests/test_channel_rev5.py::test_fencing_advance_multiprocess_race PASSED [ 63%]
+channel/tests/test_channel_rev5.py::test_executor_internal_typeerror_no_second_call PASSED [ 64%]
+channel/tests/test_channel_rev5.py::test_legacy_executor_adapted_at_registration_only PASSED [ 66%]
+channel/tests/test_channel_rev6_migration_concurrency.py::test_two_processes_concurrent_first_upgrade_old_schema PASSED [ 68%]
+channel/tests/test_channel_rev6_migration_concurrency.py::test_threads_concurrent_first_upgrade_no_unhandled_exception PASSED [ 70%]
+channel/tests/test_channel_rev6_migration_concurrency.py::test_migration_reentrant_and_backfills_null_env_id PASSED [ 71%]
+channel/tests/test_channel_rev6_migration_concurrency.py::test_two_processes_concurrent_fresh_db PASSED [ 73%]
+channel/test_validate_pointer.py::TestExamples::test_invalid_examples_rejected PASSED [ 75%]
+channel/test_validate_pointer.py::TestExamples::test_schema_agrees_where_expressible PASSED [ 77%]
+channel/test_validate_pointer.py::TestExamples::test_valid_examples_pass PASSED [ 78%]
+channel/test_validate_pointer.py::TestReplayDedup::test_non_pending_and_seen_keys_skip PASSED [ 80%]
+channel/test_validate_pointer.py::TestReplayDedup::test_same_pointer_replay_never_reexecutes PASSED [ 82%]
+channel/test_validate_pointer.py::TestTransitions::test_claimed_back_to_pending_only_when_never_submitted PASSED [ 84%]
+channel/test_validate_pointer.py::TestTransitions::test_committed_is_terminal_and_claim_is_not_completion PASSED [ 85%]
+channel/test_validate_pointer.py::TestTransitions::test_happy_path_to_committed PASSED [ 87%]
+channel/test_validate_pointer.py::TestTransitions::test_identity_immutable PASSED [ 89%]
+channel/test_validate_pointer.py::TestTransitions::test_nonretryable_and_exhausted_failures_do_not_retry PASSED [ 91%]
+channel/test_validate_pointer.py::TestTransitions::test_retryable_failure_recovers_with_new_run PASSED [ 92%]
+channel/test_validate_pointer.py::TestTransitions::test_same_status_rewrite_is_idempotent_noop_only PASSED [ 94%]
+channel/test_validate_pointer.py::TestGuards::test_artifact_ref_allowlist PASSED [ 96%]
+channel/test_validate_pointer.py::TestGuards::test_credential_value_rejected_anywhere PASSED [ 98%]
+channel/test_validate_pointer.py::TestGuards::test_pointer_size_cap PASSED [100%]
+
+============================= 57 passed in 14.29s ==============================
+EXIT=0
