@@ -1,0 +1,373 @@
+FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+======================================================================
+FAIL: test_invalid_submission_proof_never_commits (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_invalid_submission_proof_never_commits) (case='submission_missing')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 495, in test_invalid_submission_proof_never_commits
+    self.assertEqual(summary.committed, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_invalid_submission_proof_never_commits (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_invalid_submission_proof_never_commits) (case='submission_null')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 495, in test_invalid_submission_proof_never_commits
+    self.assertEqual(summary.committed, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_invalid_submission_proof_never_commits (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_invalid_submission_proof_never_commits) (case='submission_not_object')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 495, in test_invalid_submission_proof_never_commits
+    self.assertEqual(summary.committed, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_invalid_submission_proof_never_commits (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_invalid_submission_proof_never_commits) (case='submission_extra_key')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 495, in test_invalid_submission_proof_never_commits
+    self.assertEqual(summary.committed, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_invalid_submission_proof_never_commits (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_invalid_submission_proof_never_commits) (case='evidence_missing')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 495, in test_invalid_submission_proof_never_commits
+    self.assertEqual(summary.committed, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_invalid_submission_proof_never_commits (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_invalid_submission_proof_never_commits) (case='evidence_not_object')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 495, in test_invalid_submission_proof_never_commits
+    self.assertEqual(summary.committed, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_invalid_submission_proof_never_commits (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_invalid_submission_proof_never_commits) (case='phase_started')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 495, in test_invalid_submission_proof_never_commits
+    self.assertEqual(summary.committed, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_invalid_submission_proof_never_commits (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_invalid_submission_proof_never_commits) (case='phase_not_started')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 495, in test_invalid_submission_proof_never_commits
+    self.assertEqual(summary.committed, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_invalid_submission_proof_never_commits (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_invalid_submission_proof_never_commits) (case='attempt_id_wrong_run')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 495, in test_invalid_submission_proof_never_commits
+    self.assertEqual(summary.committed, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_invalid_submission_proof_never_commits (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_invalid_submission_proof_never_commits) (case='attempt_id_missing_run')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 495, in test_invalid_submission_proof_never_commits
+    self.assertEqual(summary.committed, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_invalid_submission_proof_never_commits (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_invalid_submission_proof_never_commits) (case='evidence_kind_wrong')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 495, in test_invalid_submission_proof_never_commits
+    self.assertEqual(summary.committed, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_invalid_submission_proof_never_commits (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_invalid_submission_proof_never_commits) (case='evidence_at_offset_not_utc_z')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 495, in test_invalid_submission_proof_never_commits
+    self.assertEqual(summary.committed, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_invalid_submission_proof_never_commits (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_invalid_submission_proof_never_commits) (case='evidence_at_garbage')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 495, in test_invalid_submission_proof_never_commits
+    self.assertEqual(summary.committed, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_invalid_submission_proof_never_commits (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_invalid_submission_proof_never_commits) (case='evidence_at_impossible_date')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 495, in test_invalid_submission_proof_never_commits
+    self.assertEqual(summary.committed, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_invalid_submission_proof_never_commits (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_invalid_submission_proof_never_commits) (case='evidence_detail_empty')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 495, in test_invalid_submission_proof_never_commits
+    self.assertEqual(summary.committed, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_invalid_submission_proof_never_commits (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_invalid_submission_proof_never_commits) (case='evidence_detail_blank')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 495, in test_invalid_submission_proof_never_commits
+    self.assertEqual(summary.committed, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_invalid_submission_proof_never_commits (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_invalid_submission_proof_never_commits) (case='evidence_detail_too_long')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 495, in test_invalid_submission_proof_never_commits
+    self.assertEqual(summary.committed, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_invalid_submission_proof_never_commits (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_invalid_submission_proof_never_commits) (case='attempt_zero')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 495, in test_invalid_submission_proof_never_commits
+    self.assertEqual(summary.committed, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_invalid_submission_proof_never_commits (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_invalid_submission_proof_never_commits) (case='attempt_over_budget')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 495, in test_invalid_submission_proof_never_commits
+    self.assertEqual(summary.committed, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_invalid_submission_proof_never_commits (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_invalid_submission_proof_never_commits) (case='attempt_bool')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 495, in test_invalid_submission_proof_never_commits
+    self.assertEqual(summary.committed, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_invalid_submission_proof_never_commits (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_invalid_submission_proof_never_commits) (case='schema_version_old')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 495, in test_invalid_submission_proof_never_commits
+    self.assertEqual(summary.committed, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_invalid_submission_proof_never_commits (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_invalid_submission_proof_never_commits) (case='unknown_field')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 495, in test_invalid_submission_proof_never_commits
+    self.assertEqual(summary.committed, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_invalid_submission_proof_never_commits (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_invalid_submission_proof_never_commits) (case='delivery_sha_short')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 501, in test_invalid_submission_proof_never_commits
+    self.assertIn("pointer_invalid", rows[0]["detail"])
+AssertionError: 'pointer_invalid' not found in 'delivery_sha_mismatch'
+
+======================================================================
+FAIL: test_invalid_submission_proof_never_commits (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_invalid_submission_proof_never_commits) (case='artifact_ref_not_allowlisted')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 495, in test_invalid_submission_proof_never_commits
+    self.assertEqual(summary.committed, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_invalid_submission_proof_never_commits (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_invalid_submission_proof_never_commits) (case='last_error_malformed')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 495, in test_invalid_submission_proof_never_commits
+    self.assertEqual(summary.committed, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_validator_load_failure_fails_closed_then_recovers (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_validator_load_failure_fails_closed_then_recovers)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 514, in test_validator_load_failure_fails_closed_then_recovers
+    self.assertEqual(summary.committed, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_validator_raising_during_validation_fails_closed (watcher.tests.test_readback_auto.TestSubmissionProofGate.test_validator_raising_during_validation_fails_closed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_readback_auto.py", line 537, in test_validator_raising_during_validation_fails_closed
+    self.assertEqual(summary.committed, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_invalid_old_pointer_refused_origin_untouched (watcher.tests.test_commit_pointer.TestSubmissionProofGate.test_invalid_old_pointer_refused_origin_untouched) (case='submission_missing')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_commit_pointer.py", line 247, in test_invalid_old_pointer_refused_origin_untouched
+    self.assertNotEqual(rc, 0)
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_invalid_old_pointer_refused_origin_untouched (watcher.tests.test_commit_pointer.TestSubmissionProofGate.test_invalid_old_pointer_refused_origin_untouched) (case='submission_null')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_commit_pointer.py", line 247, in test_invalid_old_pointer_refused_origin_untouched
+    self.assertNotEqual(rc, 0)
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_invalid_old_pointer_refused_origin_untouched (watcher.tests.test_commit_pointer.TestSubmissionProofGate.test_invalid_old_pointer_refused_origin_untouched) (case='submission_not_object')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_commit_pointer.py", line 247, in test_invalid_old_pointer_refused_origin_untouched
+    self.assertNotEqual(rc, 0)
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_invalid_old_pointer_refused_origin_untouched (watcher.tests.test_commit_pointer.TestSubmissionProofGate.test_invalid_old_pointer_refused_origin_untouched) (case='evidence_missing')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_commit_pointer.py", line 247, in test_invalid_old_pointer_refused_origin_untouched
+    self.assertNotEqual(rc, 0)
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_invalid_old_pointer_refused_origin_untouched (watcher.tests.test_commit_pointer.TestSubmissionProofGate.test_invalid_old_pointer_refused_origin_untouched) (case='phase_started')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_commit_pointer.py", line 247, in test_invalid_old_pointer_refused_origin_untouched
+    self.assertNotEqual(rc, 0)
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_invalid_old_pointer_refused_origin_untouched (watcher.tests.test_commit_pointer.TestSubmissionProofGate.test_invalid_old_pointer_refused_origin_untouched) (case='attempt_id_wrong_run')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_commit_pointer.py", line 247, in test_invalid_old_pointer_refused_origin_untouched
+    self.assertNotEqual(rc, 0)
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_invalid_old_pointer_refused_origin_untouched (watcher.tests.test_commit_pointer.TestSubmissionProofGate.test_invalid_old_pointer_refused_origin_untouched) (case='evidence_kind_wrong')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_commit_pointer.py", line 247, in test_invalid_old_pointer_refused_origin_untouched
+    self.assertNotEqual(rc, 0)
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_invalid_old_pointer_refused_origin_untouched (watcher.tests.test_commit_pointer.TestSubmissionProofGate.test_invalid_old_pointer_refused_origin_untouched) (case='evidence_at_offset_not_utc_z')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_commit_pointer.py", line 247, in test_invalid_old_pointer_refused_origin_untouched
+    self.assertNotEqual(rc, 0)
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_invalid_old_pointer_refused_origin_untouched (watcher.tests.test_commit_pointer.TestSubmissionProofGate.test_invalid_old_pointer_refused_origin_untouched) (case='evidence_at_garbage')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_commit_pointer.py", line 247, in test_invalid_old_pointer_refused_origin_untouched
+    self.assertNotEqual(rc, 0)
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_invalid_old_pointer_refused_origin_untouched (watcher.tests.test_commit_pointer.TestSubmissionProofGate.test_invalid_old_pointer_refused_origin_untouched) (case='evidence_at_impossible_date')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_commit_pointer.py", line 247, in test_invalid_old_pointer_refused_origin_untouched
+    self.assertNotEqual(rc, 0)
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_invalid_old_pointer_refused_origin_untouched (watcher.tests.test_commit_pointer.TestSubmissionProofGate.test_invalid_old_pointer_refused_origin_untouched) (case='evidence_detail_empty')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_commit_pointer.py", line 247, in test_invalid_old_pointer_refused_origin_untouched
+    self.assertNotEqual(rc, 0)
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_invalid_old_pointer_refused_origin_untouched (watcher.tests.test_commit_pointer.TestSubmissionProofGate.test_invalid_old_pointer_refused_origin_untouched) (case='evidence_detail_blank')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_commit_pointer.py", line 247, in test_invalid_old_pointer_refused_origin_untouched
+    self.assertNotEqual(rc, 0)
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_invalid_old_pointer_refused_origin_untouched (watcher.tests.test_commit_pointer.TestSubmissionProofGate.test_invalid_old_pointer_refused_origin_untouched) (case='evidence_detail_too_long')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_commit_pointer.py", line 247, in test_invalid_old_pointer_refused_origin_untouched
+    self.assertNotEqual(rc, 0)
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_invalid_old_pointer_refused_origin_untouched (watcher.tests.test_commit_pointer.TestSubmissionProofGate.test_invalid_old_pointer_refused_origin_untouched) (case='attempt_zero')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_commit_pointer.py", line 247, in test_invalid_old_pointer_refused_origin_untouched
+    self.assertNotEqual(rc, 0)
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_invalid_old_pointer_refused_origin_untouched (watcher.tests.test_commit_pointer.TestSubmissionProofGate.test_invalid_old_pointer_refused_origin_untouched) (case='attempt_over_budget')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_commit_pointer.py", line 247, in test_invalid_old_pointer_refused_origin_untouched
+    self.assertNotEqual(rc, 0)
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_invalid_old_pointer_refused_origin_untouched (watcher.tests.test_commit_pointer.TestSubmissionProofGate.test_invalid_old_pointer_refused_origin_untouched) (case='schema_version_old')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_commit_pointer.py", line 247, in test_invalid_old_pointer_refused_origin_untouched
+    self.assertNotEqual(rc, 0)
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_invalid_old_pointer_refused_origin_untouched (watcher.tests.test_commit_pointer.TestSubmissionProofGate.test_invalid_old_pointer_refused_origin_untouched) (case='unknown_field')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_commit_pointer.py", line 247, in test_invalid_old_pointer_refused_origin_untouched
+    self.assertNotEqual(rc, 0)
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_proofless_already_committed_not_acknowledged (watcher.tests.test_commit_pointer.TestSubmissionProofGate.test_proofless_already_committed_not_acknowledged)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_commit_pointer.py", line 259, in test_proofless_already_committed_not_acknowledged
+    self.assertNotEqual(rc, 0)
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_validator_load_failure_fails_closed (watcher.tests.test_commit_pointer.TestSubmissionProofGate.test_validator_load_failure_fails_closed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-b/watcher/tests/test_commit_pointer.py", line 269, in test_validator_load_failure_fails_closed
+    self.assertNotEqual(rc, 0)
+AssertionError: 0 == 0
+
+----------------------------------------------------------------------
+Ran 6 tests in 25.177s
+
+FAILED (failures=46)
