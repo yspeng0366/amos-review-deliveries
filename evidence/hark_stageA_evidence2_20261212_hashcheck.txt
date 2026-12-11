@@ -1,0 +1,3 @@
+parallel/HARK_STAGEA_EVIDENCE2_20261212.md: OK
+evidence/hark_stageA_thread_screenshot_20261212.jpg: OK
+evidence/hark_stageA_evidence2_dispatch_input.md: OK
