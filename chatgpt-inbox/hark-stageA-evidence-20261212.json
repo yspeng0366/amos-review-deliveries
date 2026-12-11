@@ -1,0 +1,22 @@
+{
+ "schema_version": "1.1",
+ "task_id": "hark-stageA-evidence-20261212",
+ "delivery_sha": "f66b294bfa1fc500bcedbc4cee4d4126633df787",
+ "review_round": 1,
+ "artifact_refs": [
+  "parallel/HARK_STAGEA_EVIDENCE_20261212.md",
+  "evidence/MANIFEST_HARK_STAGEA_EVIDENCE_20261212.sha256",
+  "evidence/hark_stageA_evidence_20261212_hashcheck.txt",
+  "evidence/hark_stageA_run_record.json",
+  "evidence/hark_stageA_evidence_dispatch_input.md"
+ ],
+ "requested_at": "2026-12-11T20:05:54Z",
+ "status": "pending",
+ "attempt": 0,
+ "run_id": null,
+ "result_ref": null,
+ "review_commit_sha": null,
+ "submission": null,
+ "last_error": null,
+ "updated_at": "2026-12-11T20:05:54Z"
+}
