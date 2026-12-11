@@ -42,3 +42,8 @@ Fail closed：畸形 plan/bundle/snapshot 全 run 原子 preflight 拒绝；过�
 - member_timeout_s=None 为无成员超时（透传 bounded 语义）；responder/summarizer 内不可重入同一实例。
 - 迁移非事务为既有实现事实，本阶段以 fail closed + 恢复路径测试钉住，未改既有模块。
 - 不引入生产配置、凭据或 Cue 路径；Stage 1 PASS 不构成 Stage 2 或生产授权。
+
+## Revision 2（关 r1 REVISE `02bae6b` S1-R1..R3）
+- **S1-R1 依赖钉死**：`stage1_integration.py` 新增 `DEPENDENCY_REPO=yspeng0366/amos-review-deliveries`、`DEPENDENCY_COMMIT=7516162b8c097b0b5239955ec8e1eb3aaf93d4e8`、`DEPENDENCY_SHA256`（__init__/adapter_contract/bounded/context_fingerprint/quota_selector 五文件 sha256）与 `verify_dependency_pins()`，导入时对实际解析的 checkout 逐文件验哈希，不符/缺失抛 ImportError fail closed。新增 `orchestration/test_stage1_rev2.py`：钉死 checkout 通过、篡改副本拒绝、缺失拒绝。
+- **S1-R2 原始证据补齐**：三份 raw 输出各含命令、Python/pytest 版本、完整输出与 exit_status：`evidence/stage1_targeted.txt`（101 passed/28 subtests，含 Rev2 新增 4）、`evidence/stage1_tests.txt`（orchestration 313 passed/145 subtests）、`evidence/stage1_combined.txt`（orchestration+channel+watcher 595 passed/276 subtests），exit 均为 0，全部入 manifest。以上为交付方实跑，未独立复跑（复审方口径保留）。
+- **S1-R3 重启边界**：明确 provider 防重交保证仅限同一 Stage1Integration/QuotaSelector 实例生命周期与共享状态，**不跨进程重启**：deduper SQLite 账本只防上下文重复交付，不是 provider 提交/终局的持久账本；重启后新 selector 无 assignment 历史，context 为 reference 时仍会再次 submit。`test_stage1_rev2.py::RestartBoundaryTests` 以同账本新实例实测钉住该限制。crash/restart-safe provider 幂等推迟到单独 gate 阶段（持久提交账本），本阶段不声称。

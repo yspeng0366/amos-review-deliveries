@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Stage1 Rev2: dependency pin (S1-R1) + restart boundary (S1-R3)."""
+import shutil
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path.home() / "workspace" / "amos-review-deliveries"))
+
+from orchestration.bounded import BoundedOrchestrator  # noqa: E402
+from orchestration.context_fingerprint import ContextDeduper  # noqa: E402
+from orchestration.quota_selector import (  # noqa: E402
+    AccountKind, AccountQuota, QuotaSelector)
+from stage1_integration import (  # noqa: E402
+    DEPENDENCY_COMMIT, DEPENDENCY_ROOT, DEPENDENCY_SHA256, MemberPlan,
+    Stage1Integration, verify_dependency_pins)
+
+NOW = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
+
+
+class DependencyPinTests(unittest.TestCase):
+    def test_pinned_checkout_verifies(self):
+        self.assertEqual(verify_dependency_pins(), DEPENDENCY_ROOT)
+        self.assertEqual(len(DEPENDENCY_COMMIT), 40)
+        self.assertEqual(len(DEPENDENCY_SHA256), 5)
+
+    def test_tampered_dependency_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for rel in DEPENDENCY_SHA256:
+                dst = root / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(DEPENDENCY_ROOT / rel, dst)
+            verify_dependency_pins(root)  # exact copy passes
+            with open(root / "orchestration/bounded.py", "ab") as fh:
+                fh.write(b"\n# tampered\n")
+            with self.assertRaises(ImportError):
+                verify_dependency_pins(root)
+
+    def test_missing_dependency_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ImportError):
+                verify_dependency_pins(Path(tmp))
+
+
+class RestartBoundaryTests(unittest.TestCase):
+    """S1-R3: idempotency is process-local, NOT restart-durable.
+
+    A fresh Stage1Integration + fresh QuotaSelector over the SAME
+    deduper ledger (simulated process restart) has no record of the
+    prior provider submission: context decision is reference, yet the
+    provider is submitted again.  This test pins that limitation;
+    crash/restart-safe provider idempotency is deferred to its
+    separately gated stage (durable submission ledger)."""
+
+    def _integration(self, ledger):
+        selector = QuotaSelector([AccountQuota(
+            provider="mock-provider", account_id="worker-1",
+            kind=AccountKind.WORKER, remaining=10.0,
+            quota_unit="requests", observed_at=NOW)])
+        return Stage1Integration(
+            deduper=ContextDeduper(ledger), quota_selector=selector,
+            orchestrator=BoundedOrchestrator(max_parallel=2),
+            clock=lambda: NOW)
+
+    def test_fresh_instance_resubmits_after_restart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = str(Path(tmp) / "ledger.sqlite3")
+            member = MemberPlan(
+                member_id="a", session_id="s-a", output={"value": "a"},
+                bundle={"shared_context": "shared facts", "role": "a",
+                        "skills": ["code"], "task_summary": "do it",
+                        "version": {"context_revision": 1}})
+            kwargs = dict(task_id="task-1", members=[member],
+                          input_snapshot={"goal": "stage1"}, now=NOW,
+                          idempotency_key="key-1")
+            first = self._integration(ledger).run_parallel(**kwargs)
+            self.assertEqual(first.record_for("a").submit_calls, 1)
+            self.assertEqual(first.record_for("a").context_action, "full")
+            # Simulated restart: new integration + selector, same ledger.
+            second = self._integration(ledger).run_parallel(**kwargs)
+            self.assertEqual(second.record_for("a").context_action,
+                             "reference")
+            # Limitation pinned: provider submitted AGAIN (not durable).
+            self.assertEqual(second.record_for("a").submit_calls, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
