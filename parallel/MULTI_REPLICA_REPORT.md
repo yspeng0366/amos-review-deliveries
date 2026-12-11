@@ -58,3 +58,12 @@
 2. `test_limiter_capacity_race_multikey_no_partial`：多 key 混合请求（已有 seed key + 1 新 key）双实例抢最后槽位。实测：恰好 1 成功 1 拒绝，最终 key 数=8，hit 数=9（7 seed + winner 2），失败方新 key 在 `gw_rate_keys` 中 0 行，无部分残留。
 
 回归有效性：新测试在旧实现 58b4778 上为红——distinct-keys 争抢 3/3 轮双双放行（`[True, True]`，即复审所述超限复现）；multikey 因共享 seed key 的 per-key lock 在旧代码亦串行而通过。修复后 `tests/test_multi_replica.py` **4 passed EXIT=0**；Gateway+platform+integration 回归 **66 passed EXIT=0**，无退化。
+
+## 合并记录（2026-12-11，Rev2 复审 PASS 后）
+
+- 复审：`REVIEWS/MULTI_REPLICA_REVISION2_REVIEW_20261211.md`，交付仓 `3962d1a`，PASS（限定范围），MR-R1-1 关闭。
+- 合并：实现分支 `agent/multi-replica-shared-backend`（`7c8f260964ed3631f66e39c2afe198a3e0afd3b2`）以 `--no-ff` 合并到 amos-hub-impl master（基线 `7bfcdcec06a1019b0c8a8a4640d7587b064f3430`），合并提交 `8c20d61f1079fec1aedc0ad06f0831174c7ca33e`，已推远端并 `ls-remote` 回读一致（refs/heads/master = 8c20d61f1079fec1aedc0ad06f0831174c7ca33e）。
+- 合并后隔离复跑（证据 `evidence/multi_replica_merge_tests.txt`，manifest `evidence/MANIFEST_MULTI_REPLICA_MERGE.sha256`）：
+  - `tests/test_multi_replica.py`（隔离 PG 16.2，127.0.0.1:54334，db=amos_h3_test）：**4 passed EXIT=0**（含 MR-R1-1 两项容量竞态）。
+  - Gateway 全套+平台连通+集成验证回归：**66 passed EXIT=0**，与合并前基线一致，无退化。
+- 边界不变：未部署生产、未注入密钥、生产入口接线（gateway_main 传 shared_backend、DSN 注入、副本/负载均衡、TTL 定时清理、DB 运维）仍待授权；整体仍 PARTIAL（平台原生连通 BLOCKED_BY_PLAN_FREE、Cue 闭环未注入、CI 独立核验边界不变）。
