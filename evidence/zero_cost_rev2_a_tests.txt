@@ -1,0 +1,248 @@
+# Zero-cost Rev2 lane A (A-1) test evidence
+# date: 2026-12-11T08:00:17Z  branch: lane/zc-rev2-a  base: d834a80
+
+## Red run: new tests + examples against pre-Rev2 validator/schema (expected FAIL)
+test_invalid_examples_rejected (__main__.TestExamples.test_invalid_examples_rejected) ... ok
+test_schema_agrees_where_expressible (__main__.TestExamples.test_schema_agrees_where_expressible) ... FAIL
+test_valid_examples_pass (__main__.TestExamples.test_valid_examples_pass) ... FAIL
+test_artifact_ref_allowlist (__main__.TestGuards.test_artifact_ref_allowlist) ... ok
+test_credential_value_rejected_anywhere (__main__.TestGuards.test_credential_value_rejected_anywhere) ... ok
+test_pointer_size_cap (__main__.TestGuards.test_pointer_size_cap) ... ok
+test_non_pending_and_seen_keys_skip (__main__.TestReplayDedup.test_non_pending_and_seen_keys_skip) ... ok
+test_same_pointer_replay_never_reexecutes (__main__.TestReplayDedup.test_same_pointer_replay_never_reexecutes) ... ok
+test_claimed_back_to_pending_only_when_never_submitted (__main__.TestTransitions.test_claimed_back_to_pending_only_when_never_submitted) ... FAIL
+test_committed_is_terminal_and_claim_is_not_completion (__main__.TestTransitions.test_committed_is_terminal_and_claim_is_not_completion) ... ok
+test_crash_after_send_click_before_state_persisted_no_return (__main__.TestTransitions.test_crash_after_send_click_before_state_persisted_no_return) ... FAIL
+test_crash_before_send_click_with_proof_returns_to_pending (__main__.TestTransitions.test_crash_before_send_click_with_proof_returns_to_pending) ... FAIL
+test_happy_path_to_committed (__main__.TestTransitions.test_happy_path_to_committed) ... FAIL
+test_identity_immutable (__main__.TestTransitions.test_identity_immutable) ... ok
+test_nonretryable_and_exhausted_failures_do_not_retry (__main__.TestTransitions.test_nonretryable_and_exhausted_failures_do_not_retry) ... ok
+test_response_lost_unknown_never_returns_to_pending (__main__.TestTransitions.test_response_lost_unknown_never_returns_to_pending) ... FAIL
+test_retryable_failure_recovers_with_new_run (__main__.TestTransitions.test_retryable_failure_recovers_with_new_run) ... FAIL
+test_same_status_rewrite_is_idempotent_noop_only (__main__.TestTransitions.test_same_status_rewrite_is_idempotent_noop_only) ... FAIL
+test_submission_phase_lifecycle_is_write_ahead_and_monotonic (__main__.TestTransitions.test_submission_phase_lifecycle_is_write_ahead_and_monotonic) ... FAIL
+
+======================================================================
+FAIL: test_schema_agrees_where_expressible (__main__.TestExamples.test_schema_agrees_where_expressible)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/channel/test_validate_pointer.py", line 80, in test_schema_agrees_where_expressible
+    self.assertEqual(list(validator.iter_errors(json.load(fh))), [], path)
+AssertionError: Lists differ: [<ValidationError: "Additional properties [84 chars]ed">] != []
+
+First list contains 2 additional elements.
+First extra element 0:
+<ValidationError: "Additional properties are not allowed ('submission' was unexpected)">
+
++ []
+- [<ValidationError: "Additional properties are not allowed ('submission' was unexpected)">,
+-  <ValidationError: "'1.0' was expected">] : /tmp/zc-rev2-a/channel/examples/valid-claimed-not-started.json
+
+======================================================================
+FAIL: test_valid_examples_pass (__main__.TestExamples.test_valid_examples_pass)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/channel/test_validate_pointer.py", line 59, in test_valid_examples_pass
+    self.assertEqual(vp.validate_pointer(json.loads(raw), raw), [], path)
+AssertionError: Lists differ: [{'code': 'SCHEMA_INVALID', 'field': 'subm[224 chars]ed"}] != []
+
+First list contains 2 additional elements.
+First extra element 0:
+{'code': 'SCHEMA_INVALID', 'field': 'submission', 'message': 'unknown field (schema v1.0 is strict; additive fields require a schema_version bump)'}
+
++ []
+- [{'code': 'SCHEMA_INVALID',
+-   'field': 'submission',
+-   'message': 'unknown field (schema v1.0 is strict; additive fields require a '
+-              'schema_version bump)'},
+-  {'code': 'SCHEMA_INVALID',
+-   'field': 'schema_version',
+-   'message': "must be exactly '1.0'; unknown versions fail closed"}] : /tmp/zc-rev2-a/channel/examples/valid-claimed-not-started.json
+
+======================================================================
+FAIL: test_claimed_back_to_pending_only_when_never_submitted (__main__.TestTransitions.test_claimed_back_to_pending_only_when_never_submitted)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/channel/test_validate_pointer.py", line 200, in test_claimed_back_to_pending_only_when_never_submitted
+    self.assert_legal(claimed(), back)
+  File "/tmp/zc-rev2-a/channel/test_validate_pointer.py", line 116, in assert_legal
+    self.assertEqual(vp.validate_pointer(new), [])
+AssertionError: Lists differ: [{'code': 'SCHEMA_INVALID', 'field': 'subm[224 chars]ed"}] != []
+
+First list contains 2 additional elements.
+First extra element 0:
+{'code': 'SCHEMA_INVALID', 'field': 'submission', 'message': 'unknown field (schema v1.0 is strict; additive fields require a schema_version bump)'}
+
++ []
+- [{'code': 'SCHEMA_INVALID',
+-   'field': 'submission',
+-   'message': 'unknown field (schema v1.0 is strict; additive fields require a '
+-              'schema_version bump)'},
+-  {'code': 'SCHEMA_INVALID',
+-   'field': 'schema_version',
+-   'message': "must be exactly '1.0'; unknown versions fail closed"}]
+
+======================================================================
+FAIL: test_crash_after_send_click_before_state_persisted_no_return (__main__.TestTransitions.test_crash_after_send_click_before_state_persisted_no_return)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/channel/test_validate_pointer.py", line 242, in test_crash_after_send_click_before_state_persisted_no_return
+    self.assert_illegal(started, pending(
+  File "/tmp/zc-rev2-a/channel/test_validate_pointer.py", line 120, in assert_illegal
+    self.assertNotEqual(vp.validate_transition(old, new), [])
+AssertionError: [] == []
+
+======================================================================
+FAIL: test_crash_before_send_click_with_proof_returns_to_pending (__main__.TestTransitions.test_crash_before_send_click_with_proof_returns_to_pending)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/channel/test_validate_pointer.py", line 228, in test_crash_before_send_click_with_proof_returns_to_pending
+    self.assert_legal(crashed, back)
+  File "/tmp/zc-rev2-a/channel/test_validate_pointer.py", line 116, in assert_legal
+    self.assertEqual(vp.validate_pointer(new), [])
+AssertionError: Lists differ: [{'code': 'SCHEMA_INVALID', 'field': 'subm[224 chars]ed"}] != []
+
+First list contains 2 additional elements.
+First extra element 0:
+{'code': 'SCHEMA_INVALID', 'field': 'submission', 'message': 'unknown field (schema v1.0 is strict; additive fields require a schema_version bump)'}
+
++ []
+- [{'code': 'SCHEMA_INVALID',
+-   'field': 'submission',
+-   'message': 'unknown field (schema v1.0 is strict; additive fields require a '
+-              'schema_version bump)'},
+-  {'code': 'SCHEMA_INVALID',
+-   'field': 'schema_version',
+-   'message': "must be exactly '1.0'; unknown versions fail closed"}]
+
+======================================================================
+FAIL: test_happy_path_to_committed (__main__.TestTransitions.test_happy_path_to_committed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/channel/test_validate_pointer.py", line 134, in test_happy_path_to_committed
+    self.assert_legal(old, new)
+  File "/tmp/zc-rev2-a/channel/test_validate_pointer.py", line 116, in assert_legal
+    self.assertEqual(vp.validate_pointer(new), [])
+AssertionError: Lists differ: [{'code': 'SCHEMA_INVALID', 'field': 'subm[224 chars]ed"}] != []
+
+First list contains 2 additional elements.
+First extra element 0:
+{'code': 'SCHEMA_INVALID', 'field': 'submission', 'message': 'unknown field (schema v1.0 is strict; additive fields require a schema_version bump)'}
+
++ []
+- [{'code': 'SCHEMA_INVALID',
+-   'field': 'submission',
+-   'message': 'unknown field (schema v1.0 is strict; additive fields require a '
+-              'schema_version bump)'},
+-  {'code': 'SCHEMA_INVALID',
+-   'field': 'schema_version',
+-   'message': "must be exactly '1.0'; unknown versions fail closed"}]
+
+======================================================================
+FAIL: test_response_lost_unknown_never_returns_to_pending (__main__.TestTransitions.test_response_lost_unknown_never_returns_to_pending)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/channel/test_validate_pointer.py", line 269, in test_response_lost_unknown_never_returns_to_pending
+    self.assertEqual(vp.validate_pointer(unknown_failed), [])
+AssertionError: Lists differ: [{'code': 'SCHEMA_INVALID', 'field': 'subm[224 chars]ed"}] != []
+
+First list contains 2 additional elements.
+First extra element 0:
+{'code': 'SCHEMA_INVALID', 'field': 'submission', 'message': 'unknown field (schema v1.0 is strict; additive fields require a schema_version bump)'}
+
++ []
+- [{'code': 'SCHEMA_INVALID',
+-   'field': 'submission',
+-   'message': 'unknown field (schema v1.0 is strict; additive fields require a '
+-              'schema_version bump)'},
+-  {'code': 'SCHEMA_INVALID',
+-   'field': 'schema_version',
+-   'message': "must be exactly '1.0'; unknown versions fail closed"}]
+
+======================================================================
+FAIL: test_retryable_failure_recovers_with_new_run (__main__.TestTransitions.test_retryable_failure_recovers_with_new_run)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/channel/test_validate_pointer.py", line 166, in test_retryable_failure_recovers_with_new_run
+    self.assert_legal(failed, back)
+  File "/tmp/zc-rev2-a/channel/test_validate_pointer.py", line 116, in assert_legal
+    self.assertEqual(vp.validate_pointer(new), [])
+AssertionError: Lists differ: [{'code': 'SCHEMA_INVALID', 'field': 'subm[224 chars]ed"}] != []
+
+First list contains 2 additional elements.
+First extra element 0:
+{'code': 'SCHEMA_INVALID', 'field': 'submission', 'message': 'unknown field (schema v1.0 is strict; additive fields require a schema_version bump)'}
+
++ []
+- [{'code': 'SCHEMA_INVALID',
+-   'field': 'submission',
+-   'message': 'unknown field (schema v1.0 is strict; additive fields require a '
+-              'schema_version bump)'},
+-  {'code': 'SCHEMA_INVALID',
+-   'field': 'schema_version',
+-   'message': "must be exactly '1.0'; unknown versions fail closed"}]
+
+======================================================================
+FAIL: test_same_status_rewrite_is_idempotent_noop_only (__main__.TestTransitions.test_same_status_rewrite_is_idempotent_noop_only)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/channel/test_validate_pointer.py", line 157, in test_same_status_rewrite_is_idempotent_noop_only
+    self.assert_legal(claimed(), claimed(updated_at="2026-12-11T07:45:00Z"))
+  File "/tmp/zc-rev2-a/channel/test_validate_pointer.py", line 116, in assert_legal
+    self.assertEqual(vp.validate_pointer(new), [])
+AssertionError: Lists differ: [{'code': 'SCHEMA_INVALID', 'field': 'subm[224 chars]ed"}] != []
+
+First list contains 2 additional elements.
+First extra element 0:
+{'code': 'SCHEMA_INVALID', 'field': 'submission', 'message': 'unknown field (schema v1.0 is strict; additive fields require a schema_version bump)'}
+
++ []
+- [{'code': 'SCHEMA_INVALID',
+-   'field': 'submission',
+-   'message': 'unknown field (schema v1.0 is strict; additive fields require a '
+-              'schema_version bump)'},
+-  {'code': 'SCHEMA_INVALID',
+-   'field': 'schema_version',
+-   'message': "must be exactly '1.0'; unknown versions fail closed"}]
+
+======================================================================
+FAIL: test_submission_phase_lifecycle_is_write_ahead_and_monotonic (__main__.TestTransitions.test_submission_phase_lifecycle_is_write_ahead_and_monotonic)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-rev2-a/channel/test_validate_pointer.py", line 287, in test_submission_phase_lifecycle_is_write_ahead_and_monotonic
+    self.assert_illegal(claimed(), claimed(
+  File "/tmp/zc-rev2-a/channel/test_validate_pointer.py", line 120, in assert_illegal
+    self.assertNotEqual(vp.validate_transition(old, new), [])
+AssertionError: [] == []
+
+----------------------------------------------------------------------
+Ran 19 tests in 0.182s
+
+FAILED (failures=10)
+
+## Green run: python3 channel/test_validate_pointer.py (full suite)
+test_invalid_examples_rejected (__main__.TestExamples.test_invalid_examples_rejected) ... ok
+test_schema_agrees_where_expressible (__main__.TestExamples.test_schema_agrees_where_expressible) ... ok
+test_valid_examples_pass (__main__.TestExamples.test_valid_examples_pass) ... ok
+test_artifact_ref_allowlist (__main__.TestGuards.test_artifact_ref_allowlist) ... ok
+test_credential_value_rejected_anywhere (__main__.TestGuards.test_credential_value_rejected_anywhere) ... ok
+test_pointer_size_cap (__main__.TestGuards.test_pointer_size_cap) ... ok
+test_non_pending_and_seen_keys_skip (__main__.TestReplayDedup.test_non_pending_and_seen_keys_skip) ... ok
+test_same_pointer_replay_never_reexecutes (__main__.TestReplayDedup.test_same_pointer_replay_never_reexecutes) ... ok
+test_claimed_back_to_pending_only_when_never_submitted (__main__.TestTransitions.test_claimed_back_to_pending_only_when_never_submitted) ... ok
+test_committed_is_terminal_and_claim_is_not_completion (__main__.TestTransitions.test_committed_is_terminal_and_claim_is_not_completion) ... ok
+test_crash_after_send_click_before_state_persisted_no_return (__main__.TestTransitions.test_crash_after_send_click_before_state_persisted_no_return) ... ok
+test_crash_before_send_click_with_proof_returns_to_pending (__main__.TestTransitions.test_crash_before_send_click_with_proof_returns_to_pending) ... ok
+test_happy_path_to_committed (__main__.TestTransitions.test_happy_path_to_committed) ... ok
+test_identity_immutable (__main__.TestTransitions.test_identity_immutable) ... ok
+test_nonretryable_and_exhausted_failures_do_not_retry (__main__.TestTransitions.test_nonretryable_and_exhausted_failures_do_not_retry) ... ok
+test_response_lost_unknown_never_returns_to_pending (__main__.TestTransitions.test_response_lost_unknown_never_returns_to_pending) ... ok
+test_retryable_failure_recovers_with_new_run (__main__.TestTransitions.test_retryable_failure_recovers_with_new_run) ... ok
+test_same_status_rewrite_is_idempotent_noop_only (__main__.TestTransitions.test_same_status_rewrite_is_idempotent_noop_only) ... ok
+test_submission_phase_lifecycle_is_write_ahead_and_monotonic (__main__.TestTransitions.test_submission_phase_lifecycle_is_write_ahead_and_monotonic) ... ok
+
+----------------------------------------------------------------------
+Ran 19 tests in 0.211s
+
+OK
+EXIT=0

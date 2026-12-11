@@ -1,11 +1,20 @@
 #!/usr/bin/env python3
-"""Validator for the zero-cost formal-channel pointer contract v1.0.
+"""Validator for the zero-cost formal-channel pointer contract v1.1.
 
 Stdlib only. Contract: channel/CHANNEL_PROTOCOL.md (pointer section),
 schema: channel/pointer.schema.json. The schema is the declarative form;
 this module is the executable form and additionally enforces cross-field,
 transition, replay-dedup and credential-exclusion rules JSON Schema
 cannot express.
+
+Rev2 A-1 (v1.1): every attempt carries an auditable `submission` record
+{phase, attempt_id, evidence{kind, at, detail}}. claimed -> pending is legal
+only with explicit not_submitted proof (phase=not_started, claim_checkpoint
+evidence bound to the run, carried unchanged); last_error=null alone never
+passes. Once phase is started/unknown, or the proof is missing, the only exit
+is failed/SUBMISSION_UNKNOWN (retryable=false, manual UI check, no auto-resend).
+v1.0 pointers have no submission record and fail closed; an in-flight v1.0
+claim must be treated as SUBMISSION_UNKNOWN, never returned to pending.
 
 CLI:  python3 validate_pointer.py POINTER.json [--previous OLD.json]
 Exit 0 = valid (and, with --previous, transition legal / replay-safe),
@@ -18,7 +27,7 @@ import re
 import sys
 from datetime import datetime, timezone
 
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "1.1"
 MAX_POINTER_BYTES = 16 * 1024
 MAX_ARTIFACT_REFS = 32
 MAX_ARTIFACT_BYTES = 2 * 1024 * 1024      # per referenced text artifact
@@ -66,7 +75,32 @@ IDENTITY_FIELDS = ("schema_version", "task_id", "delivery_sha",
                    "review_round", "artifact_refs", "requested_at")
 REQUIRED_FIELDS = IDENTITY_FIELDS + (
     "status", "run_id", "result_ref", "review_commit_sha",
-    "attempt", "last_error", "updated_at")
+    "attempt", "submission", "last_error", "updated_at")
+
+# Submission lifecycle (Rev2 A-1). The runner persists phase=not_started at
+# claim time (before any UI interaction) and phase=started as a write-ahead
+# marker immediately before clicking send; only then may it record submitted.
+# A crash therefore always leaves auditable evidence of how far submission
+# got: not_started proves never submitted, started/unknown proves nothing
+# safe and must fail closed as SUBMISSION_UNKNOWN.
+SUBMISSION_PHASES = ("not_started", "started", "submitted", "unknown")
+SUBMISSION_EVIDENCE_KIND = {
+    "not_started": "claim_checkpoint",
+    "started": "submit_started",
+    "submitted": "ui_confirmed",
+    "unknown": "outcome_unknown",
+}
+# Phases a single pointer may carry per status (validator-enforced; the
+# schema mirrors what JSON Schema can express). None = submission must be
+# null (no attempt yet); "any_attempted" = non-null proof/history of the
+# last attempt, phase not_started or submitted (started/unknown may never
+# sit in pending, where they would invite an auto-resend).
+SUBMISSION_PHASES_BY_STATUS = {
+    "claimed": {"not_started", "started"},
+    "submitted": {"submitted"},
+    "replied": {"submitted"},
+    "committed": {"submitted"},
+}
 
 ALLOWED_REF_PREFIXES = ("REVIEWS/", "parallel/", "channel/", "evidence/",
                         "impl-snapshot/", "chatgpt-inbox/")
@@ -156,7 +190,7 @@ def validate_pointer(obj, raw_bytes=None, now=None):
     for field in obj:
         if field not in REQUIRED_FIELDS:
             _err(errors, "SCHEMA_INVALID", field,
-                 "unknown field (schema v1.0 is strict; additive fields "
+                 "unknown field (schema v1.1 is strict; additive fields "
                  "require a schema_version bump)")
     if errors and any(f not in obj for f in REQUIRED_FIELDS):
         return errors
@@ -245,6 +279,80 @@ def validate_pointer(obj, raw_bytes=None, now=None):
                  f"status {status} requires result_ref and review_commit_sha "
                  "(committed additionally requires Muse read-back verification)")
 
+    submission = obj.get("submission")
+    phase = None
+    if submission is not None:
+        if not isinstance(submission, dict) or set(submission) != {
+                "phase", "attempt_id", "evidence"}:
+            _err(errors, "SCHEMA_INVALID", "submission",
+                 "must be null or {phase, attempt_id, evidence} exactly")
+            submission = None
+        else:
+            phase = submission["phase"]
+            if phase not in SUBMISSION_PHASES:
+                _err(errors, "SCHEMA_INVALID", "submission.phase",
+                     f"must be one of {SUBMISSION_PHASES}")
+                phase = None
+            if submission["attempt_id"] != run_id or run_id is None:
+                _err(errors, "SCHEMA_INVALID", "submission.attempt_id",
+                     "must equal run_id: proof is bound to this attempt, "
+                     "evidence from another run proves nothing")
+            evidence = submission["evidence"]
+            if not isinstance(evidence, dict) or set(evidence) != {
+                    "kind", "at", "detail"}:
+                _err(errors, "SCHEMA_INVALID", "submission.evidence",
+                     "must be {kind, at, detail} exactly")
+            else:
+                if phase is not None and evidence["kind"] != \
+                        SUBMISSION_EVIDENCE_KIND[phase]:
+                    _err(errors, "SCHEMA_INVALID", "submission.evidence.kind",
+                         f"phase {phase} requires kind "
+                         f"{SUBMISSION_EVIDENCE_KIND[phase]!r}")
+                if _parse_ts(evidence["at"]) is None:
+                    _err(errors, "SCHEMA_INVALID", "submission.evidence.at",
+                         "must be RFC3339 UTC (\u2026Z)")
+                if not isinstance(evidence["detail"], str) or not (
+                        1 <= len(evidence["detail"]) <= 500):
+                    _err(errors, "SCHEMA_INVALID", "submission.evidence.detail",
+                         "must be a string of 1..500 chars, no credentials/"
+                         "session data")
+    # Phase/status consistency: a missing proof on an attempted pointer is
+    # exactly the A-1 hole, so it is invalid here, not just in transitions.
+    if status == "pending" and attempt == 0 and submission is not None:
+        _err(errors, "SCHEMA_INVALID", "submission",
+             "initial pending pointer must have submission=null")
+    if status == "pending" and isinstance(attempt, int) and attempt >= 1:
+        if submission is None:
+            _err(errors, "SCHEMA_INVALID", "submission",
+                 "pending after an attempt must carry that attempt's "
+                 "submission record (not_started proof or submitted history)")
+        elif phase in ("started", "unknown"):
+            _err(errors, "SUBMISSION_UNKNOWN", "submission.phase",
+                 f"phase {phase} may never sit in pending; it must be "
+                 "failed/SUBMISSION_UNKNOWN pending manual UI check, "
+                 "never auto-resent")
+    if status in SUBMISSION_PHASES_BY_STATUS:
+        if submission is None:
+            _err(errors, "SCHEMA_INVALID", "submission",
+                 f"status {status} requires a submission record; without "
+                 "proof the submission state is unknown (SUBMISSION_UNKNOWN)")
+        elif phase is not None and phase not in \
+                SUBMISSION_PHASES_BY_STATUS[status]:
+            _err(errors, "SCHEMA_INVALID", "submission.phase",
+                 f"status {status} requires phase in "
+                 f"{sorted(SUBMISSION_PHASES_BY_STATUS[status])}, got {phase}")
+    if status == "failed" and run_id is not None and submission is None:
+        _err(errors, "SCHEMA_INVALID", "submission",
+             "failed after a claim must carry the submission record; a "
+             "missing proof must be recorded as phase=unknown")
+    if phase == "started" and status != "claimed":
+        _err(errors, "SCHEMA_INVALID", "submission.phase",
+             "phase started is only valid while claimed; afterwards it "
+             "becomes submitted or unknown")
+    if phase == "unknown" and status != "failed":
+        _err(errors, "SUBMISSION_UNKNOWN", "submission.phase",
+             "phase unknown is only valid as failed/SUBMISSION_UNKNOWN")
+
     last_error = obj.get("last_error")
     if status == "failed" and last_error is None:
         _err(errors, "SCHEMA_INVALID", "last_error", "failed requires last_error")
@@ -265,6 +373,21 @@ def validate_pointer(obj, raw_bytes=None, now=None):
                 _err(errors, "SCHEMA_INVALID", "last_error.at", "must be RFC3339 UTC (…Z)")
             if not isinstance(last_error["retryable"], bool):
                 _err(errors, "SCHEMA_INVALID", "last_error.retryable", "must be boolean")
+    if isinstance(last_error, dict) and \
+            last_error.get("code") == "SUBMISSION_UNKNOWN":
+        if status != "failed" or phase != "unknown":
+            _err(errors, "SUBMISSION_UNKNOWN", "last_error.code",
+                 "SUBMISSION_UNKNOWN requires status=failed and "
+                 "submission.phase=unknown")
+        if last_error.get("retryable") is not False:
+            _err(errors, "SUBMISSION_UNKNOWN", "last_error.retryable",
+                 "SUBMISSION_UNKNOWN is never retryable; manual UI check, "
+                 "then a new review_round")
+    if phase == "unknown" and not (isinstance(last_error, dict)
+                                   and last_error.get("code")
+                                   == "SUBMISSION_UNKNOWN"):
+        _err(errors, "SUBMISSION_UNKNOWN", "last_error",
+             "phase unknown requires last_error SUBMISSION_UNKNOWN")
     return errors
 
 
@@ -287,6 +410,38 @@ def decide_action(pointer, seen_keys):
     return "EXECUTE"
 
 
+def _submission_phase(pointer):
+    submission = pointer.get("submission")
+    if isinstance(submission, dict):
+        return submission.get("phase")
+    return None
+
+
+def _has_not_submitted_proof(pointer):
+    """Explicit auditable proof this attempt never reached the UI.
+
+    Requires the full record, phase=not_started, claim_checkpoint evidence,
+    and attempt_id bound to the pointer's own run_id. last_error=null, a
+    missing record, or another run's evidence prove nothing.
+    """
+    submission = pointer.get("submission")
+    if not isinstance(submission, dict) or set(submission) != {
+            "phase", "attempt_id", "evidence"}:
+        return False
+    evidence = submission.get("evidence")
+    return (
+        submission.get("phase") == "not_started"
+        and pointer.get("run_id") is not None
+        and submission.get("attempt_id") == pointer.get("run_id")
+        and isinstance(evidence, dict)
+        and set(evidence) == {"kind", "at", "detail"}
+        and evidence.get("kind") == "claim_checkpoint"
+        and _parse_ts(evidence.get("at")) is not None
+        and isinstance(evidence.get("detail"), str)
+        and 1 <= len(evidence["detail"]) <= 500)
+
+
+
 def validate_transition(old, new):
     """Return error list for old -> new pointer rewrite (both pre-validated)."""
     errors = []
@@ -301,10 +456,24 @@ def validate_transition(old, new):
     src, dst = old.get("status"), new.get("status")
     if src == dst:
         # Idempotent rewrite: allowed only if nothing material changed.
+        # Sole exception: within claimed, the submission write-ahead marker
+        # may advance not_started -> started (persisted immediately before
+        # clicking send). Phase never moves backwards, and the proof record
+        # is never dropped or rebound to another attempt.
         for field in ("run_id", "result_ref", "review_commit_sha", "attempt"):
             if old.get(field) != new.get(field):
                 _err(errors, "SCHEMA_INVALID", field,
                      f"same-status rewrite must not change {field}")
+        if old.get("submission") != new.get("submission"):
+            if not (src == "claimed"
+                    and _submission_phase(old) == "not_started"
+                    and _submission_phase(new) == "started"
+                    and (new.get("submission") or {}).get("attempt_id")
+                    == old.get("run_id")):
+                _err(errors, "SCHEMA_INVALID", "submission",
+                     "same-status rewrite may only advance claimed "
+                     "submission not_started -> started; phase is monotonic "
+                     "and proof is never dropped or rewritten")
         return errors
     if dst not in TRANSITIONS.get(src, set()):
         _err(errors, "SCHEMA_INVALID", "status",
@@ -318,17 +487,76 @@ def validate_transition(old, new):
         if not new.get("run_id") or new.get("run_id") == old.get("run_id"):
             _err(errors, "SCHEMA_INVALID", "run_id",
                  "each claim needs a fresh run_id")
+        if not _has_not_submitted_proof(new):
+            _err(errors, "SCHEMA_INVALID", "submission",
+                 "claim must persist not_submitted proof (phase=not_started, "
+                 "claim_checkpoint evidence, attempt_id=run_id) before any "
+                 "UI interaction")
     if src in ("claimed", "submitted", "replied") and new.get("run_id") != old.get("run_id"):
         _err(errors, "SCHEMA_INVALID", "run_id",
              "run_id is immutable within an attempt")
     if src == "claimed" and dst == "pending":
-        # Only a claim proven never submitted may return to pending; an
-        # unknown submission must go failed/SUBMISSION_UNKNOWN instead.
+        # Rev2 A-1: only a claim with explicit auditable not_submitted proof
+        # may return to pending. last_error=null is not proof. Once phase
+        # is started/unknown, or the proof is missing/altered, the outcome
+        # is unknowable: fail closed as SUBMISSION_UNKNOWN, never auto-resend.
+        if not _has_not_submitted_proof(old):
+            _err(errors, "SUBMISSION_UNKNOWN", "submission",
+                 "claimed -> pending requires not_submitted proof "
+                 "(phase=not_started claim_checkpoint bound to run_id); "
+                 f"old phase={_submission_phase(old)!r} has none, so the "
+                 "only exit is failed/SUBMISSION_UNKNOWN with manual UI "
+                 "check, never an automatic return to pending")
+        if new.get("submission") != old.get("submission"):
+            _err(errors, "SCHEMA_INVALID", "submission",
+                 "not_submitted proof must be carried into pending "
+                 "unchanged; dropping or rewriting it destroys the audit "
+                 "trail")
         if (new.get("last_error") or {}).get("code") == "SUBMISSION_UNKNOWN":
             _err(errors, "SCHEMA_INVALID", "status",
                  "SUBMISSION_UNKNOWN must go to failed, never back to pending")
+    if src == "claimed" and dst == "submitted":
+        # Write-ahead: the started marker must already be persisted before
+        # the click, so a crash after clicking can never look unsubmitted.
+        if _submission_phase(old) != "started":
+            _err(errors, "SCHEMA_INVALID", "submission.phase",
+                 "claimed -> submitted requires the persisted write-ahead "
+                 "marker phase=started first (same-status advance), then "
+                 "phase=submitted on UI confirmation")
+        if _submission_phase(new) != "submitted" or \
+                (new.get("submission") or {}).get("attempt_id") \
+                != old.get("run_id"):
+            _err(errors, "SCHEMA_INVALID", "submission",
+                 "submitted must record phase=submitted bound to run_id")
+    if src == "claimed" and dst == "failed":
+        old_phase = _submission_phase(old)
+        new_code = (new.get("last_error") or {}).get("code")
+        if old_phase == "not_started" and _has_not_submitted_proof(old):
+            if new.get("submission") != old.get("submission"):
+                _err(errors, "SCHEMA_INVALID", "submission",
+                     "failing a never-submitted claim must preserve its "
+                     "not_submitted proof unchanged")
+        elif not (new_code == "SUBMISSION_UNKNOWN"
+                  and _submission_phase(new) == "unknown"
+                  and (new.get("last_error") or {}).get("retryable") is False):
+            _err(errors, "SUBMISSION_UNKNOWN", "status",
+                 f"claim with submission phase={old_phase!r} (started, "
+                 "unknown, or missing proof) may only fail as "
+                 "SUBMISSION_UNKNOWN (phase=unknown, retryable=false); "
+                 "no retryable error may reopen it for auto-resend")
     if src == "failed" and dst == "pending":
         err = old.get("last_error") or {}
+        if err.get("code") == "SUBMISSION_UNKNOWN" or \
+                _submission_phase(old) in ("started", "unknown") or \
+                (old.get("run_id") is not None
+                 and old.get("submission") is None):
+            _err(errors, "SUBMISSION_UNKNOWN", "submission",
+                 "unknown or unproven submission never returns to pending, "
+                 "whatever last_error.retryable claims; manual UI check, "
+                 "then a new review_round")
+        if new.get("submission") != old.get("submission"):
+            _err(errors, "SCHEMA_INVALID", "submission",
+                 "submission record must be carried into pending unchanged")
         if not err.get("retryable"):
             _err(errors, "SCHEMA_INVALID", "status",
                  f"last_error {err.get('code')} is not retryable; "
@@ -336,6 +564,14 @@ def validate_transition(old, new):
         if old.get("attempt", 0) >= MAX_ATTEMPT:
             _err(errors, "SCHEMA_INVALID", "attempt",
                  f"attempt budget {MAX_ATTEMPT} exhausted; manual recovery only")
+    if (src, dst) not in (("pending", "claimed"), ("claimed", "pending"),
+                          ("claimed", "submitted"), ("claimed", "failed"),
+                          ("failed", "pending")) \
+            and new.get("submission") != old.get("submission"):
+        _err(errors, "SCHEMA_INVALID", "submission",
+             "submission record is immutable on this transition; it is "
+             "installed at claim, advanced write-ahead, and never dropped "
+             "or rewritten")
     if src == "replied" and dst == "committed":
         if new.get("result_ref") != old.get("result_ref") \
                 or new.get("review_commit_sha") != old.get("review_commit_sha"):

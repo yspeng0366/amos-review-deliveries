@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "task_id": "ZERO-COST-CONTRACT-20261211",
   "delivery_sha": "78f4b3c",
   "review_round": 1,
@@ -12,6 +12,7 @@
   "result_ref": null,
   "review_commit_sha": null,
   "attempt": 0,
+  "submission": null,
   "last_error": null,
   "updated_at": "2026-12-11T07:40:00Z"
 }
