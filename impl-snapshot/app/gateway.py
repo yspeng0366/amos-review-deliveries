@@ -21,8 +21,8 @@ Hub remains the sole authorization decision point (owner = Hub token
 principal). Real platform registration/Tunnel/identity issuance remain
 behind their approval gates; nothing here is production-deployed.
 """
-import asyncio, base64, hashlib, html, json, re, secrets, sqlite3, threading, time, uuid
-from collections import defaultdict, deque
+import asyncio, base64, hashlib, html, json, os, re, secrets, sqlite3, threading, time, uuid
+from collections import OrderedDict, defaultdict, deque
 from urllib.parse import parse_qs, quote, unquote_plus, urlencode
 import httpx
 from fastapi import FastAPI, Request
@@ -238,12 +238,59 @@ class OAuthStore:
             return dict(row) if row else None
         return self._atomic(fn)
 
+class BoundedSlidingWindow:
+    """Audit Rev2: sliding-window limiter with a hard cap on key count.
+
+    Keys are attacker-influencable (source IPs), so the key space itself
+    must be bounded: expired keys are pruned (empty deques deleted), and
+    when the table is full of unexpired keys a NEW key fails closed
+    (rejected) instead of growing memory or evicting an active key
+    (eviction would let an attacker reset their own limit by cycling
+    keys). Existing keys keep their counts. Single-process state: see
+    the single-worker deployment constraint in Gateway.__init__."""
+    def __init__(self, limit, max_keys=4096, window=60):
+        if limit < 1 or max_keys < 1: raise ValueError("limiter limit/max_keys must be >= 1")
+        self.limit, self.max_keys, self.window = limit, max_keys, window
+        self.hits = OrderedDict()  # key -> deque[timestamps], LRU order
+        self._lock = threading.Lock()
+        self._last_sweep = 0.0
+    def _prune_key(self, k, now):
+        q = self.hits.get(k)
+        if q is None: return
+        while q and q[0] < now - self.window: q.popleft()
+        if not q: del self.hits[k]
+    def prune(self, now=None):
+        now = time.time() if now is None else now
+        with self._lock:
+            for k in list(self.hits): self._prune_key(k, now)
+            self._last_sweep = now
+    def allow(self, keys, now=None):
+        """All-or-nothing: record one hit on every key iff all are under
+        the limit and admitting any new keys stays within max_keys."""
+        now = time.time() if now is None else now
+        keys = list(dict.fromkeys(keys))
+        with self._lock:
+            if now - self._last_sweep >= self.window or len(self.hits) >= self.max_keys:
+                for k in list(self.hits): self._prune_key(k, now)
+                self._last_sweep = now
+            for k in keys: self._prune_key(k, now)
+            new = [k for k in keys if k not in self.hits]
+            if len(self.hits) + len(new) > self.max_keys: return False
+            if any(len(self.hits[k]) >= self.limit for k in keys if k in self.hits):
+                return False
+            for k in keys:
+                self.hits.setdefault(k, deque()).append(now)
+                self.hits.move_to_end(k)
+            return True
+    def __len__(self): return len(self.hits)
+
+
 class Gateway:
     def __init__(self, hub_base="http://127.0.0.1:8080", hub_token="", resource="https://gateway.invalid/mcp",
                  issuer="https://gateway.invalid", transport=None, rate_per_min=120,
                  store=None, clients=None, subject_map=None, subject_provider=None, allowed_origins=None,
                  oauth_rate_per_min=60, stateless_compat=False,
-                 heartbeat_seconds=15):
+                 heartbeat_seconds=15, rate_max_keys=4096, workers=None):
         self.hub_base, self.resource, self.issuer = hub_base, resource, issuer
         self.transport, self.rate = transport, rate_per_min
         self.store = store or OAuthStore()
@@ -274,8 +321,21 @@ class Gateway:
         if hub_token and not self.subject_map:
             self.subject_map = {"chatgpt-1": {"hub_principal_id": "chatgpt-1", "hub_token": hub_token}}
         self.subject_provider = subject_provider  # callable(Request)->subject|None
-        self.hits = defaultdict(deque)
-        self.oauth_hits = defaultdict(deque)
+        # Audit Rev2 multi-worker constraint: rate-limit (and session)
+        # state is single-process memory. Running >1 worker/replica
+        # would multiply every limit by the worker count and split
+        # sessions, so it is refused at construction until a shared
+        # backend exists. Deploy exactly one worker (e.g. uvicorn
+        # --workers 1); AMOS_GATEWAY_WORKERS must match that reality.
+        if workers is None:
+            workers = int(os.environ.get("AMOS_GATEWAY_WORKERS", "1"))
+        if workers != 1:
+            raise ValueError(
+                "gateway rate limiting is single-process: workers must be 1 "
+                f"(got {workers}); multi-worker needs a shared limiter backend")
+        self.workers = workers
+        self._limiter = BoundedSlidingWindow(rate_per_min, rate_max_keys)
+        self._oauth_limiter = BoundedSlidingWindow(oauth_rate_per_min, rate_max_keys)
         self.oauth_rate = oauth_rate_per_min
         # Lane F sessions: sid -> {principal, protocol, seq,
         #   events: deque[(id, payload)], subscribers: set[(loop, Queue)]}
@@ -340,25 +400,24 @@ class Gateway:
 
     def revoke(self, tok, client_id=None): return self.store.revoke(tok, client_id)
 
+    # Back-compat views for tests/inspection (bounded tables).
+    @property
+    def hits(self): return self._limiter.hits
+    @property
+    def oauth_hits(self): return self._oauth_limiter.hits
+
     def _rate_ok(self, principal):
-        now, q = time.time(), self.hits[principal]
-        while q and q[0] < now - 60: q.popleft()
-        if len(q) >= self.rate: return False
-        q.append(now); return True
+        return self._limiter.allow([principal])
 
     def _oauth_rate_ok(self, endpoint, req, client_id=None):
-        # Audit fix 2: OAuth endpoints get per-IP (+per-client when known)
-        # sliding-window limits, checked before any code/token work.
+        # Audit fix 2 + Rev2: per-IP always; per-client ONLY for a
+        # registered client_id. An unvalidated/unknown client_id is
+        # attacker-controlled and must never mint a limiter key.
         ip = req.client.host if req.client else "unknown"
         keys = [(endpoint, "ip", ip)]
-        if client_id: keys.append((endpoint, "client", client_id))
-        now = time.time()
-        for k in keys:
-            q = self.oauth_hits[k]
-            while q and q[0] < now - 60: q.popleft()
-            if len(q) >= self.oauth_rate: return False
-        for k in keys: self.oauth_hits[k].append(now)
-        return True
+        if client_id and client_id in self.clients:
+            keys.append((endpoint, "client", client_id))
+        return self._oauth_limiter.allow(keys)
 
     def _oauth_limited(self, endpoint, req, client_id=None):
         if self._oauth_rate_ok(endpoint, req, client_id): return None
@@ -588,11 +647,15 @@ class Gateway:
 
         @app.get("/authorize")
         async def authorize(req: Request):
-            limited = self._oauth_limited("authorize", req, req.query_params.get("client_id"))
+            # Rev2: IP limit before validation; per-client key only
+            # after client_id is proven registered (params valid).
+            limited = self._oauth_limited("authorize", req)
             if limited: return limited
             q = dict(req.query_params)
             err = self._authorize_params(q)
             if err: return JSONResponse({"error": err}, 400)
+            limited = self._oauth_limited("authorize-client", req, q["client_id"])
+            if limited: return limited
             subject = self.subject_provider(req) if self.subject_provider else None
             if not subject or subject not in self.subject_map:
                 return JSONResponse({"error": "login_required"}, 503)  # fail-closed, no header trust
@@ -685,14 +748,15 @@ class Gateway:
             if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0":
                 return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid_request"}}
             method, mid = msg.get("method"), msg.get("id")
-            sid, sess, serr = self._session(req, ident, create=(method == "initialize"))
-            if serr: return serr
-            # Audit fix 3: body read may be slow; revalidate the token at
-            # dispatch time so revocation/expiry during upload takes effect.
+            # Audit fix 3 + Rev2 GA-R3-1: body read may be slow; revalidate
+            # BEFORE session creation/dispatch so revocation/expiry during
+            # upload takes effect and leaves no orphan session.
             fresh = self.validate(ident.get("_tok", ""))
             if not fresh or fresh["principal"] != ident["principal"]:
                 return JSONResponse({"error": "invalid_token"}, 401)
             ident = {**fresh, "_tok": ident["_tok"]}
+            sid, sess, serr = self._session(req, ident, create=(method == "initialize"))
+            if serr: return serr
             want_sse = "text/event-stream" in accept and "application/json" not in accept
             def respond(payload):
                 if want_sse: return self._sse(sess, payload, sid)

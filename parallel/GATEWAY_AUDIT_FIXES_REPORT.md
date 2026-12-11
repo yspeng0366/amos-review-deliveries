@@ -12,3 +12,10 @@
 - 新测 tests/test_gateway_audit_fixes.py 3 passed（超大体 413、OAuth 三端点 429、撤销/过期后派发 401）。
 - 合跑 Lane A Rev1-4 + F + G + 新测：45 passed，原始输出 evidence/gateway_audit_fixes_tests.txt。
 - 源码 impl-snapshot/app/gateway.py，清单 evidence/MANIFEST_GATEWAY_AUDIT_FIXES.sha256。
+
+## Revision 2（复审 57718fa + 6bf1cb3 阻塞修复）
+- 实现 SHA: cabcdaf45023ab79cb7c21af762b5fee62c5e651（基线 da31a95 有界限流 + 本提交竞态补强）
+- 限流键有界：BoundedSlidingWindow 硬上限 rate_max_keys=4096；过期键 prune 删除空 deque；表满未过期时新键 fail-closed 429（不淘汰活跃键防绕过）；per-client 键只对已注册 client_id 建立——/authorize 先 per-IP、参数验证通过后才 per-client，/token//revoke 未知 form client_id 不铸键。per-principal 限流同受上限约束。
+- 多 worker 约束：限流/session 为单进程内存，Gateway 构造期强制 workers==1（参数或 AMOS_GATEWAY_WORKERS），>1 直接 ValueError 拒绝启动；部署必须单 worker（如 uvicorn --workers 1），多 worker 须先接共享限流后端——未实现，不宣称。
+- GA-R3-1：确定性 ASGI 竞态测试——入口认证通过后 body 流暂停、暂停期撤销、恢复读取断言 401、Hub 未派发、无孤儿 session；复验已移到 session 创建之前。
+- 证据：新测 8 passed；合跑 A Rev1-4+F+G+审计 57 passed，evidence/gateway_audit_rev2_tests.txt；清单 evidence/MANIFEST_GATEWAY_AUDIT_REV2.sha256。

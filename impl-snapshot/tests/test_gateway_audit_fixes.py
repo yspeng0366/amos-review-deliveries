@@ -76,3 +76,88 @@ def test_mcp_revalidates_token_at_dispatch():
     g2.store._x("UPDATE access SET exp=0")
     r = c2.post("/mcp", json=msg, headers={"Authorization": f"Bearer {tok2['access_token']}"})
     assert r.status_code == 401
+
+# ---- Rev2: bounded limiter keys + single-worker constraint ----
+import time as _time
+import pytest
+from app.gateway import BoundedSlidingWindow
+
+def test_unregistered_client_ids_do_not_grow_limiter_keys():
+    g, c = make(oauth_rate_per_min=100000)
+    for i in range(300):
+        r = c.get("/authorize", params={"client_id": f"evil-{i}", "redirect_uri": "https://x/cb",
+            "response_type": "code", "code_challenge": CHALLENGE, "code_challenge_method": "S256"})
+        assert r.status_code == 400
+    # only the per-IP key exists; no per-client keys minted pre-validation
+    assert len(g.oauth_hits) == 1, list(g.oauth_hits)
+    # unknown form client_id on /token likewise mints no client key
+    for i in range(50):
+        c.post("/token", data={"grant_type": "authorization_code", "code": "bad",
+                               "client_id": f"ghost-{i}"})
+    assert all(k[1] == "ip" for k in g.oauth_hits), list(g.oauth_hits)
+
+def test_limiter_key_cap_fail_closed_and_expiry_prunes():
+    lim = BoundedSlidingWindow(limit=5, max_keys=3)
+    now = _time.time()
+    assert lim.allow(["a"], now) and lim.allow(["b"], now) and lim.allow(["c"], now)
+    assert not lim.allow(["d"], now)          # cap: new key fails closed
+    assert len(lim) == 3
+    assert lim.allow(["a"], now)              # existing key unaffected
+    lim.prune(now + 61)                        # window expiry deletes keys
+    assert len(lim) == 0
+    assert lim.allow(["d"], now + 61)
+
+def test_registered_client_limit_still_enforced():
+    g, c = make(oauth_rate_per_min=2)
+    uri = CLIENTS["chatgpt"]["redirect_uris"][0]
+    codes = [c.get("/authorize", params={"client_id": "chatgpt", "redirect_uri": uri,
+             "response_type": "code", "code_challenge": CHALLENGE,
+             "code_challenge_method": "S256"}).status_code for _ in range(3)]
+    assert codes == [200, 200, 429], codes
+
+def test_multi_worker_refused(monkeypatch):
+    with pytest.raises(ValueError, match="single-process"):
+        make(workers=2)
+    monkeypatch.setenv("AMOS_GATEWAY_WORKERS", "4")
+    with pytest.raises(ValueError, match="single-process"):
+        make()
+    monkeypatch.setenv("AMOS_GATEWAY_WORKERS", "1")
+    g, _ = make(); assert g.workers == 1
+
+def test_revoke_during_body_read_race_401_no_dispatch():
+    """GA-R3-1: token valid at entry _auth, revoked while body streams;
+    dispatch revalidation (not entry auth) must 401, hub never called."""
+    import asyncio
+    calls = []
+    g = Gateway(transport=httpx.MockTransport(
+            lambda r: calls.append(r) or httpx.Response(200, json={"ok": True})),
+        store=OAuthStore(), clients=dict(CLIENTS), subject_map=SUBJECTS,
+        subject_provider=lambda req: "alice")
+    c = TestClient(g.app, follow_redirects=False)
+    tok = token(g, c)
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                       "params": {"protocolVersion": "2025-06-18"}}).encode()
+    async def run():
+        started, release = asyncio.Event(), asyncio.Event()
+        sent = []
+        chunks = [(body[:10], True), (body[10:], False)]
+        async def receive():
+            chunk, more = chunks.pop(0)
+            if more:
+                started.set(); await release.wait()
+            return {"type": "http.request", "body": chunk, "more_body": more}
+        async def send(m): sent.append(m)
+        scope = {"type": "http", "method": "POST", "path": "/mcp", "headers": [
+            (b"authorization", f"Bearer {tok['access_token']}".encode()),
+            (b"content-type", b"application/json")], "client": ("1.2.3.4", 1), "query_string": b"", "scheme": "http", "server": ("t", 80), "http_version": "1.1"}
+        task = asyncio.create_task(g.app(scope, receive, send))
+        await asyncio.wait_for(started.wait(), 5)   # entry auth passed, body paused
+        g.revoke(tok["access_token"], "chatgpt")    # revoke mid-upload
+        release.set()
+        await asyncio.wait_for(task, 5)
+        return sent
+    sent = asyncio.run(run())
+    status = [m["status"] for m in sent if m["type"] == "http.response.start"][0]
+    assert status == 401, sent
+    assert calls == []            # hub never dispatched
+    assert g.sessions == {}       # no orphan initialize session
