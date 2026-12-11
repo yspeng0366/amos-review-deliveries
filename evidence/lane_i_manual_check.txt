@@ -1,0 +1,17 @@
+3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]
+OK lane-c/IDENTITY_ROTATION_RUNBOOK.md
+OK parallel/DELIVERY_GATE.md
+OK parallel/cue-adapter.md
+OK parallel/deploy-runbook.md
+OK parallel/e2e-plan.md
+OK parallel/identity-handoff.md
+OK parallel/lane-d-cue.md
+OK parallel/security-matrix.md
+OK section 落地门禁
+OK section 隔离演练
+OK section 身份发放
+OK section 冒烟验收
+OK section 回滚决策树
+OK section 数据恢复
+secret scan: clean
+RESULT PASS
