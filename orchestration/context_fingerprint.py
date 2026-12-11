@@ -33,18 +33,59 @@ Design
     - ``incremental`` -- a verified previous record exists but the
       fingerprint changed: payload carries only the changed
       sections plus the new fingerprint / previous fingerprint.
-    - ``full``        -- no history, corrupted/unreadable ledger,
-      record checksum / hash mismatch, or malformed stored record:
-      safe full snapshot. Never guess that the agent is in sync.
+    - ``full``        -- *definitely* no history (ledger file absent,
+      valid empty ledger, or no rows for this task+agent): full
+      snapshot.
   Records are keyed by task + agent, so identical context is never
   reused across tasks or agents.
-* ``deliver`` runs plan -> send -> record under an exclusive lock
-  (flock on ``<ledger>.lock`` for file ledgers, so separate
-  instances/processes serialise too). The record is written only
-  after ``send_fn`` succeeds, so a failed send is retried in full /
-  incrementally instead of being silently deduplicated. Concurrent
-  deliveries for the same task+agent therefore send at most once
-  for an unchanged bundle.
+* History that exists but cannot be judged -- corrupt/unreadable
+  ledger, malformed record, checksum/hash mismatch, foreign schema
+  -- is *indeterminate*, not "no history": ``plan``/``deliver``
+  raise :class:`HistoryIndeterminateError` and never auto-resend,
+  because a previous delivery may already have landed. The only
+  unlock is operator-confirmed ``discard_untrusted_history`` after
+  external confirmation that a full resend is safe.
+* Send-vs-ledger window (Rev2): ``deliver`` persists an
+  intent/attempt row with a stable idempotency key *before* calling
+  ``send_fn`` (if that write fails, ``send_fn`` is never called),
+  then commits the delivered record and the attempt state in one
+  SQLite transaction after ``send_fn`` returns. The key is derived
+  from task+agent+fingerprint+previous fingerprint+previous key,
+  so retries of the same logical delivery reuse it while a later
+  re-delivery after intervening deliveries gets a fresh key;
+  ``render_prompt`` carries it for receiver-side dedup.
+    - ``send_fn`` raising :class:`SendNotDeliveredError` declares
+      definite non-delivery: the attempt is marked ``not_sent``
+      and automatic retry is allowed.
+    - Any other ``send_fn`` exception, or a ledger write failure
+      after ``send_fn`` returned, is outcome-unknown: the attempt
+      is persisted as ``delivery_unknown`` (best effort -- a
+      leftover ``intent`` row blocks identically, e.g. after a
+      process crash between send and ledger commit) and
+      :class:`DeliveryUnknownError` is raised. Automatic resend is
+      blocked for that task+agent until ``reconcile`` confirms
+      ``not_sent`` (unlock retry, same key) or ``delivered``
+      (ledger catches up, no resend).
+    - ``deliver(..., idempotent_receiver=True)`` declares the
+      receiver dedups by idempotency key end-to-end; only then may
+      an unknown attempt be retried automatically, with the same
+      key and only for the identical logical delivery.
+* Pre-Rev2 ledgers (no attempts table / idempotency_key column)
+  are migrated in place on first write; deliveries that were
+  outcome-unknown before the upgrade left no attempt row and
+  cannot be detected retroactively.
+* Concurrency contract: ``deliver``, ``mark_delivered``,
+  ``reconcile``, ``pending_delivery`` and
+  ``discard_untrusted_history`` all serialise on the same exclusive
+  lock (thread lock per instance plus flock on ``<ledger>.lock``
+  for file ledgers), so separate instances/processes cannot race
+  a send against a direct ``mark_delivered``. ``mark_delivered``
+  is a caller assertion of confirmed delivery: it resolves a
+  pending unknown attempt for the same fingerprint and refuses
+  (``DeliveryUnknownError``) while a non-matching unknown attempt
+  is pending. Do not call these methods on a *different* instance
+  from inside ``send_fn`` -- it would wait on the lock ``deliver``
+  already holds.
 * Credentials: credential-shaped field names (aligned with
   ``channel/validate_pointer.py`` FORBIDDEN_KEYS, plus common
   variants) and credential-shaped values are *rejected* with
@@ -63,15 +104,17 @@ import re
 import sqlite3
 import threading
 import unicodedata
+import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping, Optional
+from urllib.parse import quote as _url_quote
 
 log = logging.getLogger("amos.orchestration.context_fingerprint")
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 _DOMAIN = "amos-context-fingerprint/v1\n"
 SECTIONS = ("shared_context", "role", "skills", "task_summary", "version")
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -105,6 +148,57 @@ class CredentialRejectedError(ValueError):
 
 class LedgerCorruptError(RuntimeError):
     """Ledger exists but cannot be written/read as a valid ledger."""
+
+
+class HistoryIndeterminateError(LedgerCorruptError):
+    """Delivery history may exist but cannot be judged (fail-closed).
+
+    Distinct from definitely-no-history, which plans a full send.
+    ``reason`` is one of ``ledger_unreadable``,
+    ``ledger_schema_missing``, ``record_malformed`` or
+    ``record_hash_mismatch``. No automatic send is attempted.
+    """
+
+    def __init__(self, reason: str, task_id: str = "", agent_id: str = ""):
+        super().__init__(
+            f"delivery history indeterminate ({reason}) for "
+            f"task={task_id} agent={agent_id}; refusing automatic "
+            "resend until operator-confirmed discard")
+        self.reason = reason
+        self.task_id = task_id
+        self.agent_id = agent_id
+
+
+class DeliveryUnknownError(RuntimeError):
+    """A send may have landed but the ledger cannot confirm it.
+
+    Raised instead of retrying: automatic resend for this
+    task+agent stays blocked until ``reconcile`` confirms
+    ``not_sent`` or ``delivered`` for ``idempotency_key``.
+    """
+
+    def __init__(self, task_id: str, agent_id: str,
+                 idempotency_key: Optional[str],
+                 attempt_id: Optional[str] = None,
+                 state: str = "delivery_unknown"):
+        super().__init__(
+            f"delivery outcome unknown for task={task_id} "
+            f"agent={agent_id} state={state} "
+            f"idempotency_key={idempotency_key}; automatic resend "
+            "blocked until reconcile confirms not_sent/delivered")
+        self.task_id = task_id
+        self.agent_id = agent_id
+        self.idempotency_key = idempotency_key
+        self.attempt_id = attempt_id
+        self.state = state
+
+
+class SendNotDeliveredError(RuntimeError):
+    """``send_fn`` declares the send definitely did not happen.
+
+    This is the only send-failure signal that unlocks automatic
+    retry; any other exception is treated as outcome-unknown.
+    """
 
 
 # --------------------------------------------------------------------------
@@ -218,6 +312,12 @@ class Decision:
     # Payload to send: None for reference; changed sections only for
     # incremental; the full normalised bundle for full.
     payload: Optional[dict] = field(default=None)
+    # Stable idempotency key for this logical delivery (receiver-side
+    # dedup); attempt_id/attempt_no identify the persisted attempt
+    # row created by deliver() before send_fn runs (0/None in plan).
+    idempotency_key: Optional[str] = None
+    attempt_id: Optional[str] = None
+    attempt_no: int = 0
 
     @property
     def reference(self) -> str:
@@ -229,25 +329,32 @@ def render_prompt(decision: Decision) -> str:
     """Render the text a caller would inject for this decision.
 
     Reference decisions render a one-line pointer (no context body);
-    incremental/full render the payload as canonical JSON. Content
+    incremental/full render the payload as canonical JSON. The
+    idempotency key is included so a receiver that dedups by key
+    can recognise a retry of the same logical delivery. Content
     here has already passed the credential scan.
     """
+    key_part = (f"; idempotency_key={decision.idempotency_key}"
+                if decision.idempotency_key else "")
     if decision.action == "reference":
         return (f"[context already delivered: {decision.reference}; "
-                f"fingerprint={decision.fingerprint}]")
+                f"fingerprint={decision.fingerprint}{key_part}]")
     header = (f"[context {decision.action}: {decision.reference}; "
               f"fingerprint={decision.fingerprint}"
               + (f"; previous={decision.previous_fingerprint}"
                  if decision.previous_fingerprint else "")
               + (f"; changed={','.join(decision.changed_sections)}"
                  if decision.changed_sections else "")
-              + "]")
+              + key_part + "]")
     return header + "\n" + canonical_json(decision.payload or {})
 
 
 # --------------------------------------------------------------------------
 # Ledger + deduper
 # --------------------------------------------------------------------------
+
+_PENDING_STATES = ("intent", "delivery_unknown")
+
 
 def _record_checksum(task_id: str, agent_id: str, revision: Any,
                      fp: str, section_hashes_json: str) -> str:
@@ -257,26 +364,60 @@ def _record_checksum(task_id: str, agent_id: str, revision: Any,
         "section_hashes": section_hashes_json}))
 
 
+def _derive_idempotency_key(task_id: str, agent_id: str, fp: str,
+                            previous_fingerprint: Optional[str],
+                            previous_key: Optional[str],
+                            action: str) -> str:
+    """Stable key for one logical delivery.
+
+    Retries of the same delivery (same base record) reuse the key;
+    chaining on the previous delivery's key makes a later
+    re-delivery of identical content after intervening deliveries
+    a distinct logical delivery with a fresh key.
+    """
+    return _sha256_text(_DOMAIN + "idempotency\n" + canonical_json({
+        "task_id": task_id, "agent_id": agent_id, "fingerprint": fp,
+        "previous_fingerprint": previous_fingerprint,
+        "previous_idempotency_key": previous_key or "legacy",
+        "action": action}))
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
 class ContextDeduper:
     """Fingerprint ledger + send decisions for one ledger file.
 
     ``ledger_path`` may be ``":memory:"`` (single instance only) or a
     filesystem path (created if absent; parent dir must exist).
+    See the module docstring for the delivery_unknown /
+    indeterminate-history / concurrency contracts.
     """
 
     def __init__(self, ledger_path: str | Path):
         self.ledger_path = str(ledger_path)
         self._thread_lock = threading.RLock()
+        self._lock_owner: Optional[int] = None
+        self._lock_depth = 0
         self._memory_conn: Optional[sqlite3.Connection] = None
         if self.ledger_path == ":memory:":
             self._memory_conn = self._connect()
             self._init_schema(self._memory_conn)
 
     # -- plumbing ------------------------------------------------------
-    def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.ledger_path, timeout=30.0,
-                               isolation_level=None,
-                               check_same_thread=False)
+    def _connect(self, read_only: bool = False) -> sqlite3.Connection:
+        if read_only and self.ledger_path != ":memory:":
+            uri = "file:" + _url_quote(self.ledger_path) + "?mode=ro"
+            conn = sqlite3.connect(uri, uri=True, timeout=30.0,
+                                   isolation_level=None,
+                                   check_same_thread=False)
+        else:
+            conn = sqlite3.connect(self.ledger_path, timeout=30.0,
+                                   isolation_level=None,
+                                   check_same_thread=False)
+            # Intent rows must survive a crash before send_fn runs.
+            conn.execute("PRAGMA synchronous=FULL")
         conn.execute("PRAGMA busy_timeout=30000")
         return conn
 
@@ -291,21 +432,68 @@ class ContextDeduper:
             " section_hashes_json TEXT NOT NULL,"
             " record_checksum TEXT NOT NULL,"
             " delivered_at TEXT NOT NULL,"
+            " idempotency_key TEXT,"
             " PRIMARY KEY (task_id, agent_id, context_revision))")
+        cols = {row[1] for row in conn.execute(
+            "PRAGMA table_info(context_deliveries)")}
+        if "idempotency_key" not in cols:  # pre-Rev2 ledger migration
+            conn.execute("ALTER TABLE context_deliveries"
+                         " ADD COLUMN idempotency_key TEXT")
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS context_delivery_attempts ("
+            " attempt_id TEXT PRIMARY KEY,"
+            " idempotency_key TEXT NOT NULL,"
+            " attempt_no INTEGER NOT NULL,"
+            " task_id TEXT NOT NULL,"
+            " agent_id TEXT NOT NULL,"
+            " context_revision TEXT NOT NULL,"
+            " fingerprint TEXT NOT NULL,"
+            " section_hashes_json TEXT NOT NULL,"
+            " action TEXT NOT NULL,"
+            " previous_fingerprint TEXT,"
+            " state TEXT NOT NULL,"
+            " detail TEXT,"
+            " created_at TEXT NOT NULL,"
+            " updated_at TEXT NOT NULL)")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_ctxfp_attempts_task"
+            " ON context_delivery_attempts (task_id, agent_id, state)")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_ctxfp_attempts_key"
+            " ON context_delivery_attempts (idempotency_key)")
 
     @contextmanager
     def _exclusive(self) -> Iterator[None]:
-        """Serialise plan->send->record across threads and processes."""
+        """Serialise all ledger operations across threads/processes.
+
+        Reentrant for the holding thread of this instance (deliver
+        calls mark/plan helpers under the same lock); flock on
+        ``<ledger>.lock`` serialises separate instances/processes.
+        """
         with self._thread_lock:
+            ident = threading.get_ident()
+            if self._lock_owner == ident and self._lock_depth > 0:
+                self._lock_depth += 1
+                try:
+                    yield
+                finally:
+                    self._lock_depth -= 1
+                return
             if self.ledger_path == ":memory:":
-                yield
+                self._lock_owner, self._lock_depth = ident, 1
+                try:
+                    yield
+                finally:
+                    self._lock_owner, self._lock_depth = None, 0
                 return
             lock_path = self.ledger_path + ".lock"
             with open(lock_path, "a+") as fh:
                 fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+                self._lock_owner, self._lock_depth = ident, 1
                 try:
                     yield
                 finally:
+                    self._lock_owner, self._lock_depth = None, 0
                     fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
     @staticmethod
@@ -316,120 +504,320 @@ class ContextDeduper:
             raise CredentialRejectedError(f"credential-shaped {name} rejected")
         return value
 
-    def _latest_record(self, task_id: str, agent_id: str):
-        """Return (row_dict|None, problem|None).
+    def _read_state(self, task_id: str, agent_id: str) -> dict:
+        """Return {"prev": record|None, "pending": attempt|None}.
 
-        problem is a reason string when history exists but cannot be
-        trusted (corrupt DB / malformed row / checksum mismatch);
-        callers must then fall back to a full send.
+        Raises HistoryIndeterminateError when history may exist but
+        cannot be judged; prev=None only when there is definitely
+        no delivered history for this task+agent.
         """
-        try:
-            if self._memory_conn is not None:
-                conn, close = self._memory_conn, False
-            else:
-                conn, close = self._connect(), True
+        def indeterminate(reason: str):
+            return HistoryIndeterminateError(reason, task_id, agent_id)
+
+        if self._memory_conn is not None:
+            conn, close = self._memory_conn, False
+        elif not Path(self.ledger_path).exists():
+            return {"prev": None, "pending": None}
+        else:
             try:
-                self._init_schema(conn)
-                row = conn.execute(
-                    "SELECT context_revision, fingerprint,"
-                    " section_hashes_json, record_checksum"
-                    " FROM context_deliveries"
-                    " WHERE task_id=? AND agent_id=?"
-                    " ORDER BY rowid DESC LIMIT 1",
-                    (task_id, agent_id)).fetchone()
-            finally:
-                if close:
-                    conn.close()
-        except sqlite3.Error:
-            return None, "ledger_unreadable"
-        if row is None:
-            return None, None
-        revision_json, fp, hashes_json, checksum = row
+                conn, close = self._connect(read_only=True), True
+            except sqlite3.Error:
+                raise indeterminate("ledger_unreadable")
+        try:
+            try:
+                tables = {row[0] for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                    " AND name NOT LIKE 'sqlite_%'")}
+            except sqlite3.Error:
+                raise indeterminate("ledger_unreadable")
+            if not tables:
+                return {"prev": None, "pending": None}
+            has_deliveries = "context_deliveries" in tables
+            has_attempts = "context_delivery_attempts" in tables
+            if not has_deliveries and not has_attempts:
+                raise indeterminate("ledger_schema_missing")
+            prev = None
+            pending = None
+            try:
+                if has_attempts:
+                    row = conn.execute(
+                        "SELECT attempt_id, idempotency_key, attempt_no,"
+                        " context_revision, fingerprint,"
+                        " section_hashes_json, action, state"
+                        " FROM context_delivery_attempts"
+                        " WHERE task_id=? AND agent_id=?"
+                        " AND state IN ('intent', 'delivery_unknown')"
+                        " ORDER BY rowid DESC LIMIT 1",
+                        (task_id, agent_id)).fetchone()
+                    if row is not None:
+                        pending = self._validate_attempt(row, indeterminate)
+                    if not has_deliveries:
+                        # Attempts exist but the delivered-history
+                        # table is gone: history is unjudgeable.
+                        any_attempt = conn.execute(
+                            "SELECT 1 FROM context_delivery_attempts"
+                            " LIMIT 1").fetchone()
+                        if any_attempt is not None:
+                            raise indeterminate("ledger_schema_missing")
+                if has_deliveries:
+                    cols = {r[1] for r in conn.execute(
+                        "PRAGMA table_info(context_deliveries)")}
+                    required = {"task_id", "agent_id", "context_revision",
+                                "fingerprint", "section_hashes_json",
+                                "record_checksum"}
+                    if not required.issubset(cols):
+                        raise indeterminate("ledger_schema_missing")
+                    key_col = ("idempotency_key"
+                               if "idempotency_key" in cols else "NULL")
+                    row = conn.execute(
+                        "SELECT context_revision, fingerprint,"
+                        " section_hashes_json, record_checksum, "
+                        + key_col +
+                        " FROM context_deliveries"
+                        " WHERE task_id=? AND agent_id=?"
+                        " ORDER BY rowid DESC LIMIT 1",
+                        (task_id, agent_id)).fetchone()
+                    if row is not None:
+                        prev = self._validate_record(
+                            task_id, agent_id, row, indeterminate)
+            except sqlite3.Error:
+                raise indeterminate("ledger_unreadable")
+            return {"prev": prev, "pending": pending}
+        finally:
+            if close:
+                conn.close()
+
+    @staticmethod
+    def _validate_record(task_id, agent_id, row, indeterminate) -> dict:
+        revision_json, fp, hashes_json, checksum, key = row
         try:
             revision = json.loads(revision_json)
             hashes = json.loads(hashes_json)
         except (ValueError, TypeError):
-            return None, "record_malformed"
+            raise indeterminate("record_malformed")
         if (not isinstance(fp, str) or not _HEX64_RE.match(fp)
                 or not isinstance(hashes, dict)
                 or set(hashes) != set(SECTIONS)
                 or not all(isinstance(v, str) and _HEX64_RE.match(v)
-                           for v in hashes.values())):
-            return None, "record_malformed"
+                           for v in hashes.values())
+                or (key is not None and not (
+                    isinstance(key, str) and _HEX64_RE.match(key)))):
+            raise indeterminate("record_malformed")
         if checksum != _record_checksum(task_id, agent_id, revision,
                                          fp, hashes_json):
-            return None, "record_hash_mismatch"
+            raise indeterminate("record_hash_mismatch")
         return {"context_revision": revision, "fingerprint": fp,
-                "section_hashes": hashes}, None
+                "section_hashes": hashes, "idempotency_key": key}
 
-    # -- public API ----------------------------------------------------
-    def plan(self, task_id: str, agent_id: str,
-             bundle: Mapping[str, Any]) -> Decision:
-        task_id = self._check_id("task_id", task_id)
-        agent_id = self._check_id("agent_id", agent_id)
-        normalized = normalize_bundle(bundle)
+    @staticmethod
+    def _validate_attempt(row, indeterminate) -> dict:
+        (attempt_id, key, attempt_no, revision_json, fp,
+         hashes_json, action, state) = row
+        try:
+            revision = json.loads(revision_json)
+            hashes = json.loads(hashes_json)
+        except (ValueError, TypeError):
+            raise indeterminate("record_malformed")
+        if (not isinstance(fp, str) or not _HEX64_RE.match(fp)
+                or not isinstance(key, str) or not _HEX64_RE.match(key)
+                or not isinstance(hashes, dict)
+                or set(hashes) != set(SECTIONS)
+                or action not in ("full", "incremental")
+                or state not in _PENDING_STATES):
+            raise indeterminate("record_malformed")
+        return {"attempt_id": attempt_id, "idempotency_key": key,
+                "attempt_no": attempt_no, "context_revision": revision,
+                "fingerprint": fp, "section_hashes_json": hashes_json,
+                "action": action, "state": state}
+
+    def _plan_from_state(self, task_id, agent_id, normalized, state):
         fp = fingerprint_of_normalized(normalized)
         revision = normalized["version"]["context_revision"]
-        prev, problem = self._latest_record(task_id, agent_id)
-        if problem is not None:
-            decision = Decision("full", task_id, agent_id, revision, fp,
-                                reason=problem, payload=normalized,
-                                changed_sections=SECTIONS)
-        elif prev is None:
-            decision = Decision("full", task_id, agent_id, revision, fp,
-                                reason="no_history", payload=normalized,
-                                changed_sections=SECTIONS)
+        prev = state["prev"]
+        if prev is None:
+            decision = Decision(
+                "full", task_id, agent_id, revision, fp,
+                reason="no_history", payload=normalized,
+                changed_sections=SECTIONS,
+                idempotency_key=_derive_idempotency_key(
+                    task_id, agent_id, fp, None, None, "full"))
         elif prev["fingerprint"] == fp:
-            decision = Decision("reference", task_id, agent_id, revision,
-                                fp, reason="unchanged",
-                                previous_fingerprint=fp)
+            decision = Decision(
+                "reference", task_id, agent_id, revision, fp,
+                reason="unchanged", previous_fingerprint=fp,
+                idempotency_key=prev["idempotency_key"])
         else:
             hashes = section_hashes(normalized)
             changed = tuple(s for s in SECTIONS
                             if hashes[s] != prev["section_hashes"][s])
             if not changed:
                 # Fingerprint differs but every section hash matches:
-                # stored state is inconsistent -> never trust it.
-                decision = Decision(
-                    "full", task_id, agent_id, revision, fp,
-                    reason="record_hash_mismatch",
-                    previous_fingerprint=prev["fingerprint"],
-                    payload=normalized, changed_sections=SECTIONS)
-            else:
-                decision = Decision(
-                    "incremental", task_id, agent_id, revision, fp,
-                    reason="changed",
-                    previous_fingerprint=prev["fingerprint"],
-                    changed_sections=changed,
-                    payload={s: normalized[s] for s in changed})
+                # stored state is inconsistent, history unjudgeable.
+                raise HistoryIndeterminateError(
+                    "record_hash_mismatch", task_id, agent_id)
+            decision = Decision(
+                "incremental", task_id, agent_id, revision, fp,
+                reason="changed",
+                previous_fingerprint=prev["fingerprint"],
+                changed_sections=changed,
+                payload={s: normalized[s] for s in changed},
+                idempotency_key=_derive_idempotency_key(
+                    task_id, agent_id, fp, prev["fingerprint"],
+                    prev["idempotency_key"], "incremental"))
         log.info("ctxfp plan task=%s agent=%s action=%s reason=%s fp=%s",
                  task_id, agent_id, decision.action, decision.reason,
                  fp[:16])
         return decision
 
-    def mark_delivered(self, task_id: str, agent_id: str,
-                       bundle: Mapping[str, Any],
-                       expected_fingerprint: Optional[str] = None) -> str:
-        """Record a successful delivery. Returns the fingerprint."""
-        task_id = self._check_id("task_id", task_id)
-        agent_id = self._check_id("agent_id", agent_id)
-        normalized = normalize_bundle(bundle)
-        fp = fingerprint_of_normalized(normalized)
-        if expected_fingerprint is not None and expected_fingerprint != fp:
-            raise ValueError("fingerprint mismatch: bundle changed since plan")
-        revision = normalized["version"]["context_revision"]
+    @staticmethod
+    def _unknown_error(task_id, agent_id, pending):
+        return DeliveryUnknownError(
+            task_id, agent_id, pending["idempotency_key"],
+            pending["attempt_id"], pending["state"])
+
+    # -- attempt persistence -------------------------------------------
+    def _write_conn(self):
+        if self._memory_conn is not None:
+            return self._memory_conn, False
+        return self._connect(), True
+
+    def _begin_attempt(self, decision: Decision, normalized: dict):
+        """Persist the intent row BEFORE send_fn runs.
+
+        Raises LedgerCorruptError (send must not be attempted) or
+        DeliveryUnknownError (a different pending attempt appeared).
+        """
         hashes_json = canonical_json(section_hashes(normalized))
-        checksum = _record_checksum(task_id, agent_id, revision, fp,
-                                     hashes_json)
-        now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        attempt_id = uuid.uuid4().hex
+        now = _now()
         try:
-            if self._memory_conn is not None:
-                conn, close = self._memory_conn, False
-            else:
-                conn, close = self._connect(), True
+            conn, close = self._write_conn()
             try:
                 self._init_schema(conn)
                 conn.execute("BEGIN IMMEDIATE")
+                try:
+                    row = conn.execute(
+                        "SELECT attempt_id, idempotency_key, state"
+                        " FROM context_delivery_attempts"
+                        " WHERE task_id=? AND agent_id=?"
+                        " AND state IN ('intent', 'delivery_unknown')"
+                        " AND idempotency_key != ? LIMIT 1",
+                        (decision.task_id, decision.agent_id,
+                         decision.idempotency_key)).fetchone()
+                    if row is not None:
+                        conn.execute("ROLLBACK")
+                        raise DeliveryUnknownError(
+                            decision.task_id, decision.agent_id,
+                            row[1], row[0], row[2])
+                    attempt_no = conn.execute(
+                        "SELECT COALESCE(MAX(attempt_no), 0) + 1"
+                        " FROM context_delivery_attempts"
+                        " WHERE idempotency_key=?",
+                        (decision.idempotency_key,)).fetchone()[0]
+                    conn.execute(
+                        "INSERT INTO context_delivery_attempts VALUES"
+                        " (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (attempt_id, decision.idempotency_key, attempt_no,
+                         decision.task_id, decision.agent_id,
+                         canonical_json(decision.context_revision),
+                         decision.fingerprint, hashes_json,
+                         decision.action, decision.previous_fingerprint,
+                         "intent", None, now, now))
+                    conn.execute("COMMIT")
+                except BaseException:
+                    try:
+                        conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        pass
+                    raise
+            finally:
+                if close:
+                    conn.close()
+        except DeliveryUnknownError:
+            raise
+        except sqlite3.Error as exc:
+            raise LedgerCorruptError(
+                "cannot persist delivery intent; send not attempted"
+            ) from exc
+        log.info("ctxfp intent task=%s agent=%s attempt=%s key=%s",
+                 decision.task_id, decision.agent_id, attempt_no,
+                 (decision.idempotency_key or "")[:16])
+        return Decision(
+            decision.action, decision.task_id, decision.agent_id,
+            decision.context_revision, decision.fingerprint,
+            decision.reason,
+            previous_fingerprint=decision.previous_fingerprint,
+            changed_sections=decision.changed_sections,
+            payload=decision.payload,
+            idempotency_key=decision.idempotency_key,
+            attempt_id=attempt_id, attempt_no=attempt_no)
+
+    def _set_attempt_state(self, attempt_id: str, state: str,
+                           detail: Optional[str] = None) -> None:
+        """Update one attempt row. Raises sqlite3.Error on failure."""
+        conn, close = self._write_conn()
+        try:
+            self._init_schema(conn)
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                conn.execute(
+                    "UPDATE context_delivery_attempts"
+                    " SET state=?, detail=?, updated_at=?"
+                    " WHERE attempt_id=?",
+                    (state, detail, _now(), attempt_id))
+                conn.execute("COMMIT")
+            except BaseException:
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                raise
+        finally:
+            if close:
+                conn.close()
+
+    def _resolve_attempts(self, task_id, agent_id, key, state,
+                          detail=None):
+        """Move every pending attempt for one key to a final state."""
+        conn, close = self._write_conn()
+        try:
+            self._init_schema(conn)
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                conn.execute(
+                    "UPDATE context_delivery_attempts"
+                    " SET state=?, detail=?, updated_at=?"
+                    " WHERE task_id=? AND agent_id=?"
+                    " AND idempotency_key=?"
+                    " AND state IN ('intent', 'delivery_unknown')",
+                    (state, detail, _now(), task_id, agent_id, key))
+                conn.execute("COMMIT")
+            except BaseException:
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                raise
+        finally:
+            if close:
+                conn.close()
+
+    def _commit_delivered(self, task_id, agent_id, revision, fp,
+                          hashes_json, idempotency_key):
+        """Atomically record delivery + resolve pending attempts.
+
+        One transaction: the delivered record and the attempt-state
+        transition land together or not at all. Raises sqlite3.Error
+        on failure (caller decides unknown vs corrupt semantics).
+        """
+        checksum = _record_checksum(task_id, agent_id, revision, fp,
+                                     hashes_json)
+        now = _now()
+        conn, close = self._write_conn()
+        try:
+            self._init_schema(conn)
+            conn.execute("BEGIN IMMEDIATE")
+            try:
                 # One row per (task, agent, context_revision); a
                 # re-delivery of the same triple replaces that row
                 # (fresh rowid, so "latest" ordering stays correct
@@ -440,44 +828,284 @@ class ContextDeduper:
                     " AND agent_id=? AND context_revision=?",
                     (task_id, agent_id, canonical_json(revision)))
                 conn.execute(
-                    "INSERT INTO context_deliveries VALUES (?,?,?,?,?,?,?)",
+                    "INSERT INTO context_deliveries VALUES"
+                    " (?,?,?,?,?,?,?,?)",
                     (task_id, agent_id, canonical_json(revision), fp,
-                     hashes_json, checksum, now))
+                     hashes_json, checksum, now, idempotency_key))
+                if idempotency_key is not None:
+                    conn.execute(
+                        "UPDATE context_delivery_attempts"
+                        " SET state='delivered', updated_at=?"
+                        " WHERE task_id=? AND agent_id=?"
+                        " AND idempotency_key=?"
+                        " AND state IN ('intent', 'delivery_unknown')",
+                        (now, task_id, agent_id, idempotency_key))
                 conn.execute("COMMIT")
-            except sqlite3.Error:
+            except BaseException:
                 try:
                     conn.execute("ROLLBACK")
                 except sqlite3.Error:
                     pass
                 raise
-            finally:
-                if close:
-                    conn.close()
-        except sqlite3.Error as exc:
-            raise LedgerCorruptError(
-                "ledger is not writable as a valid SQLite ledger") from exc
+        finally:
+            if close:
+                conn.close()
         log.info("ctxfp recorded task=%s agent=%s fp=%s",
                  task_id, agent_id, fp[:16])
+
+    # -- public API ----------------------------------------------------
+    def plan(self, task_id: str, agent_id: str,
+             bundle: Mapping[str, Any]) -> Decision:
+        """Decide reference/incremental/full without sending.
+
+        Raises DeliveryUnknownError while an unknown attempt is
+        pending and HistoryIndeterminateError when history cannot
+        be judged; both fail closed (no automatic resend).
+        """
+        task_id = self._check_id("task_id", task_id)
+        agent_id = self._check_id("agent_id", agent_id)
+        normalized = normalize_bundle(bundle)
+        with self._exclusive():
+            state = self._read_state(task_id, agent_id)
+            if state["pending"] is not None:
+                raise self._unknown_error(task_id, agent_id,
+                                          state["pending"])
+            return self._plan_from_state(task_id, agent_id, normalized,
+                                         state)
+
+    def pending_delivery(self, task_id: str, agent_id: str):
+        """Return the pending unknown attempt dict, or None."""
+        task_id = self._check_id("task_id", task_id)
+        agent_id = self._check_id("agent_id", agent_id)
+        with self._exclusive():
+            state = self._read_state(task_id, agent_id)
+        pending = state["pending"]
+        if pending is None:
+            return None
+        return {k: pending[k] for k in
+                ("attempt_id", "idempotency_key", "attempt_no",
+                 "fingerprint", "action", "state")}
+
+    def reconcile(self, task_id: str, agent_id: str,
+                  idempotency_key: str, outcome: str) -> None:
+        """Resolve a pending unknown attempt by external confirmation.
+
+        ``outcome="not_sent"`` unlocks automatic retry (same stable
+        key, new attempt); ``outcome="delivered"`` records the
+        delivery from the persisted attempt without resending.
+        """
+        task_id = self._check_id("task_id", task_id)
+        agent_id = self._check_id("agent_id", agent_id)
+        if outcome not in ("delivered", "not_sent"):
+            raise ValueError("outcome must be 'delivered' or 'not_sent'")
+        with self._exclusive():
+            state = self._read_state(task_id, agent_id)
+            pending = state["pending"]
+            if pending is None:
+                raise ValueError("no pending delivery to reconcile")
+            if pending["idempotency_key"] != idempotency_key:
+                raise ValueError(
+                    "idempotency_key does not match pending delivery")
+            try:
+                if outcome == "delivered":
+                    self._commit_delivered(
+                        task_id, agent_id,
+                        pending["context_revision"],
+                        pending["fingerprint"],
+                        pending["section_hashes_json"],
+                        pending["idempotency_key"])
+                else:
+                    self._resolve_attempts(
+                        task_id, agent_id, idempotency_key, "not_sent",
+                        detail="reconciled_not_sent")
+            except sqlite3.Error as exc:
+                raise LedgerCorruptError(
+                    "ledger is not writable as a valid SQLite ledger"
+                ) from exc
+        log.info("ctxfp reconciled task=%s agent=%s outcome=%s key=%s",
+                 task_id, agent_id, outcome, idempotency_key[:16])
+
+    def discard_untrusted_history(self, task_id: str, agent_id: str,
+                                  operator_confirmed: bool = False) -> None:
+        """Drop this task+agent's ledger rows (operator override).
+
+        Only for indeterminate history, after external confirmation
+        that a full resend is safe; requires the explicit
+        ``operator_confirmed=True``. Afterwards the next plan is a
+        definite-no-history full send. A wholly corrupt ledger file
+        cannot be repaired this way -- move it aside manually.
+        """
+        task_id = self._check_id("task_id", task_id)
+        agent_id = self._check_id("agent_id", agent_id)
+        if operator_confirmed is not True:
+            raise ValueError(
+                "discard_untrusted_history requires "
+                "operator_confirmed=True after external confirmation")
+        with self._exclusive():
+            try:
+                conn, close = self._write_conn()
+                try:
+                    self._init_schema(conn)
+                    conn.execute("BEGIN IMMEDIATE")
+                    try:
+                        conn.execute(
+                            "DELETE FROM context_deliveries"
+                            " WHERE task_id=? AND agent_id=?",
+                            (task_id, agent_id))
+                        conn.execute(
+                            "DELETE FROM context_delivery_attempts"
+                            " WHERE task_id=? AND agent_id=?",
+                            (task_id, agent_id))
+                        conn.execute("COMMIT")
+                    except BaseException:
+                        try:
+                            conn.execute("ROLLBACK")
+                        except sqlite3.Error:
+                            pass
+                        raise
+                finally:
+                    if close:
+                        conn.close()
+            except sqlite3.Error as exc:
+                raise LedgerCorruptError(
+                    "ledger is not writable as a valid SQLite ledger"
+                ) from exc
+        log.info("ctxfp discarded history task=%s agent=%s",
+                 task_id, agent_id)
+
+    def mark_delivered(self, task_id: str, agent_id: str,
+                       bundle: Mapping[str, Any],
+                       expected_fingerprint: Optional[str] = None) -> str:
+        """Record a confirmed delivery. Returns the fingerprint.
+
+        Concurrency contract: serialises on the same exclusive
+        thread+file lock as ``deliver``/``reconcile``, so direct
+        calls from separate instances/processes cannot race a send.
+        This is a caller assertion that delivery definitely landed:
+        it resolves a pending unknown attempt for the same
+        fingerprint, and refuses with DeliveryUnknownError while a
+        non-matching unknown attempt is pending. Indeterminate
+        history raises HistoryIndeterminateError.
+        """
+        task_id = self._check_id("task_id", task_id)
+        agent_id = self._check_id("agent_id", agent_id)
+        normalized = normalize_bundle(bundle)
+        fp = fingerprint_of_normalized(normalized)
+        if expected_fingerprint is not None and expected_fingerprint != fp:
+            raise ValueError("fingerprint mismatch: bundle changed since plan")
+        revision = normalized["version"]["context_revision"]
+        hashes_json = canonical_json(section_hashes(normalized))
+        with self._exclusive():
+            state = self._read_state(task_id, agent_id)
+            pending = state["pending"]
+            if pending is not None and pending["fingerprint"] != fp:
+                raise self._unknown_error(task_id, agent_id, pending)
+            if pending is not None:
+                key = pending["idempotency_key"]
+            elif state["prev"] is not None and \
+                    state["prev"]["fingerprint"] == fp:
+                key = state["prev"]["idempotency_key"]
+            else:
+                prev = state["prev"]
+                key = _derive_idempotency_key(
+                    task_id, agent_id, fp,
+                    prev["fingerprint"] if prev else None,
+                    prev["idempotency_key"] if prev else None,
+                    "incremental" if prev else "full")
+            try:
+                self._commit_delivered(task_id, agent_id, revision, fp,
+                                       hashes_json, key)
+            except sqlite3.Error as exc:
+                raise LedgerCorruptError(
+                    "ledger is not writable as a valid SQLite ledger"
+                ) from exc
         return fp
 
     def deliver(self, task_id: str, agent_id: str,
                 bundle: Mapping[str, Any],
-                send_fn: Callable[[Decision], Any]) -> Decision:
-        """Plan, send (unless reference), then record -- atomically
+                send_fn: Callable[[Decision], Any],
+                idempotent_receiver: bool = False) -> Decision:
+        """Plan, persist intent, send, then record -- serialised
         w.r.t. other deliveries on the same ledger.
 
-        ``send_fn(decision)`` performs the actual (mock) injection of
-        ``render_prompt(decision)`` / ``decision.payload``. It is not
-        called for a reference decision. If it raises, nothing is
-        recorded and the next attempt re-plans from the old state.
+        ``send_fn(decision)`` performs the actual (mock) injection
+        of ``render_prompt(decision)`` / ``decision.payload``; it is
+        not called for a reference decision, nor when the intent
+        row cannot be persisted, nor while a previous attempt is
+        delivery_unknown (unless ``idempotent_receiver=True``
+        declares receiver-side dedup by ``decision.idempotency_key``
+        and this is the identical logical delivery). Raise
+        :class:`SendNotDeliveredError` from ``send_fn`` only when
+        non-delivery is definite; any other failure, or a ledger
+        failure after ``send_fn`` returns, raises
+        :class:`DeliveryUnknownError` and blocks automatic resend
+        until :meth:`reconcile`.
         """
         # Validate/scan before taking the lock or touching the ledger.
-        normalize_bundle(bundle)
+        task_id = self._check_id("task_id", task_id)
+        agent_id = self._check_id("agent_id", agent_id)
+        normalized = normalize_bundle(bundle)
         with self._exclusive():
-            decision = self.plan(task_id, agent_id, bundle)
+            state = self._read_state(task_id, agent_id)
+            decision = self._plan_from_state(task_id, agent_id,
+                                             normalized, state)
+            pending = state["pending"]
+            if pending is not None:
+                resumable = (
+                    idempotent_receiver
+                    and decision.action != "reference"
+                    and pending["idempotency_key"]
+                    == decision.idempotency_key
+                    and pending["fingerprint"] == decision.fingerprint)
+                if not resumable:
+                    raise self._unknown_error(task_id, agent_id, pending)
+                log.info("ctxfp idempotent retry task=%s agent=%s "
+                         "key=%s", task_id, agent_id,
+                         pending["idempotency_key"][:16])
             if decision.action == "reference":
                 return decision
-            send_fn(decision)
-            self.mark_delivered(task_id, agent_id, bundle,
-                                expected_fingerprint=decision.fingerprint)
+            decision = self._begin_attempt(decision, normalized)
+            try:
+                send_fn(decision)
+            except SendNotDeliveredError:
+                try:
+                    self._set_attempt_state(
+                        decision.attempt_id, "not_sent",
+                        detail="send_declared_not_delivered")
+                except sqlite3.Error as exc:
+                    # Definitely not sent, but the unlock could not
+                    # be persisted: the leftover intent blocks until
+                    # reconcile, which is the safe direction.
+                    raise DeliveryUnknownError(
+                        task_id, agent_id, decision.idempotency_key,
+                        decision.attempt_id, "intent") from exc
+                raise
+            except BaseException as exc:
+                try:
+                    self._set_attempt_state(
+                        decision.attempt_id, "delivery_unknown",
+                        detail=type(exc).__name__)
+                except sqlite3.Error:
+                    pass  # leftover intent blocks identically
+                if isinstance(exc, Exception):
+                    raise DeliveryUnknownError(
+                        task_id, agent_id, decision.idempotency_key,
+                        decision.attempt_id) from exc
+                raise
+            try:
+                self._commit_delivered(
+                    task_id, agent_id, decision.context_revision,
+                    decision.fingerprint,
+                    canonical_json(section_hashes(normalized)),
+                    decision.idempotency_key)
+            except sqlite3.Error as exc:
+                try:
+                    self._set_attempt_state(
+                        decision.attempt_id, "delivery_unknown",
+                        detail="ledger_write_failed_after_send")
+                except sqlite3.Error:
+                    pass  # leftover intent blocks identically
+                raise DeliveryUnknownError(
+                    task_id, agent_id, decision.idempotency_key,
+                    decision.attempt_id) from exc
             return decision

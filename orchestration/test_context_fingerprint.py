@@ -8,12 +8,21 @@ Taskbook section 2 test list:
  4. lost history falls back safely (full send)
  5. concurrent same task/agent produces no conflicting state
 Plus: credential-shaped fields/values rejected and absent from
-prompt/logs/ledger, corrupted ledger / hash mismatch -> full,
-no cross-task/agent reuse, failed send not recorded.
+prompt/logs/ledger, no cross-task/agent reuse.
+
+Rev2 (review P1-A P0): send-vs-ledger duplicate-injection window.
+Persistent intent/attempt + stable idempotency key before any send;
+send-then-ledger-failure / uncertain send outcome persists
+delivery_unknown and blocks automatic resend until reconciled as
+confirmed-not-sent (or delivered); indeterminate history (corrupt /
+malformed / hash-mismatched ledger) fails closed instead of full
+resend, while definitely-no-history still plans a full send;
+mark_delivered shares the same cross-instance file lock as deliver.
 """
 import copy
 import logging
 import sqlite3
+import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -22,10 +31,23 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import context_fingerprint as cf  # noqa: E402
 from context_fingerprint import (  # noqa: E402
     ContextDeduper, CredentialRejectedError, LedgerCorruptError,
     fingerprint, normalize_bundle, render_prompt,
 )
+
+# getattr fallbacks keep this file collectable against the pre-Rev2
+# implementation so the new tests fail behaviourally (red evidence),
+# not merely at import time.
+class _MissingRev2Error(Exception):
+    pass
+
+DeliveryUnknownError = getattr(cf, "DeliveryUnknownError", _MissingRev2Error)
+HistoryIndeterminateError = getattr(
+    cf, "HistoryIndeterminateError", _MissingRev2Error)
+SendNotDeliveredError = getattr(
+    cf, "SendNotDeliveredError", _MissingRev2Error)
 
 SECRET = "sk-" + "A" * 32
 
@@ -134,53 +156,75 @@ def test_missing_history_full_send(ledger):
     assert (dec.action, dec.reason) == ("full", "no_history")
 
 
-def test_corrupt_ledger_full_send(ledger):
+
+def test_corrupt_ledger_history_indeterminate_fail_closed(ledger):
+    # A corrupt ledger may hide a real delivery history: fail closed,
+    # never auto full-resend (Rev2; pre-Rev2 sent in full here).
     ledger.write_bytes(b"this is not sqlite at all" * 16)
     d = ContextDeduper(ledger)
-    dec = d.plan("task-1", "agent-a", bundle())
-    assert (dec.action, dec.reason) == ("full", "ledger_unreadable")
+    with pytest.raises(HistoryIndeterminateError) as excinfo:
+        d.plan("task-1", "agent-a", bundle())
+    assert excinfo.value.reason == "ledger_unreadable"
     sent = []
-    with pytest.raises(LedgerCorruptError):
+    with pytest.raises(HistoryIndeterminateError):
         d.deliver("task-1", "agent-a", bundle(), sent.append)
-    assert len(sent) == 1 and sent[0].action == "full"  # sent in full
+    assert sent == []  # send_fn never called
 
 
-def test_hash_mismatch_full_send(ledger):
+def test_hash_mismatch_history_indeterminate_fail_closed(ledger):
     d = ContextDeduper(ledger)
     d.deliver("task-1", "agent-a", bundle(), lambda dec: None)
     conn = sqlite3.connect(ledger)
     conn.execute("UPDATE context_deliveries SET fingerprint=?",
                  ("0" * 64,))
     conn.commit(); conn.close()
-    dec = d.plan("task-1", "agent-a", bundle())
-    assert (dec.action, dec.reason) == ("full", "record_hash_mismatch")
+    with pytest.raises(HistoryIndeterminateError) as excinfo:
+        d.plan("task-1", "agent-a", bundle())
+    assert excinfo.value.reason == "record_hash_mismatch"
+    sent = []
+    with pytest.raises(HistoryIndeterminateError):
+        d.deliver("task-1", "agent-a", bundle(), sent.append)
+    assert sent == []
+    # Operator-confirmed discard is the only unlock; then full resend.
+    with pytest.raises(ValueError):
+        d.discard_untrusted_history("task-1", "agent-a")
+    d.discard_untrusted_history("task-1", "agent-a",
+                                operator_confirmed=True)
+    dec = d.deliver("task-1", "agent-a", bundle(), sent.append)
+    assert dec.action == "full" and len(sent) == 1
 
 
-def test_malformed_record_full_send(ledger):
+def test_malformed_record_history_indeterminate_fail_closed(ledger):
     d = ContextDeduper(ledger)
     d.deliver("task-1", "agent-a", bundle(), lambda dec: None)
     conn = sqlite3.connect(ledger)
     conn.execute("UPDATE context_deliveries"
                  " SET section_hashes_json='not json'")
     conn.commit(); conn.close()
-    dec = d.plan("task-1", "agent-a", bundle())
-    assert (dec.action, dec.reason) == ("full", "record_malformed")
+    with pytest.raises(HistoryIndeterminateError) as excinfo:
+        d.plan("task-1", "agent-a", bundle())
+    assert excinfo.value.reason == "record_malformed"
+    sent = []
+    with pytest.raises(HistoryIndeterminateError):
+        d.deliver("task-1", "agent-a", bundle(), sent.append)
+    assert sent == []
 
 
-def test_failed_send_is_not_recorded(ledger):
+def test_confirmed_not_sent_send_is_retried(ledger):
+    # Only an explicit definite-not-sent signal unlocks automatic
+    # retry; a generic exception is delivery_unknown (next tests).
     d = ContextDeduper(ledger)
 
     def boom(dec):
-        raise RuntimeError("mock transport down")
+        raise SendNotDeliveredError("mock transport refused pre-send")
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(SendNotDeliveredError):
         d.deliver("task-1", "agent-a", bundle(), boom)
+    assert d.pending_delivery("task-1", "agent-a") is None
     sent = []
     dec = d.deliver("task-1", "agent-a", bundle(), sent.append)
     assert dec.action == "full" and len(sent) == 1
 
-
-# 5. concurrent same task/agent: one send, no conflicting state
 def test_concurrent_same_task_agent_single_send(ledger):
     sent, errors, decisions = [], [], []
     lock = threading.Lock()
@@ -285,3 +329,413 @@ def test_bad_bundle_shape_rejected():
     b["skills"] = "python"
     with pytest.raises(ValueError):
         fingerprint(b)
+
+
+# ---------------------------------------------------------------------------
+# Rev2 fault injection: send side effect vs SQLite ledger window
+# ---------------------------------------------------------------------------
+
+def _break_commit(monkeypatch, deduper):
+    """Simulate SQLite write failure after send_fn has run."""
+    def fail(*args, **kwargs):
+        raise sqlite3.OperationalError("injected ledger write failure")
+    monkeypatch.setattr(deduper, "_commit_delivered", fail, raising=False)
+
+
+def test_send_then_ledger_write_failure_retry_does_not_resend(
+        ledger, monkeypatch):
+    d = ContextDeduper(ledger)
+    _break_commit(monkeypatch, d)
+    sent = []
+    with pytest.raises(DeliveryUnknownError) as excinfo:
+        d.deliver("task-1", "agent-a", bundle(), sent.append)
+    assert len(sent) == 1  # side effect happened exactly once
+    key = sent[0].idempotency_key
+    assert key and excinfo.value.idempotency_key == key
+    # Persisted delivery_unknown, visible to a fresh instance.
+    pending = ContextDeduper(ledger).pending_delivery("task-1", "agent-a")
+    assert pending is not None
+    assert pending["state"] == "delivery_unknown"
+    assert pending["idempotency_key"] == key
+    # Automatic retry (fresh instance) must not call send_fn again.
+    retry_sent = []
+    with pytest.raises(DeliveryUnknownError):
+        ContextDeduper(ledger).deliver(
+            "task-1", "agent-a", bundle(), retry_sent.append)
+    assert retry_sent == []
+    # Reconcile as delivered: ledger catches up, plan is reference,
+    # still no second send.
+    ContextDeduper(ledger).reconcile(
+        "task-1", "agent-a", key, "delivered")
+    assert ContextDeduper(ledger).pending_delivery(
+        "task-1", "agent-a") is None
+    dec = ContextDeduper(ledger).deliver(
+        "task-1", "agent-a", bundle(), retry_sent.append)
+    assert dec.action == "reference" and retry_sent == []
+
+
+def test_send_side_effect_then_exception_is_delivery_unknown(ledger):
+    d = ContextDeduper(ledger)
+    sent = []
+
+    def send_then_boom(dec):
+        sent.append(dec)  # observable side effect first
+        raise RuntimeError("connection dropped after injection")
+
+    with pytest.raises(DeliveryUnknownError) as excinfo:
+        d.deliver("task-1", "agent-a", bundle(), send_then_boom)
+    assert len(sent) == 1
+    key = sent[0].idempotency_key
+    assert excinfo.value.idempotency_key == key
+    # Retry blocked, even for a changed bundle (state is unknown).
+    retry_sent = []
+    with pytest.raises(DeliveryUnknownError):
+        d.deliver("task-1", "agent-a", bundle(), retry_sent.append)
+    changed = bundle(skills=["python", "sqlite", "postgres"],
+                     version={"context_revision": 2,
+                              "template_version": "v1",
+                              "schema_version": 1})
+    with pytest.raises(DeliveryUnknownError):
+        d.deliver("task-1", "agent-a", changed, retry_sent.append)
+    assert retry_sent == []
+    # Only confirmed-not-sent unlocks; retry reuses the stable key
+    # with a new attempt number.
+    d.reconcile("task-1", "agent-a", key, "not_sent")
+    dec = d.deliver("task-1", "agent-a", bundle(), retry_sent.append)
+    assert dec.action == "full" and len(retry_sent) == 1
+    assert retry_sent[0].idempotency_key == key
+    assert retry_sent[0].attempt_no == sent[0].attempt_no + 1
+    assert retry_sent[0].attempt_id != sent[0].attempt_id
+
+
+def test_unknown_marking_failure_leftover_intent_still_blocks(
+        ledger, monkeypatch):
+    # Worst window: send lands, delivered-commit fails, and even the
+    # delivery_unknown marking fails. The pre-send intent row alone
+    # must block automatic resend after recovery.
+    d = ContextDeduper(ledger)
+    _break_commit(monkeypatch, d)
+
+    def fail_state(*args, **kwargs):
+        raise sqlite3.OperationalError("injected state write failure")
+    monkeypatch.setattr(d, "_set_attempt_state", fail_state, raising=False)
+    sent = []
+    with pytest.raises(DeliveryUnknownError):
+        d.deliver("task-1", "agent-a", bundle(), sent.append)
+    assert len(sent) == 1
+    pending = ContextDeduper(ledger).pending_delivery("task-1", "agent-a")
+    assert pending is not None
+    assert pending["state"] in ("intent", "delivery_unknown")
+    retry_sent = []
+    with pytest.raises(DeliveryUnknownError):
+        ContextDeduper(ledger).deliver(
+            "task-1", "agent-a", bundle(), retry_sent.append)
+    assert retry_sent == []
+
+
+def test_intent_persistence_failure_never_calls_send(ledger):
+    # Intent must be durable before send: if the intent write fails
+    # (injected via trigger, so it bites even as root), send_fn must
+    # not run and no pending attempt may be left behind.
+    d = ContextDeduper(ledger)
+    d.deliver("task-0", "agent-a", bundle(), lambda dec: None)
+    conn = sqlite3.connect(ledger)
+    conn.execute(
+        "CREATE TRIGGER fail_intent BEFORE INSERT"
+        " ON context_delivery_attempts"
+        " BEGIN SELECT RAISE(ABORT, 'injected intent failure'); END")
+    conn.commit(); conn.close()
+    sent = []
+    with pytest.raises(LedgerCorruptError):
+        ContextDeduper(ledger).deliver(
+            "task-1", "agent-a", bundle(), sent.append)
+    assert sent == []
+    assert ContextDeduper(ledger).pending_delivery(
+        "task-1", "agent-a") is None
+    conn = sqlite3.connect(ledger)
+    conn.execute("DROP TRIGGER fail_intent")
+    conn.commit(); conn.close()
+    dec = ContextDeduper(ledger).deliver(
+        "task-1", "agent-a", bundle(), sent.append)
+    assert dec.action == "full" and len(sent) == 1
+
+def test_crash_after_send_before_ledger_blocks_resend(ledger, tmp_path):
+    # Real process crash (os._exit) inside send_fn, after the side
+    # effect: no cleanup runs, the intent row is all that survives.
+    side_effect = tmp_path / "sent.log"
+    module_dir = str(Path(__file__).resolve().parent)
+    child = (
+        "import os, sys\n"
+        f"sys.path.insert(0, {module_dir!r})\n"
+        "from context_fingerprint import ContextDeduper\n"
+        f"d = ContextDeduper({str(ledger)!r})\n"
+        "b = {'shared_context': 'ctx', 'role': {'name': 'r'},"
+        " 'skills': ['python'], 'task_summary': {'title': 't'},"
+        " 'version': {'context_revision': 1}}\n"
+        "def send(dec):\n"
+        f"    open({str(side_effect)!r}, 'a').write("
+        "dec.idempotency_key + '\\n')\n"
+        "    os._exit(3)\n"
+        "d.deliver('task-1', 'agent-a', b, send)\n")
+    proc = subprocess.run([sys.executable, "-c", child],
+                          capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 3, proc.stderr
+    keys = side_effect.read_text().splitlines()
+    assert len(keys) == 1
+    crashed_bundle = {
+        "shared_context": "ctx", "role": {"name": "r"},
+        "skills": ["python"], "task_summary": {"title": "t"},
+        "version": {"context_revision": 1}}
+    pending = ContextDeduper(ledger).pending_delivery("task-1", "agent-a")
+    assert pending is not None
+    assert pending["idempotency_key"] == keys[0]
+    retry_sent = []
+    with pytest.raises(DeliveryUnknownError):
+        ContextDeduper(ledger).deliver(
+            "task-1", "agent-a", crashed_bundle, retry_sent.append)
+    assert retry_sent == []
+    assert len(side_effect.read_text().splitlines()) == 1
+
+
+def test_multi_instance_concurrent_recovery(ledger):
+    # Create delivery_unknown, then many fresh instances race to
+    # retry: all blocked, zero extra sends. After confirmed-not-sent
+    # reconciliation, the same race produces exactly one send.
+    d = ContextDeduper(ledger)
+    sent = []
+
+    def send_then_boom(dec):
+        sent.append(dec)
+        raise RuntimeError("dropped after injection")
+
+    with pytest.raises(DeliveryUnknownError):
+        d.deliver("task-1", "agent-a", bundle(), send_then_boom)
+    key = sent[0].idempotency_key
+
+    def race(n=12):
+        results, errors = [], []
+        lock = threading.Lock()
+
+        def worker():
+            def send(dec):
+                with lock:
+                    sent.append(dec)
+            try:
+                dec = ContextDeduper(ledger).deliver(
+                    "task-1", "agent-a", bundle(), send)
+                with lock:
+                    results.append(dec)
+            except Exception as exc:  # noqa: BLE001
+                with lock:
+                    errors.append(exc)
+
+        threads = [threading.Thread(target=worker) for _ in range(n)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=30)
+        return results, errors
+
+    results, errors = race()
+    assert results == []
+    assert len(errors) == 12
+    assert all(isinstance(e, DeliveryUnknownError) for e in errors)
+    assert len(sent) == 1  # no instance re-sent
+
+    ContextDeduper(ledger).reconcile("task-1", "agent-a", key, "not_sent")
+    results, errors = race()
+    assert errors == []
+    assert len(sent) == 2  # exactly one post-reconcile send
+    assert sent[1].idempotency_key == key
+    assert sum(1 for r in results if r.action == "full") == 1
+    assert sum(1 for r in results if r.action == "reference") == 11
+
+
+def test_idempotent_receiver_retry_reuses_key_and_dedups(ledger):
+    # With end-to-end idempotency confirmation, retry after unknown
+    # is allowed only with the same key; the receiver dedups by key
+    # so the observable effect stays exactly-once.
+    d = ContextDeduper(ledger)
+    effects = {}
+
+    def flaky_send(dec):
+        effects.setdefault(dec.idempotency_key, dec)  # receiver dedup
+        raise RuntimeError("ack lost after injection")
+
+    with pytest.raises(DeliveryUnknownError):
+        d.deliver("task-1", "agent-a", bundle(), flaky_send)
+    assert len(effects) == 1
+    key = next(iter(effects))
+
+    def good_send(dec):
+        effects.setdefault(dec.idempotency_key, dec)
+
+    # Without the idempotent-receiver declaration: still blocked.
+    with pytest.raises(DeliveryUnknownError):
+        d.deliver("task-1", "agent-a", bundle(), good_send)
+    # A different bundle may not ride the idempotent retry either.
+    changed = bundle(shared_context="other context")
+    with pytest.raises(DeliveryUnknownError):
+        d.deliver("task-1", "agent-a", changed, good_send,
+                  idempotent_receiver=True)
+    dec = d.deliver("task-1", "agent-a", bundle(), good_send,
+                    idempotent_receiver=True)
+    assert dec.action == "full" and dec.idempotency_key == key
+    assert len(effects) == 1  # deduped at receiver
+    assert d.pending_delivery("task-1", "agent-a") is None
+    assert d.plan("task-1", "agent-a", bundle()).action == "reference"
+
+
+def test_idempotency_key_stable_and_chained(ledger):
+    d = ContextDeduper(ledger)
+    planned = d.plan("task-1", "agent-a", bundle())
+    sent = []
+    dec = d.deliver("task-1", "agent-a", bundle(), sent.append)
+    assert planned.idempotency_key == dec.idempotency_key
+    assert sent[0].idempotency_key == dec.idempotency_key
+    assert dec.idempotency_key in render_prompt(dec)
+    # A -> B -> A -> B: every logical delivery gets a distinct key,
+    # so receiver-side dedup can never suppress a legit resend.
+    keys = [dec.idempotency_key]
+    other = bundle(skills=["python", "sqlite", "postgres"],
+                   version={"context_revision": 2,
+                            "template_version": "v1", "schema_version": 1})
+    for b in (other, bundle(), other):
+        keys.append(d.deliver("task-1", "agent-a", b,
+                              lambda dec: None).idempotency_key)
+    assert len(set(keys)) == 4
+
+
+def test_definite_no_history_vs_indeterminate(ledger, tmp_path):
+    # Missing file: definitely no history.
+    dec = ContextDeduper(ledger).plan("task-1", "agent-a", bundle())
+    assert (dec.action, dec.reason) == ("full", "no_history")
+    # Valid ledger, history only for another task: definite for this one.
+    d = ContextDeduper(ledger)
+    d.deliver("task-0", "agent-a", bundle(), lambda dec: None)
+    dec = d.plan("task-1", "agent-a", bundle())
+    assert (dec.action, dec.reason) == ("full", "no_history")
+    # Valid SQLite file with foreign tables but no delivery schema:
+    # history may have existed and been lost -> indeterminate.
+    foreign = tmp_path / "foreign.sqlite3"
+    conn = sqlite3.connect(foreign)
+    conn.execute("CREATE TABLE something_else (x TEXT)")
+    conn.execute("INSERT INTO something_else VALUES ('row')")
+    conn.commit(); conn.close()
+    with pytest.raises(HistoryIndeterminateError):
+        ContextDeduper(foreign).plan("task-1", "agent-a", bundle())
+    sent = []
+    with pytest.raises(HistoryIndeterminateError):
+        ContextDeduper(foreign).deliver(
+            "task-1", "agent-a", bundle(), sent.append)
+    assert sent == []
+
+
+def test_mark_delivered_concurrent_instances_serialised(ledger):
+    # Direct mark_delivered shares deliver()'s cross-instance file
+    # lock: concurrent writers produce one row and no errors.
+    errors = []
+
+    def worker():
+        try:
+            ContextDeduper(ledger).mark_delivered(
+                "task-1", "agent-a", bundle())
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker) for _ in range(16)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=30)
+    assert errors == []
+    conn = sqlite3.connect(ledger)
+    rows = conn.execute("SELECT COUNT(*) FROM context_deliveries"
+                        " WHERE task_id='task-1'").fetchone()[0]
+    conn.close()
+    assert rows == 1
+    assert ContextDeduper(ledger).plan(
+        "task-1", "agent-a", bundle()).action == "reference"
+
+
+def test_mark_delivered_resolves_matching_unknown_only(ledger):
+    d = ContextDeduper(ledger)
+    sent = []
+
+    def send_then_boom(dec):
+        sent.append(dec)
+        raise RuntimeError("dropped after injection")
+
+    with pytest.raises(DeliveryUnknownError):
+        d.deliver("task-1", "agent-a", bundle(), send_then_boom)
+    # Marking a different bundle delivered while unknown is pending
+    # would paper over the unknown state: refused.
+    with pytest.raises(DeliveryUnknownError):
+        d.mark_delivered("task-1", "agent-a",
+                         bundle(shared_context="other context"))
+    # Marking the same bundle is a delivered confirmation: resolves.
+    d.mark_delivered("task-1", "agent-a", bundle())
+    assert d.pending_delivery("task-1", "agent-a") is None
+    retry_sent = []
+    dec = d.deliver("task-1", "agent-a", bundle(), retry_sent.append)
+    assert dec.action == "reference" and retry_sent == []
+
+
+def test_reconcile_rejects_wrong_key_and_bad_outcome(ledger):
+    d = ContextDeduper(ledger)
+
+    def send_then_boom(dec):
+        raise RuntimeError("dropped after injection")
+
+    with pytest.raises(DeliveryUnknownError) as excinfo:
+        d.deliver("task-1", "agent-a", bundle(), send_then_boom)
+    key = excinfo.value.idempotency_key
+    with pytest.raises(ValueError):
+        d.reconcile("task-1", "agent-a", "0" * 64, "not_sent")
+    with pytest.raises(ValueError):
+        d.reconcile("task-1", "agent-a", key, "maybe")
+    # Still blocked after rejected reconciliations.
+    with pytest.raises(DeliveryUnknownError):
+        d.deliver("task-1", "agent-a", bundle(), lambda dec: None)
+    d.reconcile("task-1", "agent-a", key, "delivered")
+    assert d.plan("task-1", "agent-a", bundle()).action == "reference"
+
+
+def test_legacy_pre_rev2_ledger_migrates(ledger):
+    # Pre-Rev2 ledger: 7-column deliveries table, no attempts table,
+    # no idempotency_key column. It must keep deduplicating and gain
+    # attempt tracking on the next delivery.
+    normalized = normalize_bundle(bundle())
+    fp = fingerprint(bundle())
+    hashes_json = cf.canonical_json(cf.section_hashes(normalized))
+    conn = sqlite3.connect(ledger)
+    conn.execute(
+        "CREATE TABLE context_deliveries ("
+        " task_id TEXT NOT NULL, agent_id TEXT NOT NULL,"
+        " context_revision TEXT NOT NULL, fingerprint TEXT NOT NULL,"
+        " section_hashes_json TEXT NOT NULL,"
+        " record_checksum TEXT NOT NULL, delivered_at TEXT NOT NULL,"
+        " PRIMARY KEY (task_id, agent_id, context_revision))")
+    conn.execute(
+        "INSERT INTO context_deliveries VALUES (?,?,?,?,?,?,?)",
+        ("task-1", "agent-a", "1", fp, hashes_json,
+         cf._record_checksum("task-1", "agent-a", 1, fp, hashes_json),
+         "2026-12-11T00:00:00Z"))
+    conn.commit(); conn.close()
+    d = ContextDeduper(ledger)
+    assert d.plan("task-1", "agent-a", bundle()).action == "reference"
+    changed = bundle(skills=["python", "sqlite", "postgres"],
+                     version={"context_revision": 2,
+                              "template_version": "v1",
+                              "schema_version": 1})
+    sent = []
+    dec = d.deliver("task-1", "agent-a", changed, sent.append)
+    assert dec.action == "incremental" and len(sent) == 1
+    assert dec.idempotency_key
+    assert d.plan("task-1", "agent-a", changed).action == "reference"
+    conn = sqlite3.connect(ledger)
+    attempts = conn.execute(
+        "SELECT state, idempotency_key FROM context_delivery_attempts"
+    ).fetchall()
+    conn.close()
+    assert attempts == [("delivered", dec.idempotency_key)]
