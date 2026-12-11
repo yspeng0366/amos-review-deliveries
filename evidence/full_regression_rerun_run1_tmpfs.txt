@@ -1,0 +1,990 @@
+date: 2026-12-11T06:08:15+00:00
+impl: 617368a0d5fc0a0d89f5b97800ab65ddb3fc5031
+python: Python 3.12.3
+cmd: pytest -v (CI口径 uv run pytest -q 全套, 本地 -v 留逐项)
+env: AMOS_PG_* -> 127.0.0.1:54334 隔离 PG16.2, AMOS_PG_TEST_ALLOW_RESET=YES, AMOS_ALLOW_DESTRUCTIVE_TEST_DB=1, REDIS_URL unset(本地无 redis)
+tests/test_adapters.py::test_interface_complete
+tests/test_adapters.py::test_manual_flow
+tests/test_adapters.py::test_manual_authorize_stores_no_credentials
+tests/test_adapters.py::test_mock_flow_and_result_schema
+tests/test_adapters.py::test_mock_fail_partial_cancel_continue
+tests/test_adapters.py::test_unsupported_is_standard_not_faked
+tests/test_alembic_url.py::test_alembic_offline_upgrade_with_percent_encoded_password
+tests/test_alembic_url.py::test_alembic_current_with_percent_encoded_password_offline
+tests/test_api.py::test_health_ready
+tests/test_api.py::test_agent_crud_over_http
+tests/test_api.py::test_mock_endpoints
+tests/test_api.py::test_manual_endpoints
+tests/test_api_tasks.py::test_task_endpoints_require_auth
+tests/test_api_tasks.py::test_task_flow_with_manual_agent
+tests/test_api_tasks.py::test_task_idempotency_over_http
+tests/test_api_tasks.py::test_artifact_upload_download_verify
+tests/test_api_tasks.py::test_coordinator_endpoints
+tests/test_api_tasks.py::test_audit_and_admin
+tests/test_artifacts.py::test_register_bytes_is_verified_with_real_hash
+tests/test_artifacts.py::test_tampered_bytes_fail_verification_and_demote
+tests/test_artifacts.py::test_discovered_is_never_verified
+tests/test_artifacts.py::test_local_storage_rejects_escape
+tests/test_artifacts.py::test_minio_roundtrip_with_fake_transport
+tests/test_coordinator.py::test_blocked_agents_registered
+tests/test_coordinator.py::test_required_blocked_agent_blocks_plan
+tests/test_coordinator.py::test_required_missing_agent_blocks_plan
+tests/test_coordinator.py::test_xiaodou_is_its_own_agent
+tests/test_coordinator.py::test_cue_seed_binding
+tests/test_coordinator.py::test_auto_plan_selects_dispatchable
+tests/test_coordinator.py::test_end_to_end_mock_run
+tests/test_coordinator.py::test_required_unverified_agent_blocks
+tests/test_gateway_audit_fixes.py::test_oversized_mcp_body_413_and_form_413
+tests/test_gateway_audit_fixes.py::test_oauth_rate_limit_token_revoke_authorize
+tests/test_gateway_audit_fixes.py::test_mcp_revalidates_token_at_dispatch
+tests/test_gateway_audit_fixes.py::test_unregistered_client_ids_do_not_grow_limiter_keys
+tests/test_gateway_audit_fixes.py::test_limiter_key_cap_fail_closed_and_expiry_prunes
+tests/test_gateway_audit_fixes.py::test_registered_client_limit_still_enforced
+tests/test_gateway_audit_fixes.py::test_multi_worker_refused
+tests/test_gateway_audit_fixes.py::test_revoke_during_body_read_race_401_no_dispatch
+tests/test_gateway_audit_fixes.py::test_workers_undeclared_or_invalid_fail_closed
+tests/test_gateway_audit_fixes.py::test_second_process_gateway_startup_refused
+tests/test_gateway_audit_fixes.py::test_uvicorn_multi_worker_startup_fails
+tests/test_gateway_audit_fixes.py::test_gateway_main_fixed_single_worker_no_override
+tests/test_gateway_audit_fixes.py::test_lock_path_off_optout_refused
+tests/test_gateway_audit_fixes.py::test_prefork_children_cannot_inherit_lock_or_serve
+tests/test_gateway_lane_a.py::test_discovery_and_pkce
+tests/test_gateway_lane_a.py::test_seven_tools_only_and_admin_rejected
+tests/test_gateway_lane_a.py::test_all_tools_forward_to_hub
+tests/test_gateway_lane_a_rev2.py::test_real_authorize_consent_flow_and_deny
+tests/test_gateway_lane_a_rev2.py::test_authorize_validation_and_fail_closed
+tests/test_gateway_lane_a_rev2.py::test_consent_bound_to_subject
+tests/test_gateway_lane_a_rev2.py::test_dual_principal_isolation_and_override_stripped
+tests/test_gateway_lane_a_rev2.py::test_refresh_rotation_and_reuse_revokes_family
+tests/test_gateway_lane_a_rev2.py::test_persistence_across_restart_and_hash_at_rest
+tests/test_gateway_lane_a_rev2.py::test_code_single_use_and_pkce_failure_burns_code
+tests/test_gateway_lane_a_rev2.py::test_mcp_adversarial
+tests/test_gateway_lane_a_rev2.py::test_rate_limit_isolation
+tests/test_gateway_lane_a_rev3.py::test_readonly_token_cannot_create_or_cancel
+tests/test_gateway_lane_a_rev3.py::test_cancel_scope_cannot_read_artifacts_and_create_scope_only_creates
+tests/test_gateway_lane_a_rev3.py::test_missing_and_mismatched_client_id_rejected_both_grants
+tests/test_gateway_lane_a_rev3.py::test_strict_argument_allowlist_and_types
+tests/test_gateway_lane_a_rev3.py::test_cross_process_single_use_code
+tests/test_gateway_lane_a_rev3.py::test_cross_process_single_use_consent
+tests/test_gateway_lane_a_rev3.py::test_cross_process_refresh_rotation_exactly_one
+tests/test_gateway_lane_a_rev4.py::test_concurrent_duplicate_refresh_one_winner_family_dead
+tests/test_gateway_lane_a_rev4.py::test_sequential_refresh_then_replay_kills_replacements
+tests/test_gateway_lane_a_rev4.py::test_wrong_client_refresh_does_not_burn_or_revoke
+tests/test_gateway_lane_a_rev4.py::test_revoke_access_kills_refresh_no_resurrection
+tests/test_gateway_lane_a_rev4.py::test_revoke_refresh_kills_access
+tests/test_gateway_lane_a_rev4.py::test_revoke_idempotent_unknown_and_family_scoped
+tests/test_gateway_lane_a_rev4.py::test_refresh_atomic_insert_failure_rolls_back_consumption
+tests/test_gateway_lane_f.py::test_initialize_assigns_session_and_negotiates
+tests/test_gateway_lane_f.py::test_session_enforced_and_delete_terminates
+tests/test_gateway_lane_f.py::test_sse_response_framing_and_replay
+tests/test_gateway_lane_f.py::test_notifications_202_and_accept_406
+tests/test_gateway_lane_f.py::test_origin_and_protocol_version_guards
+tests/test_gateway_lane_f.py::test_inspector_handshake_sequence
+tests/test_gateway_lane_f.py::test_f1_missing_session_or_version_rejected
+tests/test_gateway_lane_f.py::test_f1_stateless_only_behind_explicit_compat
+tests/test_gateway_lane_f.py::test_f3_sse_initialize_returns_session_header
+tests/test_gateway_lane_f.py::test_f2_live_event_after_stream_open
+tests/test_gateway_lane_g_revoke.py::test_missing_client_id_400_no_revoke
+tests/test_gateway_lane_g_revoke.py::test_wrong_client_no_revoke_no_leak
+tests/test_gateway_lane_g_revoke.py::test_cross_client_isolation_and_owner_family_revoke
+tests/test_gateway_lane_g_revoke.py::test_confidential_missing_credentials_401_no_revoke
+tests/test_gateway_lane_g_revoke.py::test_confidential_wrong_secret_401_no_revoke
+tests/test_gateway_lane_g_revoke.py::test_confidential_forged_form_client_id_rejected
+tests/test_gateway_lane_g_revoke.py::test_confidential_correct_credentials_family_revoke
+tests/test_gateway_lane_g_revoke.py::test_confidential_cross_client_credentials_no_revoke_no_leak
+tests/test_gateway_lane_g_revoke.py::test_confidential_token_endpoint_requires_auth
+tests/test_gateway_lane_g_revoke.py::test_confidential_misconfig_fails_closed
+tests/test_gateway_lane_g_revoke.py::test_explicit_public_with_secret_hash_fails_closed
+tests/test_gateway_lane_g_revoke.py::test_explicit_public_without_hash_is_public
+tests/test_gateway_lane_g_revoke.py::test_undeclared_type_with_hash_is_confidential_and_requires_basic
+tests/test_integration_validation.py::test_full_chain_gateway_to_hub_to_artifact
+tests/test_integration_validation.py::test_cancel_and_lease_expiry_paths
+tests/test_lane_c_identity_security.py::test_rotation_overlap_window_and_scope_preservation
+tests/test_lane_c_identity_security.py::test_owner_isolation_list_and_artifact_download
+tests/test_lane_c_identity_security.py::test_audit_fail_closed_matrix
+tests/test_lane_c_identity_security.py::test_audit_real_table_failure_rolls_back_create
+tests/test_lane_d_rev4_cas.py::test_cas_promotion_and_conflict
+tests/test_lane_d_rev4_cas.py::test_second_writer_downgrade_between_read_and_cas
+tests/test_lane_d_rev4_cas.py::test_legacy_paths_keep_invariant
+tests/test_lane_d_rev4_cas.py::test_dual_process_race_exactly_one_winner
+tests/test_lane_d_rev5_registry_cas.py::test_legacy_writers_stale_revision_conflict
+tests/test_lane_d_rev5_registry_cas.py::test_legacy_without_revision_serializes_on_fresh_state
+tests/test_lane_d_rev5_registry_cas.py::test_dual_process_legacy_stale_vs_cas_sqlite
+tests/test_lane_d_rev5_registry_cas.py::test_dual_process_legacy_stale_vs_cas_pg16
+tests/test_lane_d_rev6_legacy_interleave.py::test_true_legacy_no_revision_vs_cas_sqlite
+tests/test_lane_d_rev6_legacy_interleave.py::test_true_legacy_no_revision_vs_cas_pg16
+tests/test_lane_e_e2e.py::test_r1_normal_artifact_hash_isolation
+tests/test_lane_e_e2e.py::test_r2_cancel_three_states
+tests/test_lane_e_e2e.py::test_r3_crash_takeover_and_expired_410
+tests/test_m1_fixes.py::test_auth_missing_token_401
+tests/test_m1_fixes.py::test_auth_wrong_token_401
+tests/test_m1_fixes.py::test_auth_correct_token_succeeds_and_never_leaks
+tests/test_m1_fixes.py::test_auth_no_configured_token_disables_business_api
+tests/test_m1_fixes.py::test_auth_placeholder_token_is_not_valid_config
+tests/test_m1_fixes.py::test_manual_handoff_persists_in_db_and_survives_new_instance
+tests/test_m1_fixes.py::test_manual_handoff_via_api_is_db_backed
+tests/test_m1_fixes.py::test_envelope_missing_completed_at_rejected_no_default
+tests/test_m1_fixes.py::test_envelope_missing_status_rejected
+tests/test_m1_fixes.py::test_envelope_missing_summary_and_fields_rejected
+tests/test_m1_fixes.py::test_envelope_bad_status_rejected
+tests/test_m1_fixes.py::test_envelope_bad_datetime_rejected
+tests/test_m1_fixes.py::test_envelope_valid_result_still_accepted_and_schema_valid
+tests/test_m1_fixes.py::test_manual_api_rejects_invalid_envelope
+tests/test_m1_fixes.py::test_revoked_cannot_be_revived_via_status
+tests/test_m1_fixes.py::test_revoked_cannot_be_revived_via_api
+tests/test_m1_fixes.py::test_illegal_adapter_type_on_update_rejected
+tests/test_m1_fixes.py::test_illegal_capability_direction_rejected
+tests/test_m1_fixes.py::test_unverified_external_capability_cannot_be_marked_verified
+tests/test_m1_fixes.py::test_audit_log_written_for_update_status_capabilities
+tests/test_m1_fixes.py::test_manifest_revalidation_on_update
+tests/test_m1_fixes.py::test_mock_cancelled_job_collect_never_succeeded
+tests/test_m1_fixes.py::test_mock_unknown_ref_not_faked
+tests/test_m1_round3.py::test_cancelled_rejects_late_successful_return_dict_store
+tests/test_m1_round3.py::test_cancelled_rejects_late_return_db_store_and_api
+tests/test_m1_round3.py::test_returned_cannot_be_overwritten_by_cancel
+tests/test_m1_round3.py::test_manual_full_transition_matrix_db
+tests/test_m1_round3.py::test_mock_cancelled_cannot_continue
+tests/test_m1_round3.py::test_mock_succeeded_cannot_continue_or_go_back_to_running
+tests/test_m1_round3.py::test_mock_failed_and_partial_are_terminal_for_continue
+tests/test_m1_round3.py::test_mock_running_still_accepts_continue
+tests/test_m1_round3.py::test_invalid_evidence_url_rejected_on_register
+tests/test_m1_round3.py::test_invalid_evidence_url_rejected_on_capability_replace
+tests/test_m1_round3.py::test_verified_requires_valid_evidence_uri
+tests/test_m1_round3.py::test_valid_manifests_still_pass
+tests/test_m1_round3.py::test_compose_injects_admin_token_without_hardcoding
+tests/test_m1_round3.py::test_readme_documents_admin_token_setup
+tests/test_m1_round3.py::test_env_example_placeholder_only
+tests/test_m1_round3.py::test_startup_config_check
+tests/test_m21dc_e2e.py::test_coordinator_cue_end_to_end
+tests/test_m21dc_e2e.py::test_polling_continues_until_terminal
+tests/test_m21dc_e2e.py::test_api_formal_path
+tests/test_m21dc_e2e.py::test_adapter_rebuild_recovers_association
+tests/test_m21dc_e2e.py::test_remote_error_maps_failed
+tests/test_m21dc_e2e.py::test_stopped_without_evidence_is_not_success
+tests/test_m21dc_e2e.py::test_send_5xx_outcome_unknown_never_resubmits
+tests/test_m21dc_e2e.py::test_result_persists_when_later_update_fails
+tests/test_m21dc_e2e.py::test_no_credentials_no_fake_health
+tests/test_m21dd_real_api.py::test_real_cue_end_to_end
+tests/test_m21de_credential_security.py::test_missing_env_var_is_a_clear_config_error
+tests/test_m21de_credential_security.py::test_placeholder_value_is_not_a_credential[CHANGE_ME]
+tests/test_m21de_credential_security.py::test_placeholder_value_is_not_a_credential[changeme]
+tests/test_m21de_credential_security.py::test_placeholder_value_is_not_a_credential[change-me]
+tests/test_m21de_credential_security.py::test_placeholder_value_is_not_a_credential[placeholder]
+tests/test_m21de_credential_security.py::test_placeholder_value_is_not_a_credential[your-api-key]
+tests/test_m21de_credential_security.py::test_placeholder_value_is_not_a_credential[your-manus-key-here]
+tests/test_m21de_credential_security.py::test_placeholder_value_is_not_a_credential[xxxxxxxx]
+tests/test_m21de_credential_security.py::test_placeholder_value_is_not_a_credential[****]
+tests/test_m21de_credential_security.py::test_placeholder_value_is_not_a_credential[replace-me]
+tests/test_m21de_credential_security.py::test_placeholder_value_is_not_a_credential[MANUS_API_KEY]
+tests/test_m21de_credential_security.py::test_present_fake_value_resolves_and_authenticates
+tests/test_m21de_credential_security.py::test_auth_error_never_contains_the_credential
+tests/test_m21de_credential_security.py::test_api_and_worker_adapters_resolve_identically
+tests/test_m21de_credential_security.py::test_registry_api_response_never_contains_env_value
+tests/test_m21de_credential_security.py::test_dotenv_is_git_ignored
+tests/test_m21de_credential_security.py::test_compose_passes_the_same_variable_to_api_and_worker
+tests/test_m21de_credential_security.py::test_illegal_secret_ref_fails_closed[sk-live-credential-value]
+tests/test_m21de_credential_security.py::test_illegal_secret_ref_fails_closed[plainstring]
+tests/test_m21de_credential_security.py::test_illegal_secret_ref_fails_closed[env:lowercase]
+tests/test_m21de_credential_security.py::test_illegal_secret_ref_fails_closed[env:]
+tests/test_m21de_credential_security.py::test_illegal_secret_ref_fails_closed[vault://]
+tests/test_m21de_credential_security.py::test_illegal_secret_ref_fails_closed[vault://has space]
+tests/test_m21de_credential_security.py::test_illegal_secret_ref_fails_closed[file:///etc/passwd]
+tests/test_m21de_credential_security.py::test_illegal_secret_ref_fails_closed[MANUS_API_KEY]
+tests/test_m21de_credential_security.py::test_env_example_contains_no_real_credential_shape
+tests/test_manus_adapter.py::test_sdk_contract_complete
+tests/test_manus_adapter.py::test_authorize_ok
+tests/test_manus_adapter.py::test_authorize_missing_env
+tests/test_manus_adapter.py::test_vault_ref_not_faked
+tests/test_manus_adapter.py::test_no_secret_ref_and_bad_ref
+tests/test_manus_adapter.py::test_health_states
+tests/test_manus_adapter.py::test_discover_agents_filters_persona
+tests/test_manus_adapter.py::test_check_binding
+tests/test_manus_adapter.py::test_submit_uses_bound_id_only
+tests/test_manus_adapter.py::test_unbound_adapter_refuses
+tests/test_manus_adapter.py::test_wrong_ref_refused
+tests/test_manus_adapter.py::test_full_turn_and_envelope
+tests/test_manus_adapter.py::test_running_status_and_collect_not_faked
+tests/test_manus_adapter.py::test_continue_task
+tests/test_manus_adapter.py::test_cancel
+tests/test_manus_adapter.py::test_cancel_not_running_reports_current
+tests/test_manus_adapter.py::test_waiting_ask
+tests/test_manus_adapter.py::test_waiting_confirm_blocks_plain_message
+tests/test_manus_adapter.py::test_waiting_unknown_kind
+tests/test_manus_adapter.py::test_unknown_and_deleted_and_error
+tests/test_manus_adapter.py::test_stopped_without_evidence_is_unknown
+tests/test_manus_adapter.py::test_error_message_means_failed
+tests/test_manus_adapter.py::test_http_error_mapping
+tests/test_manus_adapter.py::test_submit_5xx_is_outcome_unknown
+tests/test_manus_adapter.py::test_submit_timeout_is_outcome_unknown_no_retry
+tests/test_manus_adapter.py::test_read_timeout_raises_transport
+tests/test_manus_adapter.py::test_bad_json
+tests/test_manus_adapter.py::test_pagination_in_collect
+tests/test_manus_adapter.py::test_attachments_and_key_never_leak
+tests/test_manus_adapter.py::test_exceptions_never_contain_key
+tests/test_manus_adapter.py::test_no_fake_idempotency
+tests/test_manus_adapter.py::test_revoke
+tests/test_manus_adapter.py::test_stopped_assistant_only_is_unknown_and_preserved
+tests/test_manus_adapter.py::test_stopped_old_turn_events_not_attributed
+tests/test_manus_adapter.py::test_stopped_finishing_event_without_activity_is_unknown
+tests/test_manus_adapter.py::test_unknown_event_type_newest_is_unknown
+tests/test_manus_adapter.py::test_user_stop_event_is_unknown_not_cancelled
+tests/test_manus_adapter.py::test_no_artifacts_no_warning
+tests/test_manus_adapter.py::test_continue_timeout_and_5xx_are_outcome_unknown
+tests/test_manus_adapter.py::test_continue_errors_keep_their_types
+tests/test_manus_adapter.py::test_continue_unrecognized_delivery_status
+tests/test_manus_adapter.py::test_confirm_action_timeout_is_outcome_unknown
+tests/test_manus_adapter.py::test_confirm_action_rereads_status
+tests/test_manus_adapter.py::test_revoke_blocks_requests_and_health
+tests/test_p0b_identity.py::test_bootstrap_once_and_isolation_idor
+tests/test_p0b_identity.py::test_expiry_410_revoke_rotate_admin_create_for
+tests/test_p0b_identity.py::test_muse_lease_artifact_read
+tests/test_p0b_identity.py::test_admin_coverage_and_bidirectional_replay_and_old_bypass_closed
+tests/test_p0b_identity.py::test_scope_minimal_reason_and_rejection_audit
+tests/test_p0b_identity.py::test_transfer_invalidates_lease
+tests/test_p0b_identity.py::test_read_write_scope_separation
+tests/test_p0b_postgres.py::test_pg_ephemeral_business_and_migration
+tests/test_p0b_postgres.py::test_guard_rejects_misleading_name
+tests/test_p0c2_artifacts.py::test_basic_claimed_running_download_result
+tests/test_p0c2_artifacts.py::test_seven_tuple_matrix
+tests/test_p0c2_artifacts.py::test_content_matrix
+tests/test_p0c2_artifacts.py::test_idempotency
+tests/test_p0c2_artifacts.py::test_result_reference_and_list_pagination
+tests/test_p0c2_artifacts.py::test_filename_header_and_corrupt_download
+tests/test_p0c2_artifacts.py::test_auth_before_body_and_storage_fault
+tests/test_p0c2_artifacts.py::test_transfer_syncs_owner
+tests/test_p0c2_artifacts.py::test_reclaim_orphan_and_fencing
+tests/test_p0c2_artifacts.py::test_reclaim_enum_failure_fail_closed
+tests/test_p0c2_artifacts.py::test_streaming_memory_and_no_legacy_put
+tests/test_p0c2_artifacts.py::test_minio_multipart_and_reclaim
+tests/test_p0c2_artifacts.py::test_50mb_boundary
+tests/test_p0c2_pg_bound.py::test_pg_upload_timeout_audit_bounded_under_lock
+tests/test_p0c2_pg_bound.py::test_pg_download_timeout_audit_bounded_under_lock
+tests/test_p0c2_postgres.py::test_pg_p0c2_migration_and_scenarios
+tests/test_p0c2_rev2.py::test_streaming_json_validator_matches_stdlib
+tests/test_p0c2_rev2.py::test_check_content_streaming_boundaries
+tests/test_p0c2_rev2.py::test_legacy_put_get_zero_calls_all_mime
+tests/test_p0c2_rev2.py::test_process_budget_covers_audit_and_commit
+tests/test_p0c2_rev2.py::test_minio_entity_unicode_referenced_not_candidate
+tests/test_p0c2_rev2.py::test_minio_object_enum_fail_closed[bad_xml]
+tests/test_p0c2_rev2.py::test_minio_object_enum_fail_closed[contents_missing_key]
+tests/test_p0c2_rev2.py::test_minio_object_enum_fail_closed[duplicate_istruncated]
+tests/test_p0c2_rev2.py::test_minio_object_enum_fail_closed[empty_marker]
+tests/test_p0c2_rev2.py::test_minio_object_enum_fail_closed[error_document]
+tests/test_p0c2_rev2.py::test_minio_object_enum_fail_closed[invalid_istruncated]
+tests/test_p0c2_rev2.py::test_minio_object_enum_fail_closed[keycount_mismatch]
+tests/test_p0c2_rev2.py::test_minio_object_enum_fail_closed[missing_istruncated]
+tests/test_p0c2_rev2.py::test_minio_object_enum_fail_closed[missing_marker]
+tests/test_p0c2_rev2.py::test_minio_multipart_enum_fail_closed[bad_xml]
+tests/test_p0c2_rev2.py::test_minio_multipart_enum_fail_closed[duplicate_istruncated]
+tests/test_p0c2_rev2.py::test_minio_multipart_enum_fail_closed[invalid_istruncated]
+tests/test_p0c2_rev2.py::test_minio_multipart_enum_fail_closed[missing_istruncated]
+tests/test_p0c2_rev2.py::test_minio_multipart_enum_fail_closed[missing_markers]
+tests/test_p0c2_rev2.py::test_minio_multipart_enum_fail_closed[missing_upload_marker]
+tests/test_p0c2_rev2.py::test_minio_multipart_enum_fail_closed[upload_missing_id]
+tests/test_p0c2_rev2.py::test_minio_nonadvancing_marker_rejected
+tests/test_p0c2_rev2.py::test_reclaim_gate_expired_claim_never_starts_external
+tests/test_p0c2_rev2.py::test_reclaim_gate_b_takeover_before_a_resumes
+tests/test_p0c2_rev2.py::test_reclaim_gate_short_remaining_renews_then_executes
+tests/test_p0c2_rev2.py::test_reclaim_heartbeat_loss_propagates_to_main
+tests/test_p0c2_rev2.py::test_verify_claim_for_external_unit
+tests/test_p0c2_rev2.py::test_http_idle_and_slow_drip_and_disconnect_cleanup
+tests/test_p0c2_rev2.py::test_http_total_deadline_cleanup
+tests/test_p0c2_rev2.py::test_http_processing_timeout_cleanup
+tests/test_p0c2_rev2.py::test_http_download_send_timeout_and_disconnect_cleanup
+tests/test_p0c2_rev2.py::test_http_memory_bound_50mb_and_concurrent
+tests/test_p0c2_rev3.py::test_storage_write_stall_hard_deadline
+tests/test_p0c2_rev3.py::test_multipart_parts_share_one_deadline
+tests/test_p0c2_rev3.py::test_storage_read_stall_and_trickle_hard_deadline
+tests/test_p0c2_rev4.py::test_upload_timeout_audit_bounded_under_db_lock
+tests/test_p0c2_rev4.py::test_download_timeout_audit_bounded_under_db_lock
+tests/test_p0c2_rev5.py::test_busy_timeout_restored_all_paths
+tests/test_p0c2_rev5.py::test_pooled_connection_waits_under_competing_lock_after_upload
+tests/test_p0c2_rev6.py::test_double_reset_failure_discards_connection
+tests/test_p0c2_rev6.py::test_double_reset_failure_pending_rollback_discards
+tests/test_p0c_claim.py::test_claim_basic_idempotent_and_validation
+tests/test_p0c_claim.py::test_capability_no_starvation
+tests/test_p0c_claim.py::test_ack_renew_progress_result_flow_and_matrix
+tests/test_p0c_claim.py::test_release_replay_and_max_claims
+tests/test_p0c_claim.py::test_expiry_reclaim_410_and_deadline
+tests/test_p0c_claim.py::test_cancel_flow
+tests/test_p0c_claim.py::test_long_poll_and_rate_limit
+tests/test_p0c_claim.py::test_audit_outbox_written
+tests/test_p0c_postgres.py::test_pg_p0c_migration_and_scenarios
+tests/test_pg12_crash_recovery.py::test_pg12_sigkill_before_commit_then_restart_delivers_once
+tests/test_postgres_integration.py::test_pg_is_really_postgres
+tests/test_postgres_integration.py::test_pg_tables_and_columns_match_models
+tests/test_postgres_integration.py::test_pg_registry_crud_and_audit
+tests/test_postgres_integration.py::test_pg_unique_constraint_and_fk_cascade
+tests/test_postgres_integration.py::test_pg_manual_handoff_store_roundtrip
+tests/test_postgres_integration.py::test_pg_migration_003_turns_dispatches_lifecycle
+tests/test_postgres_integration.py::test_pg_migration_002_task_tables_lifecycle
+tests/test_postgres_integration.py::test_guard_rejects_non_test_database_name
+tests/test_postgres_integration.py::test_guard_rejects_without_explicit_confirmation
+tests/test_postgres_integration.py::test_guard_accepts_confirmed_test_database
+tests/test_postgres_integration.py::test_guard_error_contains_no_credential_material
+tests/test_postgres_integration.py::test_db_name_extraction_only_returns_name
+tests/test_postgres_integration.py::test_db_name_extraction_malformed_url_returns_empty
+tests/test_postgres_integration.py::test_pg_concurrent_dispatch_single_submit
+tests/test_postgres_integration.py::test_pg_takeover_race_stale_worker_rejected
+tests/test_postgres_integration.py::test_pg_token_rejections
+tests/test_postgres_integration.py::test_pg_no_row_lock_held_during_remote_call
+tests/test_postgres_integration.py::test_pg_turn_isolation_concurrent
+tests/test_postgres_integration.py::test_pg_lock_renew_and_steal_race
+tests/test_postgres_integration.py::test_pg_waiting_holder_steal_guard
+tests/test_queue_worker.py::test_inmemory_queue_roundtrip
+tests/test_queue_worker.py::test_redis_streams_queue_with_fake_client
+tests/test_queue_worker.py::test_worker_processes_task_to_success
+tests/test_queue_worker.py::test_worker_missing_task
+tests/test_r11_faults.py::test_crash_after_submit_before_record_update
+tests/test_r11_faults.py::test_commit_failure_before_external_call
+tests/test_r11_faults.py::test_two_sessions_one_intent
+tests/test_r11_faults.py::test_completed_record_dedupes
+tests/test_r11_faults.py::test_stale_worker_write_rejected_after_takeover
+tests/test_r11_faults.py::test_transition_and_note_event_reject_old_token
+tests/test_r11_faults.py::test_expired_lease_untaken_still_rejects
+tests/test_r11_faults.py::test_verification_state_derivation
+tests/test_r11_faults.py::test_parent_never_upgrades_mixed_verification
+tests/test_r11_faults.py::test_verification_strict_prefix_and_method
+tests/test_r11_faults.py::test_fencing_fail_closed_on_db_failure
+tests/test_r11_faults.py::test_stale_collect_result_write_rejected
+tests/test_r1_regressions.py::test_rebuilt_adapter_recovers_turn
+tests/test_r1_regressions.py::test_submit_timeout_persists_unknown_and_blocks_resend
+tests/test_r1_regressions.py::test_in_flight_events_attributed
+tests/test_r1_regressions.py::test_disordered_and_missing_timestamps
+tests/test_r1_regressions.py::test_pagination_consistency
+tests/test_r1_regressions.py::test_double_dispatch_submits_once
+tests/test_r1_regressions.py::test_two_workers_one_submitter
+tests/test_r1_regressions.py::test_expired_lease_rejects_old_worker
+tests/test_r1_regressions.py::test_no_token_write_cannot_bypass_lease
+tests/test_r1_regressions.py::test_coordinator_running_child_not_failed
+tests/test_r1_regressions.py::test_coordinator_run_reentry_no_redispatch
+tests/test_r1_regressions.py::test_degraded_verified_agent_excluded
+tests/test_r1_regressions.py::test_minio_backend_selected_and_used
+tests/test_r1_regressions.py::test_redis_pending_recovery_after_crash
+tests/test_r1_regressions.py::test_ack_policy_safe_points_only
+tests/test_r1_regressions.py::test_worker_failure_does_not_lose_task
+tests/test_r1_regressions.py::test_api_create_enqueues
+tests/test_r1_regressions.py::test_full_chain_provenance_and_hash
+tests/test_r2_lock_lifecycle.py::test_polling_renews_lock_past_original_ttl
+tests/test_r2_lock_lifecycle.py::test_expired_holder_cannot_renew_resurrect
+tests/test_r2_lock_lifecycle.py::test_expired_lock_running_holder_blocks_new_submit
+tests/test_r2_lock_lifecycle.py::test_expired_lock_unknown_holder_blocks_new_submit
+tests/test_r2_lock_lifecycle.py::test_terminal_after_expiry_releases_and_new_task_proceeds
+tests/test_r2_lock_lifecycle.py::test_old_holder_cannot_renew_or_release_new_holders_lock
+tests/test_r2_lock_lifecycle.py::test_restart_recovers_old_task_before_new_submit
+tests/test_r2_lock_lifecycle.py::test_waiting_user_holder_blocks_new_submit_after_expiry
+tests/test_r2_lock_lifecycle.py::test_waiting_external_holder_blocks_new_submit_after_expiry
+tests/test_r2_lock_lifecycle.py::test_continue_recovers_own_conversation_after_expiry
+tests/test_r2_lock_lifecycle.py::test_waiting_holder_terminal_frees_lock
+tests/test_r2_turn_isolation.py::test_store_marks_are_turn_addressed
+tests/test_r2_turn_isolation.py::test_busy_serialization_and_result_isolation
+tests/test_r2_turn_isolation.py::test_rebuild_recovers_each_tasks_turn
+tests/test_r2_turn_isolation.py::test_expired_lock_takeover_only_after_terminal
+tests/test_r2_worker_queue.py::test_inmemory_queue_drives_running_task_to_completion
+tests/test_r2_worker_queue.py::test_restart_recovery_picks_up_active_task
+tests/test_r2_worker_queue.py::test_recovery_ignores_waiting_and_terminal
+tests/test_registry.py::test_register_starts_unverified
+tests/test_registry.py::test_register_duplicate_rejected
+tests/test_registry.py::test_update_bumps_revision
+tests/test_registry.py::test_disable_and_revoke
+tests/test_registry.py::test_invalid_status_rejected
+tests/test_registry.py::test_capabilities_replace
+tests/test_registry.py::test_seed_agents_all_unverified
+tests/test_registry.py::test_manifest_schema_validation
+tests/test_sdk_contract.py::test_outcome_unknown_in_unified_vocabulary
+tests/test_sdk_contract.py::test_submit_result_serializes_like_api_layer
+tests/test_sdk_contract.py::test_existing_adapters_unchanged_by_contract_extension
+tests/test_secret_ref.py::test_validator_accepts_references[env:CUE_API_KEY]
+tests/test_secret_ref.py::test_validator_accepts_references[env:_PRIVATE_1]
+tests/test_secret_ref.py::test_validator_accepts_references[env:A]
+tests/test_secret_ref.py::test_validator_accepts_references[vault://amos/agents/cue/api-key]
+tests/test_secret_ref.py::test_validator_accepts_references[vault://kv/secret-1]
+tests/test_secret_ref.py::test_validator_accepts_references[None]
+tests/test_secret_ref.py::test_validator_rejects_plaintext[sk-live-example-not-a-real-key]
+tests/test_secret_ref.py::test_validator_rejects_plaintext[password123]
+tests/test_secret_ref.py::test_validator_rejects_plaintext[Bearer abcdefghij]
+tests/test_secret_ref.py::test_validator_rejects_plaintext[api_key=xyz123]
+tests/test_secret_ref.py::test_validator_rejects_plaintext[vault:missing-slashes]
+tests/test_secret_ref.py::test_validator_rejects_plaintext[vault://]
+tests/test_secret_ref.py::test_validator_rejects_plaintext[env:]
+tests/test_secret_ref.py::test_validator_rejects_plaintext[env:lowercase]
+tests/test_secret_ref.py::test_validator_rejects_plaintext[env:HAS SPACE]
+tests/test_secret_ref.py::test_validator_rejects_plaintext[vault://has space/x]
+tests/test_secret_ref.py::test_validator_rejects_plaintext[]
+tests/test_secret_ref.py::test_validator_rejects_plaintext[ghp_1234567890abcdef]
+tests/test_secret_ref.py::test_validator_rejects_plaintext[postgres://user:pass@host/db]
+tests/test_secret_ref.py::test_registry_create_rejects_plaintext_and_writes_nothing
+tests/test_secret_ref.py::test_registry_create_accepts_env_and_vault_refs
+tests/test_secret_ref.py::test_registry_update_rejects_plaintext_and_keeps_old_value
+tests/test_secret_ref.py::test_registry_update_accepts_references
+tests/test_secret_ref.py::test_api_create_rejects_plaintext_no_leak_no_record
+tests/test_secret_ref.py::test_api_create_accepts_references
+tests/test_secret_ref.py::test_api_update_rejects_plaintext_no_leak_keeps_old
+tests/test_secret_ref.py::test_api_update_accepts_vault_reference
+tests/test_secret_ref.py::test_original_reproduction_is_fixed
+tests/test_storage_delete.py::test_local_delete_existing_file
+tests/test_storage_delete.py::test_local_delete_missing_file_is_idempotent
+tests/test_storage_delete.py::test_local_delete_rejects_path_escape
+tests/test_storage_delete.py::test_minio_delete_success_statuses[200]
+tests/test_storage_delete.py::test_minio_delete_success_statuses[204]
+tests/test_storage_delete.py::test_minio_delete_404_is_idempotent
+tests/test_storage_delete.py::test_minio_delete_error_status_raises[400]
+tests/test_storage_delete.py::test_minio_delete_error_status_raises[403]
+tests/test_storage_delete.py::test_minio_delete_error_status_raises[500]
+tests/test_storage_delete.py::test_minio_delete_error_status_raises[503]
+tests/test_storage_delete.py::test_artifact_service_delete_local_backend
+tests/test_storage_delete.py::test_artifact_service_delete_minio_backend
+tests/test_storage_delete.py::test_artifact_service_delete_discovered_metadata_only
+tests/test_tasks.py::test_state_machine_legality
+tests/test_tasks.py::test_full_mock_lifecycle
+tests/test_tasks.py::test_mock_failure_lands_failed
+tests/test_tasks.py::test_idempotency_key_dedupes
+tests/test_tasks.py::test_cancel_before_dispatch
+tests/test_tasks.py::test_lease_blocks_second_owner
+tests/test_tasks.py::test_stale_fencing_rejected_on_write
+tests/test_tasks.py::test_outcome_unknown_lands_unknown_not_failed
+
+=============================== warnings summary ===============================
+../../home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+app/api.py:30
+  /tmp/amos-regress-rerun/tests/../app/api.py:30: DeprecationWarning: 
+          on_event is deprecated, use lifespan dependencies instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Dependencies](https://fastapi.tiangolo.com/advanced/lifespan/).
+          
+    @app.on_event("startup")
+
+../../home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/applications.py:5036
+  /home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/applications.py:5036: DeprecationWarning: 
+          on_event is deprecated, use lifespan dependencies instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Dependencies](https://fastapi.tiangolo.com/advanced/lifespan/).
+          
+    return self.router.on_event(event_type)  # ty: ignore[deprecated]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+440 tests collected in 2.71s
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/hatch/workspace/amos-hub-impl/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /tmp/amos-regress-rerun
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.16.0
+collecting ... collected 440 items
+
+tests/test_adapters.py::test_interface_complete PASSED                   [  0%]
+tests/test_adapters.py::test_manual_flow PASSED                          [  0%]
+tests/test_adapters.py::test_manual_authorize_stores_no_credentials PASSED [  0%]
+tests/test_adapters.py::test_mock_flow_and_result_schema PASSED          [  0%]
+tests/test_adapters.py::test_mock_fail_partial_cancel_continue PASSED    [  1%]
+tests/test_adapters.py::test_unsupported_is_standard_not_faked PASSED    [  1%]
+tests/test_alembic_url.py::test_alembic_offline_upgrade_with_percent_encoded_password PASSED [  1%]
+tests/test_alembic_url.py::test_alembic_current_with_percent_encoded_password_offline PASSED [  1%]
+tests/test_api.py::test_health_ready PASSED                              [  2%]
+tests/test_api.py::test_agent_crud_over_http PASSED                      [  2%]
+tests/test_api.py::test_mock_endpoints PASSED                            [  2%]
+tests/test_api.py::test_manual_endpoints PASSED                          [  2%]
+tests/test_api_tasks.py::test_task_endpoints_require_auth PASSED         [  2%]
+tests/test_api_tasks.py::test_task_flow_with_manual_agent PASSED         [  3%]
+tests/test_api_tasks.py::test_task_idempotency_over_http PASSED          [  3%]
+tests/test_api_tasks.py::test_artifact_upload_download_verify PASSED     [  3%]
+tests/test_api_tasks.py::test_coordinator_endpoints PASSED               [  3%]
+tests/test_api_tasks.py::test_audit_and_admin PASSED                     [  4%]
+tests/test_artifacts.py::test_register_bytes_is_verified_with_real_hash PASSED [  4%]
+tests/test_artifacts.py::test_tampered_bytes_fail_verification_and_demote PASSED [  4%]
+tests/test_artifacts.py::test_discovered_is_never_verified PASSED        [  4%]
+tests/test_artifacts.py::test_local_storage_rejects_escape PASSED        [  5%]
+tests/test_artifacts.py::test_minio_roundtrip_with_fake_transport PASSED [  5%]
+tests/test_coordinator.py::test_blocked_agents_registered PASSED         [  5%]
+tests/test_coordinator.py::test_required_blocked_agent_blocks_plan PASSED [  5%]
+tests/test_coordinator.py::test_required_missing_agent_blocks_plan PASSED [  5%]
+tests/test_coordinator.py::test_xiaodou_is_its_own_agent PASSED          [  6%]
+tests/test_coordinator.py::test_cue_seed_binding PASSED                  [  6%]
+tests/test_coordinator.py::test_auto_plan_selects_dispatchable PASSED    [  6%]
+tests/test_coordinator.py::test_end_to_end_mock_run PASSED               [  6%]
+tests/test_coordinator.py::test_required_unverified_agent_blocks PASSED  [  7%]
+tests/test_gateway_audit_fixes.py::test_oversized_mcp_body_413_and_form_413 PASSED [  7%]
+tests/test_gateway_audit_fixes.py::test_oauth_rate_limit_token_revoke_authorize PASSED [  7%]
+tests/test_gateway_audit_fixes.py::test_mcp_revalidates_token_at_dispatch PASSED [  7%]
+tests/test_gateway_audit_fixes.py::test_unregistered_client_ids_do_not_grow_limiter_keys PASSED [  7%]
+tests/test_gateway_audit_fixes.py::test_limiter_key_cap_fail_closed_and_expiry_prunes PASSED [  8%]
+tests/test_gateway_audit_fixes.py::test_registered_client_limit_still_enforced PASSED [  8%]
+tests/test_gateway_audit_fixes.py::test_multi_worker_refused PASSED      [  8%]
+tests/test_gateway_audit_fixes.py::test_revoke_during_body_read_race_401_no_dispatch PASSED [  8%]
+tests/test_gateway_audit_fixes.py::test_workers_undeclared_or_invalid_fail_closed PASSED [  9%]
+tests/test_gateway_audit_fixes.py::test_second_process_gateway_startup_refused PASSED [  9%]
+tests/test_gateway_audit_fixes.py::test_uvicorn_multi_worker_startup_fails PASSED [  9%]
+tests/test_gateway_audit_fixes.py::test_gateway_main_fixed_single_worker_no_override PASSED [  9%]
+tests/test_gateway_audit_fixes.py::test_lock_path_off_optout_refused PASSED [ 10%]
+tests/test_gateway_audit_fixes.py::test_prefork_children_cannot_inherit_lock_or_serve PASSED [ 10%]
+tests/test_gateway_lane_a.py::test_discovery_and_pkce PASSED             [ 10%]
+tests/test_gateway_lane_a.py::test_seven_tools_only_and_admin_rejected PASSED [ 10%]
+tests/test_gateway_lane_a.py::test_all_tools_forward_to_hub PASSED       [ 10%]
+tests/test_gateway_lane_a_rev2.py::test_real_authorize_consent_flow_and_deny PASSED [ 11%]
+tests/test_gateway_lane_a_rev2.py::test_authorize_validation_and_fail_closed PASSED [ 11%]
+tests/test_gateway_lane_a_rev2.py::test_consent_bound_to_subject PASSED  [ 11%]
+tests/test_gateway_lane_a_rev2.py::test_dual_principal_isolation_and_override_stripped PASSED [ 11%]
+tests/test_gateway_lane_a_rev2.py::test_refresh_rotation_and_reuse_revokes_family PASSED [ 12%]
+tests/test_gateway_lane_a_rev2.py::test_persistence_across_restart_and_hash_at_rest PASSED [ 12%]
+tests/test_gateway_lane_a_rev2.py::test_code_single_use_and_pkce_failure_burns_code PASSED [ 12%]
+tests/test_gateway_lane_a_rev2.py::test_mcp_adversarial PASSED           [ 12%]
+tests/test_gateway_lane_a_rev2.py::test_rate_limit_isolation PASSED      [ 12%]
+tests/test_gateway_lane_a_rev3.py::test_readonly_token_cannot_create_or_cancel PASSED [ 13%]
+tests/test_gateway_lane_a_rev3.py::test_cancel_scope_cannot_read_artifacts_and_create_scope_only_creates PASSED [ 13%]
+tests/test_gateway_lane_a_rev3.py::test_missing_and_mismatched_client_id_rejected_both_grants PASSED [ 13%]
+tests/test_gateway_lane_a_rev3.py::test_strict_argument_allowlist_and_types PASSED [ 13%]
+tests/test_gateway_lane_a_rev3.py::test_cross_process_single_use_code PASSED [ 14%]
+tests/test_gateway_lane_a_rev3.py::test_cross_process_single_use_consent PASSED [ 14%]
+tests/test_gateway_lane_a_rev3.py::test_cross_process_refresh_rotation_exactly_one PASSED [ 14%]
+tests/test_gateway_lane_a_rev4.py::test_concurrent_duplicate_refresh_one_winner_family_dead PASSED [ 14%]
+tests/test_gateway_lane_a_rev4.py::test_sequential_refresh_then_replay_kills_replacements PASSED [ 15%]
+tests/test_gateway_lane_a_rev4.py::test_wrong_client_refresh_does_not_burn_or_revoke PASSED [ 15%]
+tests/test_gateway_lane_a_rev4.py::test_revoke_access_kills_refresh_no_resurrection PASSED [ 15%]
+tests/test_gateway_lane_a_rev4.py::test_revoke_refresh_kills_access PASSED [ 15%]
+tests/test_gateway_lane_a_rev4.py::test_revoke_idempotent_unknown_and_family_scoped PASSED [ 15%]
+tests/test_gateway_lane_a_rev4.py::test_refresh_atomic_insert_failure_rolls_back_consumption PASSED [ 16%]
+tests/test_gateway_lane_f.py::test_initialize_assigns_session_and_negotiates PASSED [ 16%]
+tests/test_gateway_lane_f.py::test_session_enforced_and_delete_terminates PASSED [ 16%]
+tests/test_gateway_lane_f.py::test_sse_response_framing_and_replay PASSED [ 16%]
+tests/test_gateway_lane_f.py::test_notifications_202_and_accept_406 PASSED [ 17%]
+tests/test_gateway_lane_f.py::test_origin_and_protocol_version_guards PASSED [ 17%]
+tests/test_gateway_lane_f.py::test_inspector_handshake_sequence PASSED   [ 17%]
+tests/test_gateway_lane_f.py::test_f1_missing_session_or_version_rejected PASSED [ 17%]
+tests/test_gateway_lane_f.py::test_f1_stateless_only_behind_explicit_compat PASSED [ 17%]
+tests/test_gateway_lane_f.py::test_f3_sse_initialize_returns_session_header PASSED [ 18%]
+tests/test_gateway_lane_f.py::test_f2_live_event_after_stream_open PASSED [ 18%]
+tests/test_gateway_lane_g_revoke.py::test_missing_client_id_400_no_revoke PASSED [ 18%]
+tests/test_gateway_lane_g_revoke.py::test_wrong_client_no_revoke_no_leak PASSED [ 18%]
+tests/test_gateway_lane_g_revoke.py::test_cross_client_isolation_and_owner_family_revoke PASSED [ 19%]
+tests/test_gateway_lane_g_revoke.py::test_confidential_missing_credentials_401_no_revoke PASSED [ 19%]
+tests/test_gateway_lane_g_revoke.py::test_confidential_wrong_secret_401_no_revoke PASSED [ 19%]
+tests/test_gateway_lane_g_revoke.py::test_confidential_forged_form_client_id_rejected PASSED [ 19%]
+tests/test_gateway_lane_g_revoke.py::test_confidential_correct_credentials_family_revoke PASSED [ 20%]
+tests/test_gateway_lane_g_revoke.py::test_confidential_cross_client_credentials_no_revoke_no_leak PASSED [ 20%]
+tests/test_gateway_lane_g_revoke.py::test_confidential_token_endpoint_requires_auth PASSED [ 20%]
+tests/test_gateway_lane_g_revoke.py::test_confidential_misconfig_fails_closed PASSED [ 20%]
+tests/test_gateway_lane_g_revoke.py::test_explicit_public_with_secret_hash_fails_closed PASSED [ 20%]
+tests/test_gateway_lane_g_revoke.py::test_explicit_public_without_hash_is_public PASSED [ 21%]
+tests/test_gateway_lane_g_revoke.py::test_undeclared_type_with_hash_is_confidential_and_requires_basic PASSED [ 21%]
+tests/test_integration_validation.py::test_full_chain_gateway_to_hub_to_artifact PASSED [ 21%]
+tests/test_integration_validation.py::test_cancel_and_lease_expiry_paths PASSED [ 21%]
+tests/test_lane_c_identity_security.py::test_rotation_overlap_window_and_scope_preservation PASSED [ 22%]
+tests/test_lane_c_identity_security.py::test_owner_isolation_list_and_artifact_download PASSED [ 22%]
+tests/test_lane_c_identity_security.py::test_audit_fail_closed_matrix PASSED [ 22%]
+tests/test_lane_c_identity_security.py::test_audit_real_table_failure_rolls_back_create PASSED [ 22%]
+tests/test_lane_d_rev4_cas.py::test_cas_promotion_and_conflict PASSED    [ 22%]
+tests/test_lane_d_rev4_cas.py::test_second_writer_downgrade_between_read_and_cas PASSED [ 23%]
+tests/test_lane_d_rev4_cas.py::test_legacy_paths_keep_invariant PASSED   [ 23%]
+tests/test_lane_d_rev4_cas.py::test_dual_process_race_exactly_one_winner PASSED [ 23%]
+tests/test_lane_d_rev5_registry_cas.py::test_legacy_writers_stale_revision_conflict PASSED [ 23%]
+tests/test_lane_d_rev5_registry_cas.py::test_legacy_without_revision_serializes_on_fresh_state PASSED [ 24%]
+tests/test_lane_d_rev5_registry_cas.py::test_dual_process_legacy_stale_vs_cas_sqlite PASSED [ 24%]
+tests/test_lane_d_rev5_registry_cas.py::test_dual_process_legacy_stale_vs_cas_pg16 PASSED [ 24%]
+tests/test_lane_d_rev6_legacy_interleave.py::test_true_legacy_no_revision_vs_cas_sqlite PASSED [ 24%]
+tests/test_lane_d_rev6_legacy_interleave.py::test_true_legacy_no_revision_vs_cas_pg16 PASSED [ 25%]
+tests/test_lane_e_e2e.py::test_r1_normal_artifact_hash_isolation PASSED  [ 25%]
+tests/test_lane_e_e2e.py::test_r2_cancel_three_states PASSED             [ 25%]
+tests/test_lane_e_e2e.py::test_r3_crash_takeover_and_expired_410 PASSED  [ 25%]
+tests/test_m1_fixes.py::test_auth_missing_token_401 PASSED               [ 25%]
+tests/test_m1_fixes.py::test_auth_wrong_token_401 PASSED                 [ 26%]
+tests/test_m1_fixes.py::test_auth_correct_token_succeeds_and_never_leaks PASSED [ 26%]
+tests/test_m1_fixes.py::test_auth_no_configured_token_disables_business_api PASSED [ 26%]
+tests/test_m1_fixes.py::test_auth_placeholder_token_is_not_valid_config PASSED [ 26%]
+tests/test_m1_fixes.py::test_manual_handoff_persists_in_db_and_survives_new_instance PASSED [ 27%]
+tests/test_m1_fixes.py::test_manual_handoff_via_api_is_db_backed PASSED  [ 27%]
+tests/test_m1_fixes.py::test_envelope_missing_completed_at_rejected_no_default PASSED [ 27%]
+tests/test_m1_fixes.py::test_envelope_missing_status_rejected PASSED     [ 27%]
+tests/test_m1_fixes.py::test_envelope_missing_summary_and_fields_rejected PASSED [ 27%]
+tests/test_m1_fixes.py::test_envelope_bad_status_rejected PASSED         [ 28%]
+tests/test_m1_fixes.py::test_envelope_bad_datetime_rejected PASSED       [ 28%]
+tests/test_m1_fixes.py::test_envelope_valid_result_still_accepted_and_schema_valid PASSED [ 28%]
+tests/test_m1_fixes.py::test_manual_api_rejects_invalid_envelope PASSED  [ 28%]
+tests/test_m1_fixes.py::test_revoked_cannot_be_revived_via_status PASSED [ 29%]
+tests/test_m1_fixes.py::test_revoked_cannot_be_revived_via_api PASSED    [ 29%]
+tests/test_m1_fixes.py::test_illegal_adapter_type_on_update_rejected PASSED [ 29%]
+tests/test_m1_fixes.py::test_illegal_capability_direction_rejected PASSED [ 29%]
+tests/test_m1_fixes.py::test_unverified_external_capability_cannot_be_marked_verified PASSED [ 30%]
+tests/test_m1_fixes.py::test_audit_log_written_for_update_status_capabilities PASSED [ 30%]
+tests/test_m1_fixes.py::test_manifest_revalidation_on_update PASSED      [ 30%]
+tests/test_m1_fixes.py::test_mock_cancelled_job_collect_never_succeeded PASSED [ 30%]
+tests/test_m1_fixes.py::test_mock_unknown_ref_not_faked PASSED           [ 30%]
+tests/test_m1_round3.py::test_cancelled_rejects_late_successful_return_dict_store PASSED [ 31%]
+tests/test_m1_round3.py::test_cancelled_rejects_late_return_db_store_and_api PASSED [ 31%]
+tests/test_m1_round3.py::test_returned_cannot_be_overwritten_by_cancel PASSED [ 31%]
+tests/test_m1_round3.py::test_manual_full_transition_matrix_db PASSED    [ 31%]
+tests/test_m1_round3.py::test_mock_cancelled_cannot_continue PASSED      [ 32%]
+tests/test_m1_round3.py::test_mock_succeeded_cannot_continue_or_go_back_to_running PASSED [ 32%]
+tests/test_m1_round3.py::test_mock_failed_and_partial_are_terminal_for_continue PASSED [ 32%]
+tests/test_m1_round3.py::test_mock_running_still_accepts_continue PASSED [ 32%]
+tests/test_m1_round3.py::test_invalid_evidence_url_rejected_on_register PASSED [ 32%]
+tests/test_m1_round3.py::test_invalid_evidence_url_rejected_on_capability_replace PASSED [ 33%]
+tests/test_m1_round3.py::test_verified_requires_valid_evidence_uri PASSED [ 33%]
+tests/test_m1_round3.py::test_valid_manifests_still_pass PASSED          [ 33%]
+tests/test_m1_round3.py::test_compose_injects_admin_token_without_hardcoding PASSED [ 33%]
+tests/test_m1_round3.py::test_readme_documents_admin_token_setup PASSED  [ 34%]
+tests/test_m1_round3.py::test_env_example_placeholder_only PASSED        [ 34%]
+tests/test_m1_round3.py::test_startup_config_check PASSED                [ 34%]
+tests/test_m21dc_e2e.py::test_coordinator_cue_end_to_end PASSED          [ 34%]
+tests/test_m21dc_e2e.py::test_polling_continues_until_terminal PASSED    [ 35%]
+tests/test_m21dc_e2e.py::test_api_formal_path PASSED                     [ 35%]
+tests/test_m21dc_e2e.py::test_adapter_rebuild_recovers_association PASSED [ 35%]
+tests/test_m21dc_e2e.py::test_remote_error_maps_failed PASSED            [ 35%]
+tests/test_m21dc_e2e.py::test_stopped_without_evidence_is_not_success PASSED [ 35%]
+tests/test_m21dc_e2e.py::test_send_5xx_outcome_unknown_never_resubmits PASSED [ 36%]
+tests/test_m21dc_e2e.py::test_result_persists_when_later_update_fails PASSED [ 36%]
+tests/test_m21dc_e2e.py::test_no_credentials_no_fake_health PASSED       [ 36%]
+tests/test_m21dd_real_api.py::test_real_cue_end_to_end SKIPPED (real...) [ 36%]
+tests/test_m21de_credential_security.py::test_missing_env_var_is_a_clear_config_error PASSED [ 37%]
+tests/test_m21de_credential_security.py::test_placeholder_value_is_not_a_credential[CHANGE_ME] PASSED [ 37%]
+tests/test_m21de_credential_security.py::test_placeholder_value_is_not_a_credential[changeme] PASSED [ 37%]
+tests/test_m21de_credential_security.py::test_placeholder_value_is_not_a_credential[change-me] PASSED [ 37%]
+tests/test_m21de_credential_security.py::test_placeholder_value_is_not_a_credential[placeholder] PASSED [ 37%]
+tests/test_m21de_credential_security.py::test_placeholder_value_is_not_a_credential[your-api-key] PASSED [ 38%]
+tests/test_m21de_credential_security.py::test_placeholder_value_is_not_a_credential[your-manus-key-here] PASSED [ 38%]
+tests/test_m21de_credential_security.py::test_placeholder_value_is_not_a_credential[xxxxxxxx] PASSED [ 38%]
+tests/test_m21de_credential_security.py::test_placeholder_value_is_not_a_credential[****] PASSED [ 38%]
+tests/test_m21de_credential_security.py::test_placeholder_value_is_not_a_credential[replace-me] PASSED [ 39%]
+tests/test_m21de_credential_security.py::test_placeholder_value_is_not_a_credential[MANUS_API_KEY] PASSED [ 39%]
+tests/test_m21de_credential_security.py::test_present_fake_value_resolves_and_authenticates PASSED [ 39%]
+tests/test_m21de_credential_security.py::test_auth_error_never_contains_the_credential PASSED [ 39%]
+tests/test_m21de_credential_security.py::test_api_and_worker_adapters_resolve_identically PASSED [ 40%]
+tests/test_m21de_credential_security.py::test_registry_api_response_never_contains_env_value PASSED [ 40%]
+tests/test_m21de_credential_security.py::test_dotenv_is_git_ignored PASSED [ 40%]
+tests/test_m21de_credential_security.py::test_compose_passes_the_same_variable_to_api_and_worker PASSED [ 40%]
+tests/test_m21de_credential_security.py::test_illegal_secret_ref_fails_closed[sk-live-credential-value] PASSED [ 40%]
+tests/test_m21de_credential_security.py::test_illegal_secret_ref_fails_closed[plainstring] PASSED [ 41%]
+tests/test_m21de_credential_security.py::test_illegal_secret_ref_fails_closed[env:lowercase] PASSED [ 41%]
+tests/test_m21de_credential_security.py::test_illegal_secret_ref_fails_closed[env:] PASSED [ 41%]
+tests/test_m21de_credential_security.py::test_illegal_secret_ref_fails_closed[vault://] PASSED [ 41%]
+tests/test_m21de_credential_security.py::test_illegal_secret_ref_fails_closed[vault://has space] PASSED [ 42%]
+tests/test_m21de_credential_security.py::test_illegal_secret_ref_fails_closed[file:///etc/passwd] PASSED [ 42%]
+tests/test_m21de_credential_security.py::test_illegal_secret_ref_fails_closed[MANUS_API_KEY] PASSED [ 42%]
+tests/test_m21de_credential_security.py::test_env_example_contains_no_real_credential_shape PASSED [ 42%]
+tests/test_manus_adapter.py::test_sdk_contract_complete PASSED           [ 42%]
+tests/test_manus_adapter.py::test_authorize_ok PASSED                    [ 43%]
+tests/test_manus_adapter.py::test_authorize_missing_env PASSED           [ 43%]
+tests/test_manus_adapter.py::test_vault_ref_not_faked PASSED             [ 43%]
+tests/test_manus_adapter.py::test_no_secret_ref_and_bad_ref PASSED       [ 43%]
+tests/test_manus_adapter.py::test_health_states PASSED                   [ 44%]
+tests/test_manus_adapter.py::test_discover_agents_filters_persona PASSED [ 44%]
+tests/test_manus_adapter.py::test_check_binding PASSED                   [ 44%]
+tests/test_manus_adapter.py::test_submit_uses_bound_id_only PASSED       [ 44%]
+tests/test_manus_adapter.py::test_unbound_adapter_refuses PASSED         [ 45%]
+tests/test_manus_adapter.py::test_wrong_ref_refused PASSED               [ 45%]
+tests/test_manus_adapter.py::test_full_turn_and_envelope PASSED          [ 45%]
+tests/test_manus_adapter.py::test_running_status_and_collect_not_faked PASSED [ 45%]
+tests/test_manus_adapter.py::test_continue_task PASSED                   [ 45%]
+tests/test_manus_adapter.py::test_cancel PASSED                          [ 46%]
+tests/test_manus_adapter.py::test_cancel_not_running_reports_current PASSED [ 46%]
+tests/test_manus_adapter.py::test_waiting_ask PASSED                     [ 46%]
+tests/test_manus_adapter.py::test_waiting_confirm_blocks_plain_message PASSED [ 46%]
+tests/test_manus_adapter.py::test_waiting_unknown_kind PASSED            [ 47%]
+tests/test_manus_adapter.py::test_unknown_and_deleted_and_error PASSED   [ 47%]
+tests/test_manus_adapter.py::test_stopped_without_evidence_is_unknown PASSED [ 47%]
+tests/test_manus_adapter.py::test_error_message_means_failed PASSED      [ 47%]
+tests/test_manus_adapter.py::test_http_error_mapping PASSED              [ 47%]
+tests/test_manus_adapter.py::test_submit_5xx_is_outcome_unknown PASSED   [ 48%]
+tests/test_manus_adapter.py::test_submit_timeout_is_outcome_unknown_no_retry PASSED [ 48%]
+tests/test_manus_adapter.py::test_read_timeout_raises_transport PASSED   [ 48%]
+tests/test_manus_adapter.py::test_bad_json PASSED                        [ 48%]
+tests/test_manus_adapter.py::test_pagination_in_collect PASSED           [ 49%]
+tests/test_manus_adapter.py::test_attachments_and_key_never_leak PASSED  [ 49%]
+tests/test_manus_adapter.py::test_exceptions_never_contain_key PASSED    [ 49%]
+tests/test_manus_adapter.py::test_no_fake_idempotency PASSED             [ 49%]
+tests/test_manus_adapter.py::test_revoke PASSED                          [ 50%]
+tests/test_manus_adapter.py::test_stopped_assistant_only_is_unknown_and_preserved PASSED [ 50%]
+tests/test_manus_adapter.py::test_stopped_old_turn_events_not_attributed PASSED [ 50%]
+tests/test_manus_adapter.py::test_stopped_finishing_event_without_activity_is_unknown PASSED [ 50%]
+tests/test_manus_adapter.py::test_unknown_event_type_newest_is_unknown PASSED [ 50%]
+tests/test_manus_adapter.py::test_user_stop_event_is_unknown_not_cancelled PASSED [ 51%]
+tests/test_manus_adapter.py::test_no_artifacts_no_warning PASSED         [ 51%]
+tests/test_manus_adapter.py::test_continue_timeout_and_5xx_are_outcome_unknown PASSED [ 51%]
+tests/test_manus_adapter.py::test_continue_errors_keep_their_types PASSED [ 51%]
+tests/test_manus_adapter.py::test_continue_unrecognized_delivery_status PASSED [ 52%]
+tests/test_manus_adapter.py::test_confirm_action_timeout_is_outcome_unknown PASSED [ 52%]
+tests/test_manus_adapter.py::test_confirm_action_rereads_status PASSED   [ 52%]
+tests/test_manus_adapter.py::test_revoke_blocks_requests_and_health PASSED [ 52%]
+tests/test_p0b_identity.py::test_bootstrap_once_and_isolation_idor PASSED [ 52%]
+tests/test_p0b_identity.py::test_expiry_410_revoke_rotate_admin_create_for PASSED [ 53%]
+tests/test_p0b_identity.py::test_muse_lease_artifact_read PASSED         [ 53%]
+tests/test_p0b_identity.py::test_admin_coverage_and_bidirectional_replay_and_old_bypass_closed PASSED [ 53%]
+tests/test_p0b_identity.py::test_scope_minimal_reason_and_rejection_audit PASSED [ 53%]
+tests/test_p0b_identity.py::test_transfer_invalidates_lease PASSED       [ 54%]
+tests/test_p0b_identity.py::test_read_write_scope_separation PASSED      [ 54%]
+tests/test_p0b_postgres.py::test_pg_ephemeral_business_and_migration PASSED [ 54%]
+tests/test_p0b_postgres.py::test_guard_rejects_misleading_name PASSED    [ 54%]
+tests/test_p0c2_artifacts.py::test_basic_claimed_running_download_result PASSED [ 55%]
+tests/test_p0c2_artifacts.py::test_seven_tuple_matrix PASSED             [ 55%]
+tests/test_p0c2_artifacts.py::test_content_matrix PASSED                 [ 55%]
+tests/test_p0c2_artifacts.py::test_idempotency PASSED                    [ 55%]
+tests/test_p0c2_artifacts.py::test_result_reference_and_list_pagination PASSED [ 55%]
+tests/test_p0c2_artifacts.py::test_filename_header_and_corrupt_download PASSED [ 56%]
+tests/test_p0c2_artifacts.py::test_auth_before_body_and_storage_fault PASSED [ 56%]
+tests/test_p0c2_artifacts.py::test_transfer_syncs_owner PASSED           [ 56%]
+tests/test_p0c2_artifacts.py::test_reclaim_orphan_and_fencing PASSED     [ 56%]
+tests/test_p0c2_artifacts.py::test_reclaim_enum_failure_fail_closed PASSED [ 57%]
+tests/test_p0c2_artifacts.py::test_streaming_memory_and_no_legacy_put PASSED [ 57%]
+tests/test_p0c2_artifacts.py::test_minio_multipart_and_reclaim PASSED    [ 57%]
+tests/test_p0c2_artifacts.py::test_50mb_boundary PASSED                  [ 57%]
+tests/test_p0c2_pg_bound.py::test_pg_upload_timeout_audit_bounded_under_lock PASSED [ 57%]
+tests/test_p0c2_pg_bound.py::test_pg_download_timeout_audit_bounded_under_lock PASSED [ 58%]
+tests/test_p0c2_postgres.py::test_pg_p0c2_migration_and_scenarios PASSED [ 58%]
+tests/test_p0c2_rev2.py::test_streaming_json_validator_matches_stdlib PASSED [ 58%]
+tests/test_p0c2_rev2.py::test_check_content_streaming_boundaries PASSED  [ 58%]
+tests/test_p0c2_rev2.py::test_legacy_put_get_zero_calls_all_mime PASSED  [ 59%]
+tests/test_p0c2_rev2.py::test_process_budget_covers_audit_and_commit PASSED [ 59%]
+tests/test_p0c2_rev2.py::test_minio_entity_unicode_referenced_not_candidate PASSED [ 59%]
+tests/test_p0c2_rev2.py::test_minio_object_enum_fail_closed[bad_xml] PASSED [ 59%]
+tests/test_p0c2_rev2.py::test_minio_object_enum_fail_closed[contents_missing_key] PASSED [ 60%]
+tests/test_p0c2_rev2.py::test_minio_object_enum_fail_closed[duplicate_istruncated] PASSED [ 60%]
+tests/test_p0c2_rev2.py::test_minio_object_enum_fail_closed[empty_marker] PASSED [ 60%]
+tests/test_p0c2_rev2.py::test_minio_object_enum_fail_closed[error_document] PASSED [ 60%]
+tests/test_p0c2_rev2.py::test_minio_object_enum_fail_closed[invalid_istruncated] PASSED [ 60%]
+tests/test_p0c2_rev2.py::test_minio_object_enum_fail_closed[keycount_mismatch] PASSED [ 61%]
+tests/test_p0c2_rev2.py::test_minio_object_enum_fail_closed[missing_istruncated] PASSED [ 61%]
+tests/test_p0c2_rev2.py::test_minio_object_enum_fail_closed[missing_marker] PASSED [ 61%]
+tests/test_p0c2_rev2.py::test_minio_multipart_enum_fail_closed[bad_xml] PASSED [ 61%]
+tests/test_p0c2_rev2.py::test_minio_multipart_enum_fail_closed[duplicate_istruncated] PASSED [ 62%]
+tests/test_p0c2_rev2.py::test_minio_multipart_enum_fail_closed[invalid_istruncated] PASSED [ 62%]
+tests/test_p0c2_rev2.py::test_minio_multipart_enum_fail_closed[missing_istruncated] PASSED [ 62%]
+tests/test_p0c2_rev2.py::test_minio_multipart_enum_fail_closed[missing_markers] PASSED [ 62%]
+tests/test_p0c2_rev2.py::test_minio_multipart_enum_fail_closed[missing_upload_marker] PASSED [ 62%]
+tests/test_p0c2_rev2.py::test_minio_multipart_enum_fail_closed[upload_missing_id] PASSED [ 63%]
+tests/test_p0c2_rev2.py::test_minio_nonadvancing_marker_rejected PASSED  [ 63%]
+tests/test_p0c2_rev2.py::test_reclaim_gate_expired_claim_never_starts_external PASSED [ 63%]
+tests/test_p0c2_rev2.py::test_reclaim_gate_b_takeover_before_a_resumes PASSED [ 63%]
+tests/test_p0c2_rev2.py::test_reclaim_gate_short_remaining_renews_then_executes PASSED [ 64%]
+tests/test_p0c2_rev2.py::test_reclaim_heartbeat_loss_propagates_to_main PASSED [ 64%]
+tests/test_p0c2_rev2.py::test_verify_claim_for_external_unit PASSED      [ 64%]
+tests/test_p0c2_rev2.py::test_http_idle_and_slow_drip_and_disconnect_cleanup PASSED [ 64%]
+tests/test_p0c2_rev2.py::test_http_total_deadline_cleanup PASSED         [ 65%]
+tests/test_p0c2_rev2.py::test_http_processing_timeout_cleanup PASSED     [ 65%]
+tests/test_p0c2_rev2.py::test_http_download_send_timeout_and_disconnect_cleanup PASSED [ 65%]
+tests/test_p0c2_rev2.py::test_http_memory_bound_50mb_and_concurrent FAILED [ 65%]
+tests/test_p0c2_rev3.py::test_storage_write_stall_hard_deadline PASSED   [ 65%]
+tests/test_p0c2_rev3.py::test_multipart_parts_share_one_deadline PASSED  [ 66%]
+tests/test_p0c2_rev3.py::test_storage_read_stall_and_trickle_hard_deadline PASSED [ 66%]
+tests/test_p0c2_rev4.py::test_upload_timeout_audit_bounded_under_db_lock PASSED [ 66%]
+tests/test_p0c2_rev4.py::test_download_timeout_audit_bounded_under_db_lock PASSED [ 66%]
+tests/test_p0c2_rev5.py::test_busy_timeout_restored_all_paths PASSED     [ 67%]
+tests/test_p0c2_rev5.py::test_pooled_connection_waits_under_competing_lock_after_upload PASSED [ 67%]
+tests/test_p0c2_rev6.py::test_double_reset_failure_discards_connection PASSED [ 67%]
+tests/test_p0c2_rev6.py::test_double_reset_failure_pending_rollback_discards PASSED [ 67%]
+tests/test_p0c_claim.py::test_claim_basic_idempotent_and_validation PASSED [ 67%]
+tests/test_p0c_claim.py::test_capability_no_starvation PASSED            [ 68%]
+tests/test_p0c_claim.py::test_ack_renew_progress_result_flow_and_matrix PASSED [ 68%]
+tests/test_p0c_claim.py::test_release_replay_and_max_claims PASSED       [ 68%]
+tests/test_p0c_claim.py::test_expiry_reclaim_410_and_deadline PASSED     [ 68%]
+tests/test_p0c_claim.py::test_cancel_flow PASSED                         [ 69%]
+tests/test_p0c_claim.py::test_long_poll_and_rate_limit PASSED            [ 69%]
+tests/test_p0c_claim.py::test_audit_outbox_written PASSED                [ 69%]
+tests/test_p0c_postgres.py::test_pg_p0c_migration_and_scenarios PASSED   [ 69%]
+tests/test_pg12_crash_recovery.py::test_pg12_sigkill_before_commit_then_restart_delivers_once PASSED [ 70%]
+tests/test_postgres_integration.py::test_pg_is_really_postgres PASSED    [ 70%]
+tests/test_postgres_integration.py::test_pg_tables_and_columns_match_models PASSED [ 70%]
+tests/test_postgres_integration.py::test_pg_registry_crud_and_audit PASSED [ 70%]
+tests/test_postgres_integration.py::test_pg_unique_constraint_and_fk_cascade PASSED [ 70%]
+tests/test_postgres_integration.py::test_pg_manual_handoff_store_roundtrip PASSED [ 71%]
+tests/test_postgres_integration.py::test_pg_migration_003_turns_dispatches_lifecycle PASSED [ 71%]
+tests/test_postgres_integration.py::test_pg_migration_002_task_tables_lifecycle PASSED [ 71%]
+tests/test_postgres_integration.py::test_guard_rejects_non_test_database_name PASSED [ 71%]
+tests/test_postgres_integration.py::test_guard_rejects_without_explicit_confirmation PASSED [ 72%]
+tests/test_postgres_integration.py::test_guard_accepts_confirmed_test_database PASSED [ 72%]
+tests/test_postgres_integration.py::test_guard_error_contains_no_credential_material PASSED [ 72%]
+tests/test_postgres_integration.py::test_db_name_extraction_only_returns_name PASSED [ 72%]
+tests/test_postgres_integration.py::test_db_name_extraction_malformed_url_returns_empty PASSED [ 72%]
+tests/test_postgres_integration.py::test_pg_concurrent_dispatch_single_submit PASSED [ 73%]
+tests/test_postgres_integration.py::test_pg_takeover_race_stale_worker_rejected PASSED [ 73%]
+tests/test_postgres_integration.py::test_pg_token_rejections PASSED      [ 73%]
+tests/test_postgres_integration.py::test_pg_no_row_lock_held_during_remote_call PASSED [ 73%]
+tests/test_postgres_integration.py::test_pg_turn_isolation_concurrent PASSED [ 74%]
+tests/test_postgres_integration.py::test_pg_lock_renew_and_steal_race PASSED [ 74%]
+tests/test_postgres_integration.py::test_pg_waiting_holder_steal_guard PASSED [ 74%]
+tests/test_queue_worker.py::test_inmemory_queue_roundtrip PASSED         [ 74%]
+tests/test_queue_worker.py::test_redis_streams_queue_with_fake_client PASSED [ 75%]
+tests/test_queue_worker.py::test_worker_processes_task_to_success PASSED [ 75%]
+tests/test_queue_worker.py::test_worker_missing_task PASSED              [ 75%]
+tests/test_r11_faults.py::test_crash_after_submit_before_record_update PASSED [ 75%]
+tests/test_r11_faults.py::test_commit_failure_before_external_call PASSED [ 75%]
+tests/test_r11_faults.py::test_two_sessions_one_intent PASSED            [ 76%]
+tests/test_r11_faults.py::test_completed_record_dedupes PASSED           [ 76%]
+tests/test_r11_faults.py::test_stale_worker_write_rejected_after_takeover PASSED [ 76%]
+tests/test_r11_faults.py::test_transition_and_note_event_reject_old_token PASSED [ 76%]
+tests/test_r11_faults.py::test_expired_lease_untaken_still_rejects PASSED [ 77%]
+tests/test_r11_faults.py::test_verification_state_derivation PASSED      [ 77%]
+tests/test_r11_faults.py::test_parent_never_upgrades_mixed_verification PASSED [ 77%]
+tests/test_r11_faults.py::test_verification_strict_prefix_and_method PASSED [ 77%]
+tests/test_r11_faults.py::test_fencing_fail_closed_on_db_failure PASSED  [ 77%]
+tests/test_r11_faults.py::test_stale_collect_result_write_rejected PASSED [ 78%]
+tests/test_r1_regressions.py::test_rebuilt_adapter_recovers_turn PASSED  [ 78%]
+tests/test_r1_regressions.py::test_submit_timeout_persists_unknown_and_blocks_resend PASSED [ 78%]
+tests/test_r1_regressions.py::test_in_flight_events_attributed PASSED    [ 78%]
+tests/test_r1_regressions.py::test_disordered_and_missing_timestamps PASSED [ 79%]
+tests/test_r1_regressions.py::test_pagination_consistency PASSED         [ 79%]
+tests/test_r1_regressions.py::test_double_dispatch_submits_once PASSED   [ 79%]
+tests/test_r1_regressions.py::test_two_workers_one_submitter PASSED      [ 79%]
+tests/test_r1_regressions.py::test_expired_lease_rejects_old_worker PASSED [ 80%]
+tests/test_r1_regressions.py::test_no_token_write_cannot_bypass_lease PASSED [ 80%]
+tests/test_r1_regressions.py::test_coordinator_running_child_not_failed PASSED [ 80%]
+tests/test_r1_regressions.py::test_coordinator_run_reentry_no_redispatch PASSED [ 80%]
+tests/test_r1_regressions.py::test_degraded_verified_agent_excluded PASSED [ 80%]
+tests/test_r1_regressions.py::test_minio_backend_selected_and_used PASSED [ 81%]
+tests/test_r1_regressions.py::test_redis_pending_recovery_after_crash PASSED [ 81%]
+tests/test_r1_regressions.py::test_ack_policy_safe_points_only PASSED    [ 81%]
+tests/test_r1_regressions.py::test_worker_failure_does_not_lose_task PASSED [ 81%]
+tests/test_r1_regressions.py::test_api_create_enqueues PASSED            [ 82%]
+tests/test_r1_regressions.py::test_full_chain_provenance_and_hash PASSED [ 82%]
+tests/test_r2_lock_lifecycle.py::test_polling_renews_lock_past_original_ttl PASSED [ 82%]
+tests/test_r2_lock_lifecycle.py::test_expired_holder_cannot_renew_resurrect PASSED [ 82%]
+tests/test_r2_lock_lifecycle.py::test_expired_lock_running_holder_blocks_new_submit PASSED [ 82%]
+tests/test_r2_lock_lifecycle.py::test_expired_lock_unknown_holder_blocks_new_submit PASSED [ 83%]
+tests/test_r2_lock_lifecycle.py::test_terminal_after_expiry_releases_and_new_task_proceeds PASSED [ 83%]
+tests/test_r2_lock_lifecycle.py::test_old_holder_cannot_renew_or_release_new_holders_lock PASSED [ 83%]
+tests/test_r2_lock_lifecycle.py::test_restart_recovers_old_task_before_new_submit PASSED [ 83%]
+tests/test_r2_lock_lifecycle.py::test_waiting_user_holder_blocks_new_submit_after_expiry PASSED [ 84%]
+tests/test_r2_lock_lifecycle.py::test_waiting_external_holder_blocks_new_submit_after_expiry PASSED [ 84%]
+tests/test_r2_lock_lifecycle.py::test_continue_recovers_own_conversation_after_expiry PASSED [ 84%]
+tests/test_r2_lock_lifecycle.py::test_waiting_holder_terminal_frees_lock PASSED [ 84%]
+tests/test_r2_turn_isolation.py::test_store_marks_are_turn_addressed PASSED [ 85%]
+tests/test_r2_turn_isolation.py::test_busy_serialization_and_result_isolation PASSED [ 85%]
+tests/test_r2_turn_isolation.py::test_rebuild_recovers_each_tasks_turn PASSED [ 85%]
+tests/test_r2_turn_isolation.py::test_expired_lock_takeover_only_after_terminal PASSED [ 85%]
+tests/test_r2_worker_queue.py::test_inmemory_queue_drives_running_task_to_completion PASSED [ 85%]
+tests/test_r2_worker_queue.py::test_restart_recovery_picks_up_active_task PASSED [ 86%]
+tests/test_r2_worker_queue.py::test_recovery_ignores_waiting_and_terminal PASSED [ 86%]
+tests/test_registry.py::test_register_starts_unverified PASSED           [ 86%]
+tests/test_registry.py::test_register_duplicate_rejected PASSED          [ 86%]
+tests/test_registry.py::test_update_bumps_revision PASSED                [ 87%]
+tests/test_registry.py::test_disable_and_revoke PASSED                   [ 87%]
+tests/test_registry.py::test_invalid_status_rejected PASSED              [ 87%]
+tests/test_registry.py::test_capabilities_replace PASSED                 [ 87%]
+tests/test_registry.py::test_seed_agents_all_unverified PASSED           [ 87%]
+tests/test_registry.py::test_manifest_schema_validation PASSED           [ 88%]
+tests/test_sdk_contract.py::test_outcome_unknown_in_unified_vocabulary PASSED [ 88%]
+tests/test_sdk_contract.py::test_submit_result_serializes_like_api_layer PASSED [ 88%]
+tests/test_sdk_contract.py::test_existing_adapters_unchanged_by_contract_extension PASSED [ 88%]
+tests/test_secret_ref.py::test_validator_accepts_references[env:CUE_API_KEY] PASSED [ 89%]
+tests/test_secret_ref.py::test_validator_accepts_references[env:_PRIVATE_1] PASSED [ 89%]
+tests/test_secret_ref.py::test_validator_accepts_references[env:A] PASSED [ 89%]
+tests/test_secret_ref.py::test_validator_accepts_references[vault://amos/agents/cue/api-key] PASSED [ 89%]
+tests/test_secret_ref.py::test_validator_accepts_references[vault://kv/secret-1] PASSED [ 90%]
+tests/test_secret_ref.py::test_validator_accepts_references[None] PASSED [ 90%]
+tests/test_secret_ref.py::test_validator_rejects_plaintext[sk-live-example-not-a-real-key] PASSED [ 90%]
+tests/test_secret_ref.py::test_validator_rejects_plaintext[password123] PASSED [ 90%]
+tests/test_secret_ref.py::test_validator_rejects_plaintext[Bearer abcdefghij] PASSED [ 90%]
+tests/test_secret_ref.py::test_validator_rejects_plaintext[api_key=xyz123] PASSED [ 91%]
+tests/test_secret_ref.py::test_validator_rejects_plaintext[vault:missing-slashes] PASSED [ 91%]
+tests/test_secret_ref.py::test_validator_rejects_plaintext[vault://] PASSED [ 91%]
+tests/test_secret_ref.py::test_validator_rejects_plaintext[env:] PASSED  [ 91%]
+tests/test_secret_ref.py::test_validator_rejects_plaintext[env:lowercase] PASSED [ 92%]
+tests/test_secret_ref.py::test_validator_rejects_plaintext[env:HAS SPACE] PASSED [ 92%]
+tests/test_secret_ref.py::test_validator_rejects_plaintext[vault://has space/x] PASSED [ 92%]
+tests/test_secret_ref.py::test_validator_rejects_plaintext[] PASSED      [ 92%]
+tests/test_secret_ref.py::test_validator_rejects_plaintext[ghp_1234567890abcdef] PASSED [ 92%]
+tests/test_secret_ref.py::test_validator_rejects_plaintext[postgres://user:pass@host/db] PASSED [ 93%]
+tests/test_secret_ref.py::test_registry_create_rejects_plaintext_and_writes_nothing PASSED [ 93%]
+tests/test_secret_ref.py::test_registry_create_accepts_env_and_vault_refs PASSED [ 93%]
+tests/test_secret_ref.py::test_registry_update_rejects_plaintext_and_keeps_old_value PASSED [ 93%]
+tests/test_secret_ref.py::test_registry_update_accepts_references PASSED [ 94%]
+tests/test_secret_ref.py::test_api_create_rejects_plaintext_no_leak_no_record PASSED [ 94%]
+tests/test_secret_ref.py::test_api_create_accepts_references PASSED      [ 94%]
+tests/test_secret_ref.py::test_api_update_rejects_plaintext_no_leak_keeps_old PASSED [ 94%]
+tests/test_secret_ref.py::test_api_update_accepts_vault_reference PASSED [ 95%]
+tests/test_secret_ref.py::test_original_reproduction_is_fixed PASSED     [ 95%]
+tests/test_storage_delete.py::test_local_delete_existing_file PASSED     [ 95%]
+tests/test_storage_delete.py::test_local_delete_missing_file_is_idempotent PASSED [ 95%]
+tests/test_storage_delete.py::test_local_delete_rejects_path_escape PASSED [ 95%]
+tests/test_storage_delete.py::test_minio_delete_success_statuses[200] PASSED [ 96%]
+tests/test_storage_delete.py::test_minio_delete_success_statuses[204] PASSED [ 96%]
+tests/test_storage_delete.py::test_minio_delete_404_is_idempotent PASSED [ 96%]
+tests/test_storage_delete.py::test_minio_delete_error_status_raises[400] PASSED [ 96%]
+tests/test_storage_delete.py::test_minio_delete_error_status_raises[403] PASSED [ 97%]
+tests/test_storage_delete.py::test_minio_delete_error_status_raises[500] PASSED [ 97%]
+tests/test_storage_delete.py::test_minio_delete_error_status_raises[503] PASSED [ 97%]
+tests/test_storage_delete.py::test_artifact_service_delete_local_backend PASSED [ 97%]
+tests/test_storage_delete.py::test_artifact_service_delete_minio_backend PASSED [ 97%]
+tests/test_storage_delete.py::test_artifact_service_delete_discovered_metadata_only PASSED [ 98%]
+tests/test_tasks.py::test_state_machine_legality PASSED                  [ 98%]
+tests/test_tasks.py::test_full_mock_lifecycle PASSED                     [ 98%]
+tests/test_tasks.py::test_mock_failure_lands_failed PASSED               [ 98%]
+tests/test_tasks.py::test_idempotency_key_dedupes PASSED                 [ 99%]
+tests/test_tasks.py::test_cancel_before_dispatch PASSED                  [ 99%]
+tests/test_tasks.py::test_lease_blocks_second_owner PASSED               [ 99%]
+tests/test_tasks.py::test_stale_fencing_rejected_on_write PASSED         [ 99%]
+tests/test_tasks.py::test_outcome_unknown_lands_unknown_not_failed PASSED [100%]
+
+=================================== FAILURES ===================================
+__________________ test_http_memory_bound_50mb_and_concurrent __________________
+
+tmp_path = PosixPath('/tmp/amos-regress-rerun/data/rev2-mem-cebf9b7f')
+
+    def test_http_memory_bound_50mb_and_concurrent(tmp_path):
+        # 7x50MB stored + 3x50MB fixtures exceed the 512MB /tmp tmpfs:
+        # keep this test's files on the workspace filesystem (data/ ignored)
+        import shutil
+        base = os.path.join(ROOT, "data", f"rev2-mem-{uuid.uuid4().hex[:8]}")
+        os.makedirs(base)
+        tmp_path = pathlib.Path(base)
+        srv = Server(tmp_path / "srv")
+        try:
+            cg, m1 = srv.principal("chatgpt"), srv.principal("muse")
+            tid, c = srv.claimed(cg, m1)
+            assert srv.upload(tid, c, m1).status_code == 201
+            files = {}
+            for kind, ct in [("json", "application/json"), ("text", "text/plain"),
+                             ("png", "image/png")]:
+                p = tmp_path / f"big-{kind}.bin"; _write_big(p, kind); files[kind] = (p, ct)
+            for kind in ("json", "text", "png"):
+                p, ct = files[kind]
+                before = srv.hwm_kb()
+                r = _stream_upload(srv, tid, c, m1, p, ct)
+>               assert r.status_code == 201, (kind, r.text[:200])
+E               AssertionError: ('text', '{"detail":{"code":"storage_unavailable"}}')
+E               assert 503 == 201
+E                +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests/test_p0c2_rev2.py:724: AssertionError
+----------------------------- Captured stdout call -----------------------------
+50MB json upload server VmHWM delta=5.7MB
+=============================== warnings summary ===============================
+../../home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+app/api.py:30
+  /tmp/amos-regress-rerun/tests/../app/api.py:30: DeprecationWarning: 
+          on_event is deprecated, use lifespan dependencies instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Dependencies](https://fastapi.tiangolo.com/advanced/lifespan/).
+          
+    @app.on_event("startup")
+
+../../home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/applications.py:5036
+  /home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/applications.py:5036: DeprecationWarning: 
+          on_event is deprecated, use lifespan dependencies instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Dependencies](https://fastapi.tiangolo.com/advanced/lifespan/).
+          
+    return self.router.on_event(event_type)  # ty: ignore[deprecated]
+
+tests/test_p0c2_artifacts.py::test_reclaim_orphan_and_fencing
+  /usr/lib/python3.12/multiprocessing/popen_fork.py:66: DeprecationWarning: This process (pid=18886) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+tests/test_p0c2_artifacts.py::test_minio_multipart_and_reclaim
+  /home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:1192: DeprecationWarning: The default datetime adapter is deprecated as of Python 3.12; see the sqlite3 documentation for suggested replacement recipes
+    cursor.execute(statement, parameters)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_p0c2_rev2.py::test_http_memory_bound_50mb_and_concurrent - ...
+======= 1 failed, 438 passed, 1 skipped, 5 warnings in 390.15s (0:06:30) =======
+EXIT=1
