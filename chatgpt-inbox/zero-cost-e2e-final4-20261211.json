@@ -11,12 +11,20 @@
     "REVIEWS/zero-cost-e2e-final3-20261211-r1-run-zero-cost-e2e-final3-20261211-r1-1.md"
   ],
   "requested_at": "2026-12-11T09:54:13Z",
-  "updated_at": "2026-12-11T09:54:13Z",
-  "status": "pending",
-  "run_id": null,
-  "result_ref": null,
-  "review_commit_sha": null,
-  "attempt": 0,
-  "submission": null,
+  "updated_at": "2026-12-11T09:55:21Z",
+  "status": "replied",
+  "run_id": "run-zero-cost-e2e-final4-20261211-r1-1",
+  "result_ref": "REVIEWS/zero-cost-e2e-final4-20261211-r1-run-zero-cost-e2e-final4-20261211-r1-1.md",
+  "review_commit_sha": "68c9eea9856d515d92fda78ca498ec19df654e62",
+  "attempt": 1,
+  "submission": {
+    "phase": "submitted",
+    "attempt_id": "run-zero-cost-e2e-final4-20261211-r1-1",
+    "evidence": {
+      "kind": "ui_confirmed",
+      "at": "2026-12-11T09:55:21Z",
+      "detail": "The final4 review pointer was received as a user message in the current ChatGPT UI conversation; the fixed-SHA review was completed and this REVISE result commit was created. This confirms receipt of the review request only, not that the resident AMOS runner submitted this final4 run_id pointer, cleared the composer, completed generation, or observed a stable reply. The supplied final4 runner/readback exports were captured at 2026-12-11T09:53:42Z, before this pointer's requested_at of 2026-12-11T09:54:13Z, and contain no final4 execution record."
+    }
+  },
   "last_error": null
 }
