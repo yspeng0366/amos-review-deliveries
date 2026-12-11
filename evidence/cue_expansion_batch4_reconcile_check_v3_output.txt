@@ -1,0 +1,15 @@
+input: cue_expansion_batch4_rev5_evidence.json
+map AMOS-OPS-20261212-af986097 child=bed43d150b5d4db895bbc6f3ef114e8e dispatch=bed43d150b5d4db895bbc6f3ef114e8e(completed) turn=d64d340d66be44928e4b875f6aca6f14 request_id=1217f283-6271-4323-b372-0679c6300f99 provider_ref=dTxmctzOmfzDs4dmjLqQ1N window[0]=7SkEwChLjV81sailH1iWD2/stopped@1797010758970 window[-1]=cldxA0TmIyt5G76qgdIhDL/user_message@1797010750450
+map AMOS-OPS-20261212-69584f47 child=8280a8970039464794343983594aff85 dispatch=8280a8970039464794343983594aff85(completed) turn=616e568fd38746609c23171f52fe02eb request_id=68ab2033-2341-4942-ae8f-e609156c978c provider_ref=dTxmctzOmfzDs4dmjLqQ1N window[0]=YNTZWruW0pC4CYKeKoSom6/stopped@1797010833308 window[-1]=dFMZYnDHd7G8wU8KWyaYqf/user_message@1797010824532
+wave1 problems: []
+negative chronological-order: FAIL as required (AMOS-OPS-20261212-af986097 newest-first sequence [('user_message', None), ('status_update', 'running'), ('assistant_message', None), ('status_update', 'stopped')])
+negative missing-stopped: FAIL as required (AMOS-OPS-20261212-af986097 newest-first sequence [('assistant_message', None), ('status_update', 'running'), ('user_message', None)])
+negative stale-stopped: FAIL as required (AMOS-OPS-20261212-af986097 timestamps not strictly decreasing)
+negative cross-ticket-window-swap: FAIL as required (AMOS-OPS-20261212-69584f47 window events before turn marker)
+negative extra-noncompleted-dispatch: FAIL as required (dispatch rows 3 != children 2)
+negative duplicate-request-id: FAIL as required (mapping request_id not unique: ['1217f283-6271-4323-b372-0679c6300f99', '1217f283-6271-4323-b372-0679c6300f99'])
+negative wrong-type-defer-event: FAIL as required (deferred eadcfcee5fab44b5b2d3d1b5a4006d90 typed pairing candidates=0)
+negative mismatched-defer-child: FAIL as required (deferred eadcfcee5fab44b5b2d3d1b5a4006d90 typed pairing candidates=0)
+negative deferred-with-request-id: FAIL as required (deferred eadcfcee5fab44b5b2d3d1b5a4006d90 carries request_id)
+negative extra-delivered-turn: FAIL as required (AMOS-OPS-20261212-af986097 delivered turns = 2)
+{"wave1_pass": true, "negative_controls": 10, "window_order": "newest-first (adapter _sort_events)"}

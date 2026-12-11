@@ -1,0 +1,52 @@
+# manus_cue.py window-order contract excerpt (lines 63-74, 430-444, 498-501, 536-553)
+# impl HEAD ad9f5e4d39813aa7be8c6955cb534ff660bd36bd; file app/adapters/manus_cue.py
+
+63	def _event_ts(ev) -> int | None:
+64	    """Validated event timestamp (ms). Missing/unparseable -> None; such
+65	    events are excluded from completion attribution (conservative)."""
+66	    try:
+67	        return int(ev.get("timestamp"))
+68	    except (TypeError, ValueError):
+69	        return None
+70	
+71	def _sort_events(events: list[dict]) -> list[dict]:
+72	    """Newest first by validated timestamp — never trust API return order.
+73	    Events without a usable timestamp sort last."""
+74	    return sorted(events, key=lambda e: (_event_ts(e) is None, -(_event_ts(e) or 0)))
+430	    def _fetch_messages(self, task_id: str, max_pages: int = 1) -> list[dict]:
+431	        """Newest-first message events, following next_cursor up to
+432	        max_pages. Returns raw event dicts; filtering happens in callers."""
+433	        events: list[dict] = []
+434	        cursor = None
+435	        for _ in range(max_pages):
+436	            params = {"task_id": task_id}
+437	            if cursor:
+438	                params["cursor"] = cursor
+439	            payload = self._request("task.listMessages", params=params)
+440	            events.extend(payload.get("messages") or [])
+441	            cursor = payload.get("next_cursor")
+442	            if not cursor:
+443	                break
+444	        return _sort_events(events)
+498	            marker = self._latest_turn(provider_ref).get("submitted_ms")
+499	            window = ([ev for ev in events
+500	                       if (ts := _event_ts(ev)) is not None and ts >= marker]
+501	                      if marker is not None else [])
+536	            newest = window[0]
+537	            ntype = newest.get("type")
+538	            if ntype == "error_message":
+539	                out["status"] = "failed"
+540	                out["stop_reason"] = "error_message"
+541	                return out
+542	            if ntype == "status_update" and (newest.get("status_update") or {}).get("agent_status") == "stopped":
+543	                stopped_ts = _event_ts(newest)
+544	                running_ts = [_event_ts(e) for e in window[1:]
+545	                              if e.get("type") == "status_update"
+546	                              and (e.get("status_update") or {}).get("agent_status") == "running"]
+547	                # Conservative tie rule (R1): the stop must be STRICTLY
+548	                # later than every running event of this turn; a running
+549	                # event at the same timestamp cannot be ordered before
+550	                # the stop, so the evidence is ambiguous.
+551	                unambiguous = all(stopped_ts > ts for ts in running_ts)
+552	                activity = unambiguous and (bool(running_ts) or any(
+553	                    e.get("type") == "assistant_message" for e in window[1:]))

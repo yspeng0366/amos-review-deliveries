@@ -1,0 +1,185 @@
+{
+ "batch": "cue-expansion-batch4-20261212",
+ "revision": 5,
+ "responds_to": "r4 REVISE 7abff8b5723e7527bac0adda67872dfb1854e6a2 on delivery 454fafd66f29919799e1740cfeb7f014ae19f24a",
+ "db_query": "2026-12-12 read-only transaction (BEGIN TRANSACTION READ ONLY) against production postgres container; no writes, no new dispatch",
+ "adapter_contract": {
+  "impl_head": "ad9f5e4d39813aa7be8c6955cb534ff660bd36bd",
+  "file": "app/adapters/manus_cue.py",
+  "_sort_events": "sorted(events, key=lambda e: (_event_ts(e) is None, -(_event_ts(e) or 0)))  # newest first by validated timestamp; never trust API return order",
+  "_fetch_messages": "collects task.listMessages pages then return _sort_events(events)",
+  "window": "window = [ev for ev in events if ts is not None and ts >= marker]  # filter preserves newest-first order",
+  "newest": "newest = window[0]; stopped check on newest; running/assistant evidence searched in window[1:]; stopped_ts must be strictly greater than every running ts",
+  "provider_raw_order": "not trusted / not used; adapter re-sorts by timestamp descending before any window logic"
+ },
+ "dispatch_schema": "dispatches primary key is task_id (dispatches_pkey); there is no separate dispatch id column, so dispatch_id == child task_id by construction",
+ "mappings": [
+  {
+   "index": 1,
+   "ticket": "AMOS-OPS-20261212-af986097",
+   "parent": "98de12deb18b4280af4d83ab340c700a",
+   "child": "bed43d150b5d4db895bbc6f3ef114e8e",
+   "dispatch_id": "bed43d150b5d4db895bbc6f3ef114e8e",
+   "dispatch_status": "completed",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "delivered_turn_id": "d64d340d66be44928e4b875f6aca6f14",
+   "request_id": "1217f283-6271-4323-b372-0679c6300f99",
+   "request_id_global_turn_count": 1,
+   "submitted_ms": 1797010750081,
+   "ticket_in_child_objective": true,
+   "ticket_in_child_result_summary": true,
+   "other_ticket_in_child_objective": false,
+   "other_ticket_in_child_result_summary": false,
+   "event_counts": {
+    "submitted": 1,
+    "dispatched": 1,
+    "adapter_succeeded": 1,
+    "dispatch_deferred_conversation_busy": 0
+   },
+   "window_newest_first": [
+    {
+     "id": "7SkEwChLjV81sailH1iWD2",
+     "type": "status_update",
+     "agent_status": "stopped",
+     "timestamp_ms": 1797010758970
+    },
+    {
+     "id": "l4dHGIV6qHzO53HS3BcslV",
+     "type": "assistant_message",
+     "agent_status": null,
+     "timestamp_ms": 1797010757433
+    },
+    {
+     "id": "Z9FVSXgxcdxj9aGu5eKuIh",
+     "type": "status_update",
+     "agent_status": "running",
+     "timestamp_ms": 1797010751296
+    },
+    {
+     "id": "cldxA0TmIyt5G76qgdIhDL",
+     "type": "user_message",
+     "agent_status": null,
+     "timestamp_ms": 1797010750450
+    }
+   ]
+  },
+  {
+   "index": 2,
+   "ticket": "AMOS-OPS-20261212-69584f47",
+   "parent": "9dc83bf72166496ca818649ebca883a4",
+   "child": "8280a8970039464794343983594aff85",
+   "dispatch_id": "8280a8970039464794343983594aff85",
+   "dispatch_status": "completed",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "delivered_turn_id": "616e568fd38746609c23171f52fe02eb",
+   "request_id": "68ab2033-2341-4942-ae8f-e609156c978c",
+   "request_id_global_turn_count": 1,
+   "submitted_ms": 1797010823800,
+   "ticket_in_child_objective": true,
+   "ticket_in_child_result_summary": true,
+   "other_ticket_in_child_objective": false,
+   "other_ticket_in_child_result_summary": false,
+   "event_counts": {
+    "submitted": 1,
+    "dispatched": 1,
+    "adapter_succeeded": 1,
+    "dispatch_deferred_conversation_busy": 1
+   },
+   "window_newest_first": [
+    {
+     "id": "YNTZWruW0pC4CYKeKoSom6",
+     "type": "status_update",
+     "agent_status": "stopped",
+     "timestamp_ms": 1797010833308
+    },
+    {
+     "id": "ncfMTkeItJShEB9HXBzvEQ",
+     "type": "assistant_message",
+     "agent_status": null,
+     "timestamp_ms": 1797010831714
+    },
+    {
+     "id": "z5ib7xqKQ79BcwLFFXhxPF",
+     "type": "status_update",
+     "agent_status": "running",
+     "timestamp_ms": 1797010825402
+    },
+    {
+     "id": "dFMZYnDHd7G8wU8KWyaYqf",
+     "type": "user_message",
+     "agent_status": null,
+     "timestamp_ms": 1797010824532
+    }
+   ]
+  }
+ ],
+ "turns_all_for_children": [
+  {
+   "id": "d64d340d66be44928e4b875f6aca6f14",
+   "child": "bed43d150b5d4db895bbc6f3ef114e8e",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "status": "delivered",
+   "submitted_ms": 1797010750081,
+   "detail": {
+    "request_id": "1217f283-6271-4323-b372-0679c6300f99"
+   }
+  },
+  {
+   "id": "eadcfcee5fab44b5b2d3d1b5a4006d90",
+   "child": "8280a8970039464794343983594aff85",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "status": "deferred",
+   "submitted_ms": 1797010758088,
+   "detail": {
+    "reason": "conversation_busy"
+   }
+  },
+  {
+   "id": "616e568fd38746609c23171f52fe02eb",
+   "child": "8280a8970039464794343983594aff85",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "status": "delivered",
+   "submitted_ms": 1797010823800,
+   "detail": {
+    "request_id": "68ab2033-2341-4942-ae8f-e609156c978c"
+   }
+  }
+ ],
+ "dispatches_all_for_children": [
+  {
+   "dispatch_id": "bed43d150b5d4db895bbc6f3ef114e8e",
+   "child": "bed43d150b5d4db895bbc6f3ef114e8e",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "status": "completed"
+  },
+  {
+   "dispatch_id": "8280a8970039464794343983594aff85",
+   "child": "8280a8970039464794343983594aff85",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "status": "completed"
+  }
+ ],
+ "dispatch_counts": {
+  "total_for_two_children": 2,
+  "non_completed_for_two_children": 0
+ },
+ "defer_events": [
+  {
+   "id": "b9a91769d141435ca6e38652d21becae",
+   "child": "8280a8970039464794343983594aff85",
+   "type": "dispatch_deferred_conversation_busy",
+   "at_ms": 1797010758110,
+   "detail": {
+    "agent_id": "cue"
+   }
+  }
+ ],
+ "provider_window_source": "Rev3 evidence provider_window_newest_first_indices_0_to_7 (event ids/timestamps), split per ticket by marker window; user/assistant ids also in ledger provider_scan_final marker_events"
+}
