@@ -7,6 +7,16 @@
 - 边界：仅 Cue 单账号；其他 agent 零派发（plan selected=["cue"]）；不重复注入、不部署候选、不改 schema（alembic 全程 005）；4 个任务均为只读文本产出。
 - 状态口径：4/4 succeeded、三路对账全过、零停步触发；每任务均落 unknown 后经 1 次正式 `POST /coordinator/run/{parent}` 人工续驱收口（生产现行 worker 停驱行为，与首批一致），未盲重派、未新建 plan 重发同一工单。
 
+**r1 处置（Rev2 新增）**：r1 delivery `5b22c0114f4485b2d638cb629b7edd9ff5bf2a63` verdict REVISE
+（review `7ca216fff2bb2fbc15a355f7a5f0a37ce28cfb01`，inbox 回写 `c13defc2a3b7401a7f85d32059edc0abaf65d798` 为 Rev2 基线）。
+逐项接受并更正：①方案 §6「零人工 run」成功标准本批**未满足**——4/4 succeeded 与恰好一次三路对账
+成立，但批次验收不通过，状态 PARTIAL；不据此批准第三批、不增加并发、不宣称 unknown 自动续驱已验证；
+扩围停在当前规模，先部署与生产 schema 兼容的自动续驱修复（连同 006-008 迁移决策）再以新固定 SHA
+提交不依赖人工 run 的验证证据。②观察间隔按事件时间更正（见 §3，不再用统一概数）。
+③确认人身份澄清（见 §1）。④监控失效列为后续批次明确停步条件（见 §4）。
+本 Rev2 仅改报告与 manifest/hashcheck，未再派发、未写生产、未碰凭据；不把本批改记为零人工收口。
+请求按此有界范围裁决。
+
 ## 1. 派发前冻结备份与基线
 
 - 新 DB 冻结备份：`/root/amos-backups/amos-db-cue-batch2-20261211T163006Z.dump`，41588 bytes，mode 0o600，
@@ -18,8 +28,12 @@
   DB 计数 {'tasks': 16, 'dispatches': 6, 'turns': 12, 'delivered': 3, 'succeeded': 8, 'unknown': 0, 'in_flight': 0, 'alembic': '005'}；tasks_by_status ['approval_required|1', 'cancelled|5', 'planned|2', 'succeeded|8']；
   六容器 restart_count 全 0；Manus credits total=1300
   (free=1000, refresh=300)。
-- 每任务派发前 contemporaneous 人工确认记录见 `evidence/cue_expansion_batch2_confirmations.md`
-  （确认人/时间/工单号/摘要，派发前落笔，非事后补造）。
+- 每任务派发前 contemporaneous 确认记录见 `evidence/cue_expansion_batch2_confirmations.md`
+  （确认人/时间/工单号/摘要，派发前落笔，非事后补造）。确认主体澄清（r1 处置）：
+  记录者为执行本批的 MM 子代理 operator，依据用户 2026-12-11 23:52「继续推进」与 23:55 两仓操作同意
+  两项批次级授权，在每任务派发前逐项核对工单号/摘要/限额后落笔；这不是用户逐任务点击确认，
+  不声称独立人工逐任务确认控制已满足——该控制的实际形态为「用户批次授权 + operator 逐任务同期记录」，
+  接受范围据此限定。
 
 ## 2. 四任务结果与三路对账（串行，前一终局+对账全过才派下一）
 
@@ -50,8 +64,13 @@ provider 路全分页扫描工单号恰 user_message×1 + assistant_message×1�
 ## 3. unknown 与人工收口（如实）
 
 每任务 child 首轮 poll 时 provider 未完成，落 `adapter_unknown`，生产现行 worker 停驱冻结；
-观察 60 秒无自动续驱后，先 provider 只读核验（task stopped、工单 user1+assistant1），
+先 provider 只读核验（task stopped、工单 user1+assistant1），
 再走正式 `POST /coordinator/run/{parent}` 续驱 1 次收口至 succeeded。
+unknown 事件至人工 run 发起的准确间隔（r1 更正）：task1 约 55 秒
+（adapter_unknown 00:30:17 CST -> run 00:31:12 CST；该任务因监控脚本事故走恢复路径，
+未执行编排器原定的 60 秒观察窗）、task2 约 95 秒（00:31:57 -> 00:33:32）、
+task3 约 93 秒（00:34:13 -> 00:35:46）、task4 约 88 秒（00:36:35 -> 00:38:03）；
+task2-4 间隔含 60 秒观察窗 + provider 全分页核验耗时，期间 worker 均未自动续驱。
 这验证了修复未部署时的人工收口路径恰好一次成立，但**未验证修复本身**；
 方案 §6「零人工 run」成功标准本批不成立，扩围第三批前应先部署修复（连同 006-008 迁移决策）或继续接受人工收口规模。
 任务1 监控曾因编排脚本查询列类型错误中断一次（派发后、未重派、修复查询后恢复监控并收口），台账 `orchestrator_incident` 如实记录。
@@ -63,6 +82,8 @@ provider 路全分页扫描工单号恰 user_message×1 + assistant_message×1�
 credits 每任务 1300 未变（未跌破 1000、单任务扣费 0）；
 单任务均在 10 分钟内终局；批次 4 任务未超上限、无补派。
 批后计数 {'tasks': 24, 'dispatches': 10, 'turns': 16, 'delivered': 7, 'succeeded': 16, 'unknown': 0, 'in_flight': 0, 'alembic': '005'}（较基线 tasks+8/dispatches+4/turns+4/delivered+4/succeeded+8）。
+后续批次停步条件增补（r1 处置）：派发后监控/可观测性失效（状态查询持续失败、事件链不可读）
+即停批核查，不在失去可观测性时继续派发下一任务；已派任务只 poll/collect 对账不重派。
 
 ## 5. 证据与 manifest
 
