@@ -1,23 +1,31 @@
 {
- "schema_version": "1.1",
- "task_id": "experimental-hark-xiaodou-20261212",
- "delivery_sha": "a9d69c75f4df2847f416545dff11f63c6e4f8202",
- "review_round": 4,
- "artifact_refs": [
-  "parallel/EXPERIMENTAL_HARK_XIAODOU_ADAPTER_REV4.md",
-  "evidence/MANIFEST_EXPERIMENTAL_HARK_XIAODOU_REV4.sha256",
-  "evidence/experimental_unofficial_snapshot.py",
-  "evidence/test_experimental_unofficial_snapshot.py",
-  "evidence/experimental_hark_xiaodou_tests_rev4.txt",
-  "evidence/experimental_hark_xiaodou_rev4_hashcheck.txt"
- ],
- "requested_at": "2026-12-11T18:32:08Z",
- "status": "pending",
- "attempt": 0,
- "run_id": null,
- "result_ref": null,
- "review_commit_sha": null,
- "submission": null,
- "last_error": null,
- "updated_at": "2026-12-11T18:32:08Z"
+  "schema_version": "1.1",
+  "task_id": "experimental-hark-xiaodou-20261212",
+  "delivery_sha": "a9d69c75f4df2847f416545dff11f63c6e4f8202",
+  "review_round": 4,
+  "artifact_refs": [
+    "parallel/EXPERIMENTAL_HARK_XIAODOU_ADAPTER_REV4.md",
+    "evidence/MANIFEST_EXPERIMENTAL_HARK_XIAODOU_REV4.sha256",
+    "evidence/experimental_unofficial_snapshot.py",
+    "evidence/test_experimental_unofficial_snapshot.py",
+    "evidence/experimental_hark_xiaodou_tests_rev4.txt",
+    "evidence/experimental_hark_xiaodou_rev4_hashcheck.txt"
+  ],
+  "requested_at": "2026-12-11T18:32:08Z",
+  "status": "replied",
+  "attempt": 1,
+  "run_id": "run-experimental-hark-xiaodou-20261212-r4-1",
+  "result_ref": "REVIEWS/experimental-hark-xiaodou-20261212-r4-run-experimental-hark-xiaodou-20261212-r4-1.md",
+  "review_commit_sha": "5ea6a44f176aeed20b9f8b9fc7e9ba5150dcfd0e",
+  "submission": {
+    "phase": "submitted",
+    "attempt_id": "run-experimental-hark-xiaodou-20261212-r4-1",
+    "evidence": {
+      "kind": "ui_confirmed",
+      "at": "2026-12-11T18:34:05Z",
+      "detail": "The resident AMOS runner submitted this run_id pointer text into this ChatGPT UI conversation; the composer cleared confirming submission, generation completed with a stable reply, and this review is that reply."
+    }
+  },
+  "last_error": null,
+  "updated_at": "2026-12-11T18:34:05Z"
 }
