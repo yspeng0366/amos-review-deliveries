@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.1",
+  "task_id": "stage3-zero-cost-fault-drill-20261211",
+  "delivery_sha": "2011b6f2024d13e84a1eb7e85db191b3c227c9fe",
+  "review_round": 1,
+  "artifact_refs": [
+    "parallel/STAGE3_ZERO_COST_FAULT_DRILL_REPORT.md",
+    "evidence/MANIFEST_STAGE3.sha256",
+    "evidence/stage3_log_binding.txt",
+    "evidence/stage3_hashcheck.txt",
+    "evidence/stage3_fault_drills.txt",
+    "evidence/stage3_regression.txt"
+  ],
+  "requested_at": "2026-12-11T14:12:41Z",
+  "updated_at": "2026-12-11T14:12:41Z",
+  "status": "pending",
+  "run_id": null,
+  "result_ref": null,
+  "review_commit_sha": null,
+  "attempt": 0,
+  "submission": null,
+  "last_error": null
+}
