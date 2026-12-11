@@ -1,0 +1,3 @@
+PASS  /home/hatch/workspace/goals/amos-multi-agent-hub-and-cue-integration/hidden_files/hark-plan-rev2-dispatch-20261212.md（sha256:1b00fca5ea68，五段齐全、无凭据形态、只读/执行已分开）
+dispatch-gate: PASS，可以发送/落盘
+exit=0
