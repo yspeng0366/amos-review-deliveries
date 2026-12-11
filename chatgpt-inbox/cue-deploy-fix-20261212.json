@@ -1,0 +1,23 @@
+{
+  "artifact_refs": [
+    "parallel/CUE_DEPLOY_FIX_REPORT.md",
+    "evidence/MANIFEST_CUE_DEPLOY_FIX.sha256",
+    "evidence/cue_deploy_fix_task1_ledger.json",
+    "evidence/cue_deploy_fix_task2_ledger.json",
+    "evidence/cue_deploy_fix_tests.txt",
+    "evidence/cue_deploy_fix_hashcheck.txt"
+  ],
+  "attempt": 0,
+  "delivery_sha": "2e45bd8934c63d31216c7fc61521498257261660",
+  "last_error": null,
+  "requested_at": "2026-12-11T16:58:34Z",
+  "result_ref": null,
+  "review_commit_sha": null,
+  "review_round": 1,
+  "run_id": null,
+  "schema_version": "1.1",
+  "status": "pending",
+  "submission": null,
+  "task_id": "cue-deploy-fix-20261212",
+  "updated_at": "2026-12-11T16:58:34Z"
+}
