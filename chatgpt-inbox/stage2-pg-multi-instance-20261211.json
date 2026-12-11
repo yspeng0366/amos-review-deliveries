@@ -5,17 +5,25 @@
     "evidence/stage2_multi_instance.txt",
     "evidence/MANIFEST_STAGE2.sha256"
   ],
-  "attempt": 0,
+  "attempt": 1,
   "delivery_sha": "b4561b3a4799bddaedd8c683d728de8c3382fdf4",
   "last_error": null,
   "requested_at": "2026-12-11T12:50:29Z",
-  "result_ref": null,
-  "review_commit_sha": null,
+  "result_ref": "REVIEWS/stage2-pg-multi-instance-20261211-r1-run-stage2-pg-multi-instance-20261211-r1-1.md",
+  "review_commit_sha": "d4d510b8da896d546900294408ce51dad5fa0d58",
   "review_round": 1,
-  "run_id": null,
+  "run_id": "run-stage2-pg-multi-instance-20261211-r1-1",
   "schema_version": "1.1",
-  "status": "pending",
-  "submission": null,
+  "status": "replied",
+  "submission": {
+    "phase": "submitted",
+    "attempt_id": "run-stage2-pg-multi-instance-20261211-r1-1",
+    "evidence": {
+      "kind": "ui_confirmed",
+      "at": "2026-12-11T13:03:40Z",
+      "detail": "The resident AMOS runner submitted this run_id pointer text into this ChatGPT UI conversation; the composer cleared, confirming submission; generation completed with a stable reply, and this review is that reply."
+    }
+  },
   "task_id": "stage2-pg-multi-instance-20261211",
-  "updated_at": "2026-12-11T13:01:52Z"
+  "updated_at": "2026-12-11T13:03:40Z"
 }
