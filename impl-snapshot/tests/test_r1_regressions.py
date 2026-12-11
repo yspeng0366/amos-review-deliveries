@@ -203,7 +203,7 @@ def _verified_agent(db, agent_id="runner"):
                                               "verified": True, "supports_status": True,
                                               "supports_result": True, "supports_cancel": True,
                                               "evidence_url": "https://example.com/docs"}]})
-    reg.set_status(db, agent_id, "healthy")
+    reg.set_status(db, agent_id, "configured")
 
 def test_coordinator_running_child_not_failed(db):
     _verified_agent(db)
@@ -307,10 +307,16 @@ def test_redis_pending_recovery_after_crash():
 
 def test_ack_policy_safe_points_only():
     for ok in ("succeeded", "partial", "failed", "cancelled", "timed_out",
-               "waiting_user", "waiting_external", "unknown", "missing"):
+               "waiting_user", "waiting_external", "missing"):
         assert is_safe_ack(ok)
     for bad in ("running", "dispatched", "queued", "verifying", "draft"):
         assert not is_safe_ack(bad)
+    # unknown is resumable poll/collect work when it carries a
+    # provider_ref: acking it stranded real Cue tasks (2026-12-11).
+    # Only a proven no-provider_ref unknown is safe-acked (no spin).
+    assert not is_safe_ack("unknown")
+    assert not is_safe_ack("unknown", has_provider_ref=True)
+    assert is_safe_ack("unknown", has_provider_ref=False)
 
 def test_worker_failure_does_not_lose_task(db):
     def boom(aid):

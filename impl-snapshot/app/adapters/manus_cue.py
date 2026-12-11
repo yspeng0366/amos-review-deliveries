@@ -487,6 +487,25 @@ class ManusCueAdapter(BaseAdapter):
                 out["waiting_for_event_id"] = event_id
             return out
         if raw == "stopped":
+            # Stale-stop guard: right after submit, the provider status
+            # can still read "stopped" from the PREVIOUS turn while this
+            # turn's window contains only the user_message we just sent
+            # (no lifecycle/reply event yet). That is a pending turn, not
+            # an unclassified stop — reporting unknown here strands the
+            # task. Only the all-user_message window qualifies: an idle
+            # stop, no in-window events, or any agent activity keeps the
+            # conservative unknown handling below (never succeeded).
+            marker = self._latest_turn(provider_ref).get("submitted_ms")
+            window = ([ev for ev in events
+                       if (ts := _event_ts(ev)) is not None and ts >= marker]
+                      if marker is not None else [])
+            if window and all(ev.get("type") == "user_message" for ev in window):
+                out["status"] = "running"
+                out["stop_reason"] = "turn_pending"
+                out["note"] = ("Provider still reports the previous turn's stopped state; "
+                               "this turn's window holds only the submitted user_message, "
+                               "so the turn is pending, not finished or unknown.")
+                return out
             kind, event_id = self._waiting_kind(events)
             if kind:
                 out["status"] = "waiting_user"
@@ -502,7 +521,6 @@ class ManusCueAdapter(BaseAdapter):
             # (a running lifecycle event or an assistant reply inside the
             # window). An assistant_message alone, brief text, an idle
             # stop, or events from an earlier turn prove nothing.
-            marker = self._latest_turn(provider_ref).get("submitted_ms")
             if marker is None:
                 out["status"] = "unknown"
                 out["stop_reason"] = "stopped_no_turn_context"
@@ -510,8 +528,6 @@ class ManusCueAdapter(BaseAdapter):
                                "marker for it, so no turn outcome can be attributed. "
                                "Not assumed succeeded.")
                 return out
-            window = [ev for ev in events
-                      if (ts := _event_ts(ev)) is not None and ts >= marker]
             if not window:
                 out["status"] = "unknown"
                 out["stop_reason"] = "stopped_unclassified"

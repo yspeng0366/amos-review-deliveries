@@ -1,0 +1,55 @@
+impl_commit=faeb1571a71e0ca803a7bafcff4f91231e15ac6e
+parent_commit=b6ab0bf720b84c61428b1d246c3b38f44ae141df
+python=3.12.3 pytest=9.2.0
+2026-12-11T16:04:14Z
+
+== related suite (58) + ack policy (1) ==
+command: .venv/bin/pytest tests/test_cue_unknown_recovery.py tests/test_manus_adapter.py tests/test_adapters.py tests/test_r2_worker_queue.py tests/test_r1_regressions.py::test_ack_policy_safe_points_only -q
+          
+    return self.router.on_event(event_type)  # ty: ignore[deprecated]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+59 passed, 3 warnings in 7.27s
+EXIT=0
+
+== new tests on parent code (regression validity) ==
+command: pytest tests/test_cue_unknown_recovery.py -q  (parent b6ab0bf worktree + new test file)
+FAILED tests/test_cue_unknown_recovery.py::test_stale_stopped_with_only_user_message_is_turn_pending
+FAILED tests/test_cue_unknown_recovery.py::test_unknown_with_provider_ref_rescheduled_to_completion
+FAILED tests/test_cue_unknown_recovery.py::test_unknown_without_provider_ref_safe_acked_no_spin
+FAILED tests/test_cue_unknown_recovery.py::test_unknown_resume_never_resubmits
+4 failed, 1 passed in 1.78s
+EXIT=1
+
+== full suite on impl commit (rerun 2026-12-12) ==
+command: .venv/bin/pytest tests/ -q
+FAILED tests/test_coordinator.py::test_auto_plan_selects_dispatchable - Asser...
+FAILED tests/test_coordinator.py::test_end_to_end_mock_run - AssertionError: ...
+FAILED tests/test_m1_fixes.py::test_unverified_external_capability_cannot_be_marked_verified
+FAILED tests/test_m1_round3.py::test_valid_manifests_still_pass - app.registr...
+FAILED tests/test_m21dc_e2e.py::test_coordinator_cue_end_to_end - AssertionEr...
+FAILED tests/test_m21dc_e2e.py::test_polling_continues_until_terminal - Index...
+FAILED tests/test_m21dc_e2e.py::test_remote_error_maps_failed - IndexError: l...
+FAILED tests/test_m21dc_e2e.py::test_stopped_without_evidence_is_not_success
+FAILED tests/test_r11_faults.py::test_parent_never_upgrades_mixed_verification
+FAILED tests/test_r1_regressions.py::test_coordinator_run_reentry_no_redispatch
+FAILED tests/test_r1_regressions.py::test_degraded_verified_agent_excluded - ...
+11 failed, 387 passed, 22 skipped, 5 warnings in 160.62s (0:02:40)
+EXIT=1 (11 baseline failures only)
+
+== same 11 on parent commit b6ab0bf (baseline proof) ==
+FAILED tests/test_coordinator.py::test_auto_plan_selects_dispatchable - Asser...
+FAILED tests/test_coordinator.py::test_end_to_end_mock_run - AssertionError: ...
+FAILED tests/test_m1_fixes.py::test_unverified_external_capability_cannot_be_marked_verified
+FAILED tests/test_m1_round3.py::test_valid_manifests_still_pass - app.registr...
+FAILED tests/test_m21dc_e2e.py::test_coordinator_cue_end_to_end - AssertionEr...
+FAILED tests/test_m21dc_e2e.py::test_polling_continues_until_terminal - Index...
+FAILED tests/test_m21dc_e2e.py::test_remote_error_maps_failed - IndexError: l...
+FAILED tests/test_m21dc_e2e.py::test_stopped_without_evidence_is_not_success
+FAILED tests/test_r11_faults.py::test_parent_never_upgrades_mixed_verification
+FAILED tests/test_r1_regressions.py::test_coordinator_run_reentry_no_redispatch
+FAILED tests/test_r1_regressions.py::test_degraded_verified_agent_excluded - ...
+11 failed, 3 warnings in 4.65s
+EXIT=1
+
+note: prior run same day reported 386 passed/22 skipped/12 failed = 11 baseline + 1 flaky; rerun above 387 passed/22 skipped/11 failed (flaky passed). No new failure either run.

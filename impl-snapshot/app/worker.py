@@ -29,7 +29,7 @@ _PROVISIONAL_MARKER_RE = re.compile(
 def is_provisional_marker_task(db, task) -> bool:
     """True only for the strict verification-marker child of a
     configured, not-yet-submit-verified machine agent."""
-    if task.agent_id != "cue" or not _PROVISIONAL_MARKER_RE.fullmatch(task.objective or ""):
+    if not task.agent_id or not _PROVISIONAL_MARKER_RE.fullmatch(task.objective or ""):
         return False
     from .models import Agent, AgentCapability
     agent = db.get(Agent, task.agent_id)
@@ -53,7 +53,14 @@ def process_task(db, task_id: str, owner: str, adapter_factory=None) -> str:
         if task.status in ("draft", "planned", "queued", "approval_required"):
             task = svc.dispatch(task_id, owner, token)
         for _ in range(POLL_ROUNDS):
-            if is_terminal(task.status) or (task.status == "unknown" and not provisional_marker):
+            # unknown WITH a provider_ref is resumable read-only work:
+            # poll/collect can still resolve it and the dispatch record
+            # makes resubmission impossible, so keep driving it. Only an
+            # unknown task with nothing to poll (no provider_ref) stops
+            # here; it is safe-acked by the caller instead of spinning.
+            if is_terminal(task.status) or (
+                    task.status == "unknown" and not provisional_marker
+                    and not task.provider_ref):
                 break
             if task.status in ("waiting_user", "waiting_external") and not provisional_marker:
                 break
@@ -71,20 +78,53 @@ def process_task(db, task_id: str, owner: str, adapter_factory=None) -> str:
         except StaleFencing:
             pass  # lease was taken over; nothing to release
 
-def is_safe_ack(status: str) -> bool:
+def has_provider_ref(db, task_id: str) -> bool | None:
+    """True/False whether the persisted task carries a provider_ref to
+    poll/collect against; None when the task no longer exists."""
+    from .models import Task
+    task = db.get(Task, task_id)
+    if task is None:
+        return None
+    return bool(task.provider_ref)
+
+def is_safe_ack(status: str, has_provider_ref: bool | None = None) -> bool:
     """Ack policy (issue 7): a queue message may be acked only when the
     task has reached a persisted safe point — a terminal state, a
-    waiting state, unknown (dispatch record prevents resubmission), or
-    the task no longer exists. Anything else stays pending for
-    redelivery/claim; a crashed worker never loses a task."""
-    from .models import TASK_TERMINAL
-    return status in set(TASK_TERMINAL) | {"waiting_user", "waiting_external", "unknown", "missing"}
+    waiting state, or the task no longer exists.
 
-RESCHEDULABLE = ("queued", "dispatched", "running", "verifying")
+    `unknown` is NOT a safe point by itself: with a provider_ref (and
+    its dispatch record, which prevents any resubmission) it is
+    resumable read-only poll/collect work and must be rescheduled, not
+    acked away — acking it strands the task until manual intervention.
+    Only an unknown task proven to have NO provider_ref (nothing to
+    poll) is safe-acked, so it cannot spin the queue. Callers must pass
+    has_provider_ref for unknown; without that proof it is not acked."""
+    from .models import TASK_TERMINAL
+    if status == "unknown":
+        return has_provider_ref is False
+    return status in set(TASK_TERMINAL) | {"waiting_user", "waiting_external", "missing"}
+
+RESCHEDULABLE = ("queued", "dispatched", "running", "verifying", "unknown")
 """Statuses a worker cycle may legitimately end in while work remains:
 the task is re-delivered (InMemoryQueue.reschedule with backoff, or
 Redis pending/claim) and driven further — poll/collect only, since the
-dispatch record makes any resubmission impossible."""
+dispatch record makes any resubmission impossible. `unknown` belongs
+here only when it carries a provider_ref; _settle_queue_entry checks
+that before rescheduling and safe-acks the no-ref case instead."""
+
+def _settle_queue_entry(queue, task_id: str, status: str,
+                        ref: bool | None) -> str | None:
+    """Ack at a persisted safe point, else reschedule unfinished work.
+    Returns "acked", "rescheduled", or None (left pending for queue
+    recovery). An unknown task with a provider_ref is rescheduled for
+    further read-only poll/collect; without one it is safe-acked."""
+    if is_safe_ack(status, has_provider_ref=ref):
+        queue.ack(task_id)
+        return "acked"
+    if status in RESCHEDULABLE and hasattr(queue, "reschedule"):
+        queue.reschedule(task_id)
+        return "rescheduled"
+    return None
 
 def requeue_dispatchable(db) -> int:
     """Startup recovery: tasks persisted in the DB but not being driven
@@ -144,19 +184,20 @@ def drive_queue(db_factory, queue, owner: str, adapter_factory=None,
             continue
         idle = 0
         db = db_factory()
+        ref = None
         try:
             status = process_task(db, task_id, owner, adapter_factory=adapter_factory)
+            ref = has_provider_ref(db, task_id)
         except Exception:
             status = "error"  # not acked, not rescheduled by hand: queue recovery owns it
         finally:
             db.close()
         stats["processed"] += 1
         stats["statuses"][task_id] = status
-        if is_safe_ack(status):
-            queue.ack(task_id)
+        settled = _settle_queue_entry(queue, task_id, status, ref)
+        if settled == "acked":
             stats["acked"] += 1
-        elif status in RESCHEDULABLE and hasattr(queue, "reschedule"):
-            queue.reschedule(task_id)
+        elif settled == "rescheduled":
             stats["rescheduled"] += 1
     return stats
 
@@ -177,10 +218,8 @@ def main():  # pragma: no cover - runtime entry point
                 db = SessionLocal()
                 try:
                     status = process_task(db, task_id, owner)
-                    if is_safe_ack(status):
-                        q.ack(task_id)
-                    elif status in RESCHEDULABLE and hasattr(q, "reschedule"):
-                        q.reschedule(task_id)
+                    _settle_queue_entry(q, task_id, status,
+                                        has_provider_ref(db, task_id))
                 except Exception:
                     pass  # not acked: stays pending for the next claim cycle
                 finally:
@@ -191,10 +230,10 @@ def main():  # pragma: no cover - runtime entry point
         db = SessionLocal()
         try:
             status = process_task(db, task_id, owner)
-            if is_safe_ack(status):
-                q.ack(task_id)  # ack ONLY at a persisted safe point (issue 7)
-            elif status in RESCHEDULABLE and hasattr(q, "reschedule"):
-                q.reschedule(task_id)  # unfinished: the queue redelivers it (R2)
+            # ack ONLY at a persisted safe point (issue 7); unfinished
+            # (incl. unknown with a provider_ref) is redelivered (R2)
+            _settle_queue_entry(q, task_id, status,
+                                has_provider_ref(db, task_id))
         except Exception:
             pass  # not acked: pending recovery will redeliver it
         finally:
