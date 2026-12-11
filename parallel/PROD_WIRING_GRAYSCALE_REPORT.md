@@ -26,6 +26,34 @@ r1 基线 HEAD `2bd5be7dbfaffaf3f213c4d93d4a508777bd68e7`；Rev2 基线 HEAD（r
 状态口径：灰度三步实测完成（下文逐项证据）；观察项 1 条（§3 unknown 需人工 coordinator/run
 收尾）如实保留，未声称生产常态接线就绪，整体仍 PARTIAL（见 §6）。
 
+**r2 处置（Rev3 新增）**：r2 delivery `22f3a53da12cc233c6dc3ec0a0bd47191a7367a8` verdict
+REVISE（review commit `660ec05`，inbox 回写 `d04da7dfe749a312ab62fb720b54a87ebf01f1af` 为
+Rev3 基线），授权阻塞已关闭，余 R2-1~R2-4 证据补齐项。Rev3 逐项处置（全程只读/影子，
+未再派发、未写生产、未碰凭据）：
+- R2-1 回滚点可复现：新增 `evidence/prod_wiring_grayscale_rollback_point.txt`——六容器
+  container ID / 不可变 image ID（digest）/ 挂载卷 / 本机保留镜像清单（image ID 与运行容器
+  一致）/ compose 快照哈希 / DB 备份复核哈希；恢复演练已在隔离影子副本完成（见 R2-2），
+  生产未恢复。限制如实：api/worker 为本机自建镜像、无仓外导出，回滚依赖本机镜像保留。
+- R2-2 影子验证：新增 `evidence/prod_wiring_grayscale_shadow.txt`——生产代码副本
+  （app/api.py sha256 与生产一致）+ DB 备份副本恢复进隔离 PG（pg_restore exit 0，
+  alembic 005、11 表、cue healthy rev6 submit verified、计数 15|14|5|11 与快照一致）；
+  全套回归（生产 tests/）**261 passed, 1 skipped, EXIT=0**；Stage2 矩阵对生产代码
+  **21 passed, 4 failed**——4 失败均为候选代码独有功能在生产缺失（迁移 006/007、
+  audit_outbox），非生产 schema 不兼容；test_p0c2_pg_bound 因依赖候选新模型类
+  （ArtifactReclaimOp）未纳入，如实排除。影子期生产写入 = 0（副本在本地隔离实例，
+  用完删除）。
+- R2-3 首批人工确认：确认链为所有者 2026-12-11 23:16 Asia/Shanghai（15:16 UTC）指令
+  「授权生产接线灰度」→ 执行简报在派发前（15:19:45 UTC POST /coordinator/plan 之前）
+  明确限额「仅 Cue、首批 1 个真实任务、异常立即停」→ step3 证据文件头同期记录该限额。
+  如实声明：不存在独立的逐任务人工点击确认记录，确认即上述所有者指令 + 派发前限额简报，
+  绑定本轮唯一任务 parent `07234860d4474912b9714af85b5e43f4` / child
+  `da79d6435b034e3ebfcce1375c248e98` 与 1 任务上限（已用满，未再派发）。
+- R2-4 游标链对账：新增 `evidence/prod_wiring_grayscale_cursor_chain.json`——只读重拉
+  provider task.listMessages 全分页 13 页、618 事件去重 618、末页 has_more=false、
+  相邻页游标哈希链相等、工单号 AMOS-OPS-20261211-8c3a378f 事件恰 2
+  （user_message fWNeHYqdHg2DCIkUOnkMKA ×1 + assistant_message oWzhieBpBO0FpOdna0m1Hl ×1），
+  无正文/URL 入档。
+
 ## 1. 冻结与备份（§5 步 1，回滚点先行）
 
 证据：`evidence/prod_wiring_grayscale_step12.md`（2026-12-11 15:17 UTC 快照，15:17:49 UTC 备份）。
@@ -46,7 +74,8 @@ r1 基线 HEAD `2bd5be7dbfaffaf3f213c4d93d4a508777bd68e7`；Rev2 基线 HEAD（r
   38094 bytes，sha256=`ae74f9c6ef13847d5023d07e4719e278afa471766195b47eec859d3f36b0c266`，
   mode=600（目录 700），`pg_dump -Fc --no-owner --no-privileges`；
   `pg_restore --list` 可解析（TOC Entries=45，TABLE DATA 11 条对应 11 张表）。
-  **未做恢复演练**（避免写生产），如实声明。
+  灰度当步未做恢复演练；Rev3 已在隔离影子副本完成恢复演练（pg_restore exit 0，
+  见 r2 处置 R2-2），生产未恢复/未写。
 - Rev14 追认补丁清单在位核对：现行已打补丁 6 文件（app/api.py、registry.py、schemas.py、
   coordinator.py、worker.py、task_state.py，2026-12-11 mtime，sha256 逐项见证据文件），
   对应 .bak 回滚备份件全部在位，另 `review/git-diff.patch`（4404B）在位。
@@ -67,11 +96,12 @@ r1 基线 HEAD `2bd5be7dbfaffaf3f213c4d93d4a508777bd68e7`；Rev2 基线 HEAD（r
   与 registry 读回字段对齐，未发现结构性不兼容。
 - 行数快照：agents=15，agent_capabilities=26，tasks=14，dispatches=5，adapter_turns=11，
   audit_log=42，task_events=317，artifacts=0，manual_handoffs=0。
-- 回归口径（如实）：本步**未重跑**全套回归；引用 Stage4 隔离验证 305 passed
-  （原始输出 `evidence/stage4_regression.txt`，candidate
-  `f0a6fc576d544e3cc8bf596ab0fee6735e45c70c`），生产 schema 与该验证所依赖的
-  注册表/任务状态字段兼容。R-1 并发 flake（database is locked）本轮未复现（未重跑，
-  不声称已排除）。
+- 回归口径（Rev3 更新）：灰度当步未重跑；Rev3 已补影子验证
+  （`evidence/prod_wiring_grayscale_shadow.txt`）：DB 备份副本恢复进隔离 PG 核验通过，
+  生产代码全套回归 261 passed/1 skipped EXIT=0，Stage2 矩阵 21 passed/4 failed
+  （失败均为候选迁移 006/007 与 audit_outbox 在生产 005 代码缺失，见 r2 处置）。
+  Stage4 305 passed 仍为引用基线（`evidence/stage4_regression.txt`）。
+  R-1 并发 flake 本轮影子回归未复现。
 
 ## 3. 单 agent 灰度（§5 步 3，仅 Cue，真实任务非 marker）
 
@@ -128,21 +158,24 @@ r1 基线 HEAD `2bd5be7dbfaffaf3f213c4d93d4a508777bd68e7`；Rev2 基线 HEAD（r
 
 - 本报告只声称 Cue 单账号灰度三步范围内的实测结果；L4（429 backoff/有效取消/SIGKILL 恢复）、
   L5/Gateway E2E、其他 agent、生产全面就绪/常态接线均未验收、未授权。
-- DB 备份未做恢复演练；全套回归本轮未重跑（引用 Stage4 305 passed）；CI 仍 UNVERIFIED；
-  真实故障注入未声称。
+- DB 备份恢复演练仅在隔离影子副本完成（Rev3），生产未恢复；Stage2 矩阵 4 项候选功能
+  测试在生产代码不适用（见 r2 处置）；CI 仍 UNVERIFIED；真实故障注入未声称。
 - unknown 人工收尾观察项未修复（§3），常态接线前须另行授权修复 + 复审。
 - 扩围/下一步须用户另行明确授权 + 独立任务书 + GPT 复审。
 
 ## 7. 证据与 manifest
 
-- `evidence/MANIFEST_PROD_WIRING_GRAYSCALE.sha256`：4 条，含本报告、step12/step3 证据、
-  引用的 stage4 回归原始输出；`evidence/prod_wiring_grayscale_hashcheck.txt` 记录
-  `sha256sum -c` 全 OK + EXIT=0。
+- `evidence/MANIFEST_PROD_WIRING_GRAYSCALE.sha256`：7 条，含本报告、step12/step3 证据、
+  引用的 stage4 回归原始输出、Rev3 新增回滚点/影子验证/游标链证据；
+  `evidence/prod_wiring_grayscale_hashcheck.txt` 记录 `sha256sum -c` 全 OK + EXIT=0。
 - `evidence/prod_wiring_grayscale_log_binding.txt`：各证据文件哈希与本轮 run
-  （prod-wiring-grayscale-cue-20261211-r2）/基线 commit 绑定（含 manifest 自身哈希），
+  （prod-wiring-grayscale-cue-20261211-r3）/基线 commit 绑定（含 manifest 自身哈希），
   防证据滞后循环。
 - 原始证据文件：`evidence/prod_wiring_grayscale_step12.md`、
-  `evidence/prod_wiring_grayscale_step3.md`、`evidence/stage4_regression.txt`（引用基线）。
+  `evidence/prod_wiring_grayscale_step3.md`、`evidence/stage4_regression.txt`（引用基线）、
+  `evidence/prod_wiring_grayscale_rollback_point.txt`、
+  `evidence/prod_wiring_grayscale_shadow.txt`、
+  `evidence/prod_wiring_grayscale_cursor_chain.json`。
   凭据/原文密钥不入仓，.env 只记指纹。
 - delivery-gate：本轮无代码变更，gate 的 source/test 槽位以本报告与 step3 证据文件声明
   （交付物本身），evidence 槽位为 step12 证据（含引用回归行 305 passed）；

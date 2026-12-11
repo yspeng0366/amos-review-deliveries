@@ -1,0 +1,16 @@
+Rollback point record (read-only docker inspect, 2026-12-11T15:33:25Z, no production writes)
+Host: DediRock VPS, production /opt/amos six containers, all RestartCount=0
+
+amos-amos-api-1 id=d88914d84afcf5f54ca3763b2e38651a65b99adb263a798130281d4ce7b16858 image_id=sha256:9aa1f8bfad05cd2e53725ccf0f27954651e2cb6e3261df1908440101278c0870 image_ref=amos-amos-api mounts=none
+amos-worker-1 id=cc013e741fa44367e2691d4c28b0dfb685182709aac96c5fc025b206e3f766f4 image_id=sha256:153d0427a00207304497d22d3e90b13280b8b4efaa1c233357464229085b4077 image_ref=amos-worker mounts=none
+amos-postgres-1 id=3e452d1ac8bb902ed0263cf8c67e41c873037a800f4868ea2092a4209acff240 image_id=sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a image_ref=postgres:16.16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a mount=volume:amos_postgres_data:/var/lib/postgresql/data
+amos-redis-1 id=912f23f09d8c97217717c352bc4a63b7c4173738aec2eed80bc559dc274b0143 image_id=sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe image_ref=redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe mount=volume:amos_redis_data:/data
+amos-minio-1 id=4795c7fa1480644c9a401a731aced8d38763614f65625205062d5b0cca010027 image_id=sha256:03a0c8c46c8d171499b7a7765aaea4e868b1efa6c2706b792f863ceffcf3a293 image_ref=pgsty/silo:RELEASE.2026-12-07T07-00-00Z@sha256:03a0c8c46c8d171499b7a7765aaea4e868b1efa6c2706b792f863ceffcf3a293 mount=volume:amos_minio_data:/data
+amos-caddy-1 id=85a4c6af86007612e2b2b1226c824236e0c237f6ed900c3924218e5185484f34 image_id=sha256:05d7be1eb161002c57802c6e55758fb833decec4de0ad085a91306d42c7dba41 image_ref=caddy:2.11.9@sha256:05d7be1eb161002c57802c6e55758fb833decec4de0ad085a91306d42c7dba41 mounts=volume:amos_caddy_config:/config,volume:amos_caddy_data:/data,bind:/opt/amos/infra/Caddyfile:/etc/caddy/Caddyfile
+
+Retained images on host (docker images --digests): amos-amos-api:latest id=9aa1f8bfad05, amos-worker:latest id=153d0427a002, postgres id=ce8115080264, redis id=7f7d30b7fdd0, pgsty/silo id=03a0c8c46c8d, caddy id=05d7be1eb161 — image IDs equal running containers' image_id above, i.e. the exact old images are retained locally.
+Volumes present: amos_postgres_data, amos_redis_data, amos_minio_data, amos_caddy_config, amos_caddy_data.
+Compose snapshot: /opt/amos/docker-compose.yml 5749B sha256=1f7c70311de4156e7954185872ab7655a5c694f0dbef82ac369ef0fa76849608 (unchanged since 2026-12-10); .env fingerprint only (sha256 in report §1), no secret values recorded.
+DB backup: /root/amos-backups/amos-db-prod-wiring-step12-20261211T151749Z.dump 38094B mode=600 sha256=ae74f9c6ef13847d5023d07e4719e278afa471766195b47eec859d3f36b0c266 (re-verified 2026-12-11T15:33Z).
+Restore drill: performed on isolated shadow copy only (evidence/prod_wiring_grayscale_shadow.txt: pg_restore exit 0 into isolated PG, alembic 005, 11 tables, cue healthy rev6); production itself was not restored or written.
+Not retained / limitation: api/worker images are locally built (no registry digest beyond local image ID); rollback depends on host-local image retention. No off-host image export was made.
