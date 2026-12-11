@@ -1,0 +1,3 @@
+parallel/CUE_EXPANSION_BATCH4_REMAINING6_PLAN_REV11.md: OK
+evidence/cue_batch4_dispatch_gate_evidence.txt: OK
+evidence/cue_batch4_orchestrator_fixed_list_excerpt.txt: OK

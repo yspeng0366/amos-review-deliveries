@@ -1,0 +1,12 @@
+dispatch-gate draft:
+目标：batch4剩余6详细计划送审，用户02:39授权，PASS后派发零人工对账送审
+只读步：读r8 REVISE、orchestrator任务清单与对账逻辑
+执行步：写Rev9计划清单预算回滚映射commit r9指针push，PASS后新段派发6任务
+边界：计划PASS前不派；Cue单账号硬顶6；零人工；异常停批
+证据：计划manifest hashcheck、派发ledger三路对账、verdict
+
+gate run:
+PASS  /tmp/gate-plan9.md（sha256:2cf40f739b60，五段齐全、无凭据形态、只读/执行已分开）
+dispatch-gate: PASS，可以发送/落盘
+draft sha256:
+2cf40f739b603198f7f5ae9d529a42cf2fa0ebc403a73990db7ec47f431e395d  /tmp/gate-plan9.md
