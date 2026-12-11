@@ -12,7 +12,12 @@ GitHub 轮询成功 ≠ ChatGPT 已唤醒，claimed/submitted ≠ 已完成。
    Muse ↔ 常驻云电脑 watcher ↔ ChatGPT Web UI 的任务索引与状态。
 2. **信封层（自研通道 Rev5，本文第 2 节）**：仓内签名信封/账本/执行端幂等。
 
-## 1. 极简指针合同 v1.0（冻结）
+## 1. 极简指针合同 v1.1（Rev2 A-1 修订，2026-12-11）
+
+v1.1 新增必填 `submission` 可审计提交记录，关闭 A-1：`claimed -> pending`
+必须有显式 not_submitted 证明，仅 `last_error=null` 不再通过。v1.0 指针无
+`submission` 字段、按未知版本 fail closed；在途 v1.0 claimed 一律按
+`SUBMISSION_UNKNOWN` 人工核对，不得退回 pending 自动重发。
 
 机器可读正本：`channel/pointer.schema.json`（声明式）+
 `channel/validate_pointer.py`（可执行式，含跨字段/迁移/重放/凭据排除，
@@ -44,7 +49,7 @@ watcher 扫描 `chatgpt-inbox/*.json`，按 `requested_at` 升序、单任务串
 
 | 字段 | 类型/约束 | 说明 |
 |---|---|---|
-| `schema_version` | const `"1.0"` | 未知版本 fail closed；新增字段须升版本 |
+| `schema_version` | const `"1.1"` | 未知版本 fail closed；新增字段须升版本 |
 | `task_id` | `^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$` | 全局唯一、不可变 |
 | `delivery_sha` | `^[0-9a-f]{40}$` | 完整 commit SHA；分支名/tag/短 SHA 一律拒 |
 | `review_round` | int 1..999 | 同 task 新一轮审查递增 |
@@ -55,7 +60,24 @@ watcher 扫描 `chatgpt-inbox/*.json`，按 `requested_at` 升序、单任务串
 | `result_ref` | null 或 `REVIEWS/*.md` | replied 起必填，此前必须 null |
 | `review_commit_sha` | null 或 40 位小写 hex | 结果所在 commit；replied 起必填 |
 | `attempt` | int 0..5 | 已启动的执行次数；claim 时恰 +1 |
+| `submission` | null（仅首版 pending）或 `{phase,attempt_id,evidence{kind,at,detail}}` 恰三键/三键 | 见下「提交证明」；`attempt_id` 必须 = `run_id`，别 run 的证据不证明本 run |
 | `last_error` | null 或 `{code,message,at,retryable}` 恰四键 | failed 必填；message 1..500 字符，不含凭据/会话内容；code 见 1.6 |
+
+**提交证明（submission phase/attempt evidence，Rev2 A-1）**：每次 attempt
+全程携带可审计记录，phase 与 evidence.kind 一一对应、单调不回退：
+
+| phase | kind | 何时落盘 | 允许 status |
+|---|---|---|---|
+| `not_started` | `claim_checkpoint` | claim 时、任何 UI 交互前 | claimed / failed / pending（退回后携带） |
+| `started` | `submit_started` | 点击发送**前**的 write-ahead 标记（claimed 同状态推进） | 仅 claimed |
+| `submitted` | `ui_confirmed` | UI 确认已接受后 | submitted / replied / committed / failed / pending（重试携带） |
+| `unknown` | `outcome_unknown` | 点击后崩溃/响应丢失、结果不可知 | 仅 failed + `SUBMISSION_UNKNOWN` |
+
+单指针一致性（校验器与 schema 同步）：claimed 起 `submission` 必填非空；
+submitted/replied/committed 必须 `phase=submitted`；pending 首版必须 null、
+attempt≥1 的 pending 必须携带上一 attempt 的记录且 phase 只能
+`not_started|submitted`（`started|unknown` 永不坐在 pending 里招自动重发）；
+`phase=unknown` ⇔ `failed + SUBMISSION_UNKNOWN + retryable=false`。
 
 身份字段 `schema_version/task_id/delivery_sha/review_round/artifact_refs/
 requested_at` 对一个任务版本不可变；交付内容变了 = 新 `review_round`
@@ -72,19 +94,36 @@ credential/private_key/session 等，或值形似 `sk-…`/`ghp_…`/`Bearer …
 pending -> claimed -> submitted -> replied -> committed (终态)
    |          |            |           |
    +----------+------------+-----------+--> failed
-claimed -> pending   仅当可证明从未提交 (租约过期/未发 UI)
+claimed -> pending   仅当 submission.phase=not_started 的 not_submitted
+                     证明存在且原样携带 (见下); 否则 SUBMISSION_UNKNOWN
 failed  -> pending   仅当 last_error.retryable 且 attempt < 5
 ```
 
 - 同状态重写只允许幂等 no-op（run_id/result_ref/review_commit_sha/attempt
-  不变）；其余迁移一律非法，校验器 `validate_transition` 判定。
+  不变）；唯一例外是 claimed 内 `submission.phase` 沿
+  `not_started -> started` 单调推进（发送前 write-ahead 落盘）。phase 永不
+  回退，证明记录永不删除/改写/换绑 attempt；其余迁移一律非法，校验器
+  `validate_transition` 判定。
+- **claimed -> pending 证明门（A-1）**：仅当旧指针带显式可审计
+  not_submitted 证明（`phase=not_started` + `claim_checkpoint` evidence +
+  `attempt_id=run_id`）且证明原样带入 pending，才可退回（典型：点击发送前
+  崩溃、租约过期）。`last_error=null` 不是证明。一旦 phase 进入
+  `started|unknown` 或证明缺失/被改写，结果不可知：唯一出口是
+  `failed + SUBMISSION_UNKNOWN`（phase=unknown、retryable=false），人工核对
+  UI 会话，**不可自动重发**；伪造 retryable=true 也不重开。
+  `claimed -> submitted` 必须先有已落盘的 `started` 标记，再落
+  `submitted`，禁止从 `not_started` 直跳（否则点击后崩溃窗口无证据）。
+  `failed -> pending` 同样拒绝 phase=`started|unknown`、缺证明或
+  `SUBMISSION_UNKNOWN` 的旧指针。
 - **重放不二次执行**：watcher 在 claim 前把去重键持久化记录；同一指针
   无论轮询多少次、watcher 重启后重读，只有首次 `pending` 且键未见过
   才 EXECUTE，其余 SKIP（`decide_action`）。新 round/新 delivery_sha 是
   新任务版本，可执行。
-- **提交结果不明**（UI 已点发送但响应丢失）：`failed` +
-  `SUBMISSION_UNKNOWN`（retryable=false），禁止自动回 pending 重发；
-  人工核对 UI 会话后以新 round 恢复。
+- **提交结果不明**（UI 已点发送但状态未落盘/响应丢失，即 phase=`started`
+  后崩溃或 phase=`unknown`）：`failed` + `SUBMISSION_UNKNOWN`
+  （retryable=false），禁止自动回 pending 重发；人工核对 UI 会话后以新
+  round 恢复。故障三例（发送前崩溃有证明可退 / 发送后未落盘拒绝 /
+  响应丢失拒绝）由 `test_validate_pointer.py` 覆盖。
 - **错误状态恢复**：retryable 失败（登录失效/UI 超时/GitHub 读写失败等）
   经 `failed -> pending -> claimed` 以**新 run_id** 重试，attempt 递增；
   attempt 达 5 或不可重试错误为终局失败，恢复只能新 round/task_id。
@@ -141,8 +180,8 @@ UI 已提交、ChatGPT 已回写都**不**构成完成确认。验证失败 →
 
 ### 1.6 超时与错误分类
 
-超时（冻结值）：轮询间隔 ≤60s；claim 租约 900s（心跳 60s，过期且未提交
-可回 pending）；UI 提交确认 120s；等待可见响应 1800s；单 attempt 总上限
+超时（冻结值）：轮询间隔 ≤60s；claim 租约 900s（心跳 60s，过期且有 not_started
+证明才可回 pending；started/unknown 过期走 SUBMISSION_UNKNOWN）；UI 提交确认 120s；等待可见响应 1800s；单 attempt 总上限
 3600s；`replied` 超 24h 未 committed 告警（不自动改状态）。
 超时一律落 `failed` + 对应错误码，不留悬空 claimed/submitted。
 
@@ -162,8 +201,11 @@ UI 已提交、ChatGPT 已回写都**不**构成完成确认。验证失败 →
 | `WATCHER_OFFLINE` | 是 | watcher 重启，指针保持 pending 不丢任务 |
 | `INTERNAL` | 是 | 查 watcher 日志后重试 |
 
-兼容策略：v1.0 严格模式（未知字段/未知版本拒绝）；未来只允许以升
-`schema_version` 方式加可选字段，旧消费者对新版本 fail closed 而非猜测执行。
+兼容策略：v1.1 严格模式（未知字段/未知版本拒绝）；未来只允许以升
+`schema_version` 方式加字段，旧消费者对新版本 fail closed 而非猜测执行。
+v1.0 -> v1.1 为破坏性升版（新增必填 `submission`）：存量 pending 指针须
+以 v1.1 重写（`submission=null`）；存量 claimed/submitted 无证明记录，
+不得自动迁移或退回 pending，一律人工核对后新 round 恢复。
 
 ## 2. 信封 schema 1.0（自研通道 Rev5，严格）
 

@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.1",
+  "task_id": "ZERO-COST-CONTRACT-20261211",
+  "delivery_sha": "78f4b3c647142db9c82b7a1cd6057a6d926dd623",
+  "review_round": 1,
+  "artifact_refs": [
+    "REVIEWS/ZERO_COST_FORMAL_CHANNEL_TASKBOOK_20261211.md"
+  ],
+  "requested_at": "2026-12-11T07:40:00Z",
+  "status": "claimed",
+  "run_id": "run-20261211-001",
+  "result_ref": null,
+  "review_commit_sha": null,
+  "attempt": 1,
+  "submission": {
+    "phase": "not_started",
+    "attempt_id": "run-20261211-001",
+    "evidence": {
+      "kind": "claim_checkpoint",
+      "at": "2026-12-11T07:41:00Z",
+      "detail": "claim checkpoint persisted before any UI interaction; send not clicked"
+    }
+  },
+  "last_error": null,
+  "updated_at": "2026-12-11T07:41:00Z"
+}

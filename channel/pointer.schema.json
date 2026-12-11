@@ -1,1 +1,407 @@
-{"$id":"amos-review-deliveries/channel/pointer.schema.json","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"allOf":[{"if":{"properties":{"status":{"enum":["claimed","submitted","replied","committed"]}}},"then":{"properties":{"attempt":{"minimum":1},"run_id":{"type":"string"}}}},{"if":{"properties":{"status":{"enum":["pending","claimed","submitted"]}}},"then":{"properties":{"result_ref":{"type":"null"},"review_commit_sha":{"type":"null"}}}},{"if":{"properties":{"status":{"enum":["replied","committed"]}}},"then":{"properties":{"result_ref":{"type":"string"},"review_commit_sha":{"type":"string"}}}},{"if":{"properties":{"status":{"const":"failed"}}},"then":{"properties":{"last_error":{"type":"object"}}}}],"description":"Minimal index/status pointer in chatgpt-inbox/<task_id>.json. Task content lives at delivery_sha; the pointer carries no report body and no credentials. Cross-field, transition and replay rules that JSON Schema cannot express are enforced by channel/validate_pointer.py; both are frozen together in channel/CHANNEL_PROTOCOL.md.","properties":{"artifact_refs":{"description":"Repo-relative allowlisted paths (read at delivery_sha) or https URLs pinned to a full 40-hex SHA on github.com/raw.githubusercontent.com. Allowlist detail: CHANNEL_PROTOCOL.md; enforced by validate_pointer.py.","items":{"maxLength":512,"minLength":1,"type":"string"},"maxItems":32,"minItems":1,"type":"array","uniqueItems":true},"attempt":{"maximum":5,"minimum":0,"type":"integer"},"delivery_sha":{"description":"Full commit SHA of the immutable delivery. Branch names, tags and short SHAs are invalid.","pattern":"^[0-9a-f]{40}$","type":"string"},"last_error":{"additionalProperties":false,"properties":{"at":{"pattern":"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$","type":"string"},"code":{"enum":["SCHEMA_INVALID","SHA_NOT_FOUND","SHA_MISMATCH","PATH_NOT_ALLOWED","POINTER_TOO_LARGE","ARTIFACT_TOO_LARGE","DUPLICATE_TASK","LOGIN_REQUIRED","UI_TIMEOUT","UI_STRUCTURE_CHANGED","SUBMISSION_UNKNOWN","GITHUB_READ_FAILED","GITHUB_WRITE_FAILED","RESULT_MISMATCH","WATCHER_OFFLINE","INTERNAL"]},"message":{"maxLength":500,"minLength":1,"type":"string"},"retryable":{"type":"boolean"}},"required":["code","message","at","retryable"],"type":["object","null"]},"requested_at":{"pattern":"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$","type":"string"},"result_ref":{"maxLength":512,"pattern":"^REVIEWS/[A-Za-z0-9][A-Za-z0-9._-]*\\.md$","type":["string","null"]},"review_commit_sha":{"pattern":"^[0-9a-f]{40}$","type":["string","null"]},"review_round":{"maximum":999,"minimum":1,"type":"integer"},"run_id":{"pattern":"^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$","type":["string","null"]},"schema_version":{"const":"1.0"},"status":{"enum":["pending","claimed","submitted","replied","committed","failed"]},"task_id":{"pattern":"^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$","type":"string"},"updated_at":{"pattern":"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$","type":"string"}},"required":["schema_version","task_id","delivery_sha","review_round","artifact_refs","requested_at","status","run_id","result_ref","review_commit_sha","attempt","last_error","updated_at"],"title":"Zero-cost formal-channel pointer v1.0","type":"object"}
+{
+  "$id": "amos-review-deliveries/channel/pointer.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Zero-cost formal-channel pointer v1.1",
+  "description": "Minimal index/status pointer in chatgpt-inbox/<task_id>.json. Task content lives at delivery_sha; the pointer carries no report body and no credentials. v1.1 (Rev2 A-1) adds the auditable submission record: claimed -> pending requires explicit not_submitted proof (phase=not_started), never last_error=null alone; phase started/unknown or a missing proof must go failed/SUBMISSION_UNKNOWN and never auto-resend. Cross-field, transition and replay rules JSON Schema cannot express are enforced by channel/validate_pointer.py; both are frozen together in channel/CHANNEL_PROTOCOL.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "task_id",
+    "delivery_sha",
+    "review_round",
+    "artifact_refs",
+    "requested_at",
+    "status",
+    "run_id",
+    "result_ref",
+    "review_commit_sha",
+    "attempt",
+    "submission",
+    "last_error",
+    "updated_at"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.1"
+    },
+    "task_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$",
+      "type": "string"
+    },
+    "delivery_sha": {
+      "description": "Full commit SHA of the immutable delivery. Branch names, tags and short SHAs are invalid.",
+      "pattern": "^[0-9a-f]{40}$",
+      "type": "string"
+    },
+    "review_round": {
+      "maximum": 999,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "artifact_refs": {
+      "description": "Repo-relative allowlisted paths (read at delivery_sha) or https URLs pinned to a full 40-hex SHA on github.com/raw.githubusercontent.com. Allowlist detail: CHANNEL_PROTOCOL.md; enforced by validate_pointer.py.",
+      "items": {
+        "maxLength": 512,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 32,
+      "minItems": 1,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "requested_at": {
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "pending",
+        "claimed",
+        "submitted",
+        "replied",
+        "committed",
+        "failed"
+      ]
+    },
+    "run_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "result_ref": {
+      "maxLength": 512,
+      "pattern": "^REVIEWS/[A-Za-z0-9][A-Za-z0-9._-]*\\.md$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "review_commit_sha": {
+      "pattern": "^[0-9a-f]{40}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "attempt": {
+      "maximum": 5,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "submission": {
+      "description": "Auditable submission record for the current/last attempt; null only before the first claim. phase=not_started (claim_checkpoint evidence, persisted at claim before any UI interaction) is the only not_submitted proof that may return claimed -> pending. phase=started is the write-ahead marker persisted immediately before clicking send. phase=submitted requires UI confirmation. phase=unknown is valid only as failed/SUBMISSION_UNKNOWN (retryable=false, manual UI check, no auto-resend). attempt_id must equal run_id (validator-enforced).",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "attempt_id",
+        "evidence"
+      ],
+      "properties": {
+        "phase": {
+          "enum": [
+            "not_started",
+            "started",
+            "submitted",
+            "unknown"
+          ]
+        },
+        "attempt_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$",
+          "type": "string"
+        },
+        "evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "at",
+            "detail"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "claim_checkpoint",
+                "submit_started",
+                "ui_confirmed",
+                "outcome_unknown"
+              ]
+            },
+            "at": {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$",
+              "type": "string"
+            },
+            "detail": {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "last_error": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$",
+          "type": "string"
+        },
+        "code": {
+          "enum": [
+            "SCHEMA_INVALID",
+            "SHA_NOT_FOUND",
+            "SHA_MISMATCH",
+            "PATH_NOT_ALLOWED",
+            "POINTER_TOO_LARGE",
+            "ARTIFACT_TOO_LARGE",
+            "DUPLICATE_TASK",
+            "LOGIN_REQUIRED",
+            "UI_TIMEOUT",
+            "UI_STRUCTURE_CHANGED",
+            "SUBMISSION_UNKNOWN",
+            "GITHUB_READ_FAILED",
+            "GITHUB_WRITE_FAILED",
+            "RESULT_MISMATCH",
+            "WATCHER_OFFLINE",
+            "INTERNAL"
+          ]
+        },
+        "message": {
+          "maxLength": 500,
+          "minLength": 1,
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "at",
+        "retryable"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "updated_at": {
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$",
+      "type": "string"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "claimed",
+              "submitted",
+              "replied",
+              "committed"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "attempt": {
+            "minimum": 1
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "submission": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "claimed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "submission": {
+            "properties": {
+              "phase": {
+                "enum": [
+                  "not_started",
+                  "started"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "submitted",
+              "replied",
+              "committed"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "submission": {
+            "properties": {
+              "phase": {
+                "const": "submitted"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "pending"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "submission": {
+            "properties": {
+              "phase": {
+                "enum": [
+                  "not_started",
+                  "submitted"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "submission": {
+            "properties": {
+              "phase": {
+                "const": "unknown"
+              }
+            },
+            "required": [
+              "phase"
+            ],
+            "type": "object"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "submission"
+        ]
+      },
+      "then": {
+        "properties": {
+          "status": {
+            "const": "failed"
+          },
+          "last_error": {
+            "properties": {
+              "code": {
+                "const": "SUBMISSION_UNKNOWN"
+              },
+              "retryable": {
+                "const": false
+              }
+            },
+            "required": [
+              "code",
+              "retryable"
+            ],
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "pending",
+              "claimed",
+              "submitted"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result_ref": {
+            "type": "null"
+          },
+          "review_commit_sha": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "replied",
+              "committed"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result_ref": {
+            "type": "string"
+          },
+          "review_commit_sha": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "failed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "last_error": {
+            "type": "object"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "task_id": "ZERO-COST-CONTRACT-20261211",
   "delivery_sha": "78f4b3c647142db9c82b7a1cd6057a6d926dd623",
   "review_round": 1,
@@ -12,6 +12,15 @@
   "result_ref": "REVIEWS/ZERO-COST-CONTRACT-20261211-r1-run-20261211-001.md",
   "review_commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "attempt": 1,
+  "submission": {
+    "phase": "submitted",
+    "attempt_id": "run-20261211-001",
+    "evidence": {
+      "kind": "ui_confirmed",
+      "at": "2026-12-11T07:42:00Z",
+      "detail": "UI accepted the message; confirmation observed"
+    }
+  },
   "last_error": null,
   "updated_at": "2026-12-11T08:10:00Z"
 }
