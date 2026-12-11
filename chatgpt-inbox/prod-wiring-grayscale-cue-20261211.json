@@ -5,17 +5,25 @@
     "evidence/prod_wiring_grayscale_hashcheck.txt",
     "evidence/prod_wiring_grayscale_log_binding.txt"
   ],
-  "attempt": 0,
+  "attempt": 1,
   "delivery_sha": "1c07c316b4635344855cea6771082456ebf51244",
   "last_error": null,
   "requested_at": "2026-12-11T15:49:15Z",
-  "result_ref": null,
-  "review_commit_sha": null,
+  "result_ref": "REVIEWS/prod-wiring-grayscale-cue-20261211-r5-run-prod-wiring-grayscale-cue-20261211-r5-1.md",
+  "review_commit_sha": "752d4ade544e4e51651347e22c1b803db20f73a1",
   "review_round": 5,
-  "run_id": null,
+  "run_id": "run-prod-wiring-grayscale-cue-20261211-r5-1",
   "schema_version": "1.1",
-  "status": "pending",
-  "submission": null,
+  "status": "replied",
+  "submission": {
+    "phase": "submitted",
+    "attempt_id": "run-prod-wiring-grayscale-cue-20261211-r5-1",
+    "evidence": {
+      "kind": "ui_confirmed",
+      "at": "2026-12-11T15:50:18.061Z",
+      "detail": "Resident AMOS runner submitted this run_id pointer text into this ChatGPT UI conversation; the composer cleared confirming submission, and generation completed with a stable review reply."
+    }
+  },
   "task_id": "prod-wiring-grayscale-cue-20261211",
-  "updated_at": "2026-12-11T15:49:15Z"
+  "updated_at": "2026-12-11T15:50:18.061Z"
 }
