@@ -1,0 +1,44 @@
+# Stage 1 — 离线契约与集成加固报告（2026-12-11）
+
+**状态：** PARTIAL（待复审）；非生产、Mock/offline，未改生产、未注入密钥、未部署。
+**基线：** Stage 0 Rev5 PASS（review `5d1df42f15645fefe894d38de11b55f6fd78cc42`），交付前 HEAD `6619536c30443ae029d4d9425bf47358a1d9ff26`。
+**任务书：** `REVIEWS/NEXT_STAGE_TASKBOOK_20261211.md` Stage 1。
+
+## 交付物
+- `orchestration/stage1_integration.py`：只经既有公开接口组合 P1（ContextDeduper 指纹去重 + QuotaSelector 额度感知选号）与 P2（BoundedOrchestrator parallel/review + adapter contract），确定性 fake adapter（MockTransportAdapter 计数包装），无无关重构。
+- `orchestration/test_stage1_integration.py`：56 个合同测试。
+- `orchestration/test_stage1_persistence.py`：41 个持久化 schema 测试（一次性临时库）。
+- `evidence/stage1_tests.txt`：原始 pytest 输出；`evidence/MANIFEST_STAGE1.sha256`：文件哈希清单。
+
+## 组合语义
+每成员在 bounded callable 内顺序执行：cancel/deadline/expiry 门 → quota select_and_reserve → context deliver（reference 不发送）→ fake adapter submit 一次 + poll 至 terminal（每步 validate_transition + 身份核对）→ record_outcome 恰一次 → responder 产出（reviewer 输出原样交 bounded 绑身份/丢畸形）。submit 前最后一道门复查 cancel/deadline/expiry；被 terminalize 的排队成员 callable 不被调用，零 quota/context/provider 副作用（事件表可证）。
+
+幂等：同 key+同 payload（含并发重复）返回缓存零新副作用；同 key 异 payload、task 身份变更、attempt 跳序 conflict fail closed。整轮 retry 不重交已完成成员（缓存回放，指纹变化则拒绝回放也拒绝重交），retryable 成员换号重选。
+
+Fail closed：畸形 plan/bundle/snapshot 全 run 原子 preflight 拒绝；过期零副作用且重放仍拒；超额度/未知额度/stale/混合单位无 unit/cooldown 内 → no_quota 且不交付上下文不调 provider；adapter 畸形快照/身份不符/非法转换/submit 抛错/超 max_polls/submission_unknown → quota 记 submission_unknown、保留互斥、不换号不重发。仅 definitively pre-submit 错误类映射 retryable，transient 等一律 submission_unknown（本层有意收紧）。
+
+## 合同测试覆盖（56）
+幂等（缓存/默认 key/并发/conflict/attempt 序/已完成回放）、指纹变化（incremental 只含变化段、未变 reference 不重发、跨 task 不复用、完成后变指纹拒）、quota 单位（显式 unit/混合拒/未知单位不比/cost 扣减）、cooldown 边界（until-1s 拒、until 整点放行；stale/reset 边界）、terminal 转换（completed/failed/unknown 序列、auth 剔除换号、invalid 终局）、deadline/cancel 竞态（排队成员 terminalize 后零 provider 调用；review 作者超时 reviewer 全 skipped）、reviewer 身份绑定（伪造字段重绑、伪造对象丢弃）、畸形 findings（7 变体全丢、summarizer 不被调用）、失败隔离（parallel 一成一限流一 responder 爆、reviewer/author 隔离、quota cap）、畸形/过期/重复/超额度/已取消 fail closed。
+
+零网络证明：每测 setUp 将 socket.socket/create_connection/getaddrinfo/socketpair patch 为抛 AssertionError 并先自证封锁生效；另有源码 import 检查。固定时钟 + 确定性 run_id，跨新实例 to_dict() 逐字相等有测。零真实凭据：fake adapter 与合成身份，凭据形状字段由既有层拒绝。
+
+## 持久化 schema（41，一次性库）
+实测事实：`context_fingerprint.SCHEMA_VERSION=2` 为模块常量不落库（无 user_version 写入）；版本靠结构识别（legacy 7 列无 attempts；current 8 列 + 14 列 attempts + 2 索引，全匹配才认）。`quota_selector` 无持久化（纯内存），测试行为钉住新实例状态全空。
+- 迁移：首次写时原地迁移（CREATE IF NOT EXISTS + 缺列 ALTER + attempts/索引），只读 plan 不迁移不改字节；旧行保留、新列 NULL；迁移幂等；8 线程并发首写竞态全过。
+- 迁移非事务：中断留半迁移形态 → fail closed（ledger_schema_missing，不自动重发）；恢复两路已测（手工补建无损恢复；discard_untrusted_history 修形态但删该 task+agent 行）。
+- 无降级 API：手工降级后可读、仅丢 idempotency_key、可再升级；旧代码具名列兼容、位置式 7 值 INSERT 不兼容；未来 schema 多加列明确 fail closed。
+- 回滚：_commit_delivered DELETE+INSERT 单事务失败恢复原行；迁移故障注入后 send 不触发、legacy 原样、重试成功。
+- 并发：8 线程同 task 只发一次（1 full+7 reference）；4 进程同 task 只发一次（flock）；写事务期间只读 plan 不阻塞。
+- 损坏 fail closed：零字节/垃圾/空库/外来表/多余对象/缺列错型/列序交换/checksum 篡改/坏 JSON/截断库，plan/deliver/mark 全拒、send 不调用、文件字节不变不自修。
+
+## 测试结果（交付方实跑，原始输出见 evidence）
+- Stage1 定向：97 passed, 28 subtests（56 集成 + 41 持久化）。
+- orchestration 全套：309 passed, 145 subtests。
+- orchestration+channel+watcher：591 passed, 276 subtests（54.68s）。
+- skip：0。环境：本机 Python 3.12（amos-hub-impl venv pytest），零网络。
+
+## 边界与已知限制
+- 幂等/已完成 output 缓存为单实例；跨实例靠 deduper 账本 + quota assignment 防重交，foreign completed 无缓存 output 时 fail closed 不编造。
+- member_timeout_s=None 为无成员超时（透传 bounded 语义）；responder/summarizer 内不可重入同一实例。
+- 迁移非事务为既有实现事实，本阶段以 fail closed + 恢复路径测试钉住，未改既有模块。
+- 不引入生产配置、凭据或 Cue 路径；Stage 1 PASS 不构成 Stage 2 或生产授权。
