@@ -1,0 +1,5 @@
+parallel/CUE_EXPANSION_BATCH4_REMAINING6_PLAN_REV13.md: OK
+evidence/cue_batch4_dispatch_gate_evidence_rev13.txt: OK
+evidence/cue_batch4_orchestrator_snapshot.py: OK
+evidence/cue_batch4_vps_helper_snapshot.py: OK
+evidence/cue_batch4_resume_guard_tests.txt: OK

@@ -1,0 +1,12 @@
+dispatch-gate draft (Rev13):
+目标：batch4剩余6计划Rev13送审，修恢复偏移与对账分页，PASS后派发task3-8
+只读步：读r12 REVISE、编排器与helper源码
+执行步：gate绑定Rev13、全源码快照与离线防重派测试入仓、commit r13指针push，PASS后派发
+边界：计划PASS前不派；Cue单账号本次最多6项整批累计硬顶8；零人工；异常停批不重派
+证据：gate完整输入输出哈希、源码快照哈希、防重派测试记录、manifest hashcheck
+
+gate run:
+PASS  /tmp/gate-plan13.md（sha256:fdcedb540f6b，五段齐全、无凭据形态、只读/执行已分开）
+dispatch-gate: PASS，可以发送/落盘
+draft sha256:
+fdcedb540f6b11ddab658f87365aa9c86f850a4dceb30ce602b5133b0875d08a  /tmp/gate-plan13.md

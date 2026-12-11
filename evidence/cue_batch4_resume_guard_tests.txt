@@ -1,0 +1,6 @@
+offline resume-guard tests (copy of orchestrator.py, fake ledger.json, subprocess):
+done1_partial -> exit2 REFUSE: partial ledger; no redispatch
+done6_complete -> exit2 REFUSE: remaining-6 already complete; no redispatch
+stop_set -> exit2 REFUSE: prior ledger has stop; no redispatch
+unreconciled(2 tasks, none pass) -> exit2 REFUSE: partial ledger; no redispatch
+resume offset: run_waves(len(done)+2) so done=2 -> offset4 -> idx5,6; done=4 -> offset6 -> idx7,8; done=0 fresh -> run_waves(2) idx3,4.

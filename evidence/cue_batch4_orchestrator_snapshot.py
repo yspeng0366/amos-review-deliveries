@@ -81,9 +81,13 @@ def provider_scan(provider_ref, ticket):
                       "has_more": bool(nxt)})
         if not nxt:
             break
+        if page == 40:
+            raise RuntimeError("provider pagination incomplete: next_cursor after 40 pages")
         cursor = nxt
     st, detail = manus(f"task.detail?task_id={provider_ref}")
     task_obj = detail.get("task") or detail if isinstance(detail, dict) else {}
+    if len(seen) != total_events:
+        raise RuntimeError(f"provider event id duplication: {len(seen)} unique / {total_events} total")
     return {"provider_ref": provider_ref, "ticket": ticket, "pages": len(pages),
             "total_events": total_events, "unique_event_ids": len(seen),
             "last_has_more": pages[-1]["has_more"] if pages else None,
@@ -132,7 +136,7 @@ WAVE = 2
 FIXED_TICKETS = {3: "AMOS-OPS-20261212-4db0544d", 4: "AMOS-OPS-20261212-cd746276", 5: "AMOS-OPS-20261212-803110ee", 6: "AMOS-OPS-20261212-6b9752e9", 7: "AMOS-OPS-20261212-665df2bf", 8: "AMOS-OPS-20261212-3f1019e4"}
 
 ledger = {"batch": "cue-expansion-batch4-20261212", "started_cst": now_cst(),
-          "authorization": "user 2026-12-12 02:39 CST explicit authorization for remaining 6 tasks (batch4 total hard cap 8)",
+          "authorization": "user 2026-12-12 02:44 CST authorization relayed in review conversation (remaining 6, batch hard cap 8, PASS-then-dispatch)",
           "fix_status": "batch3 6/6 zero-manual PASS r1 (7071423); batch4 = 8 real tasks in 4 waves of concurrency 2 (both planned before either waited), zero-manual standard, manual coordinator/run FORBIDDEN, hard cap 8 no re-dispatch",
           "tasks": [], "waves": [], "stop": None}
 
@@ -141,14 +145,25 @@ def main():
     if existing.exists():
         prior = json.loads(existing.read_text())
         done = [t for t in prior.get("tasks", []) if t.get("reconciliation_pass")]
-        if prior.get("backup") and done and not prior.get("stop") and len(done) < len(TASKS) and len(done) % WAVE == 0:
+        # anti-redispatch guard: any prior ledger must resume exactly or refuse
+        if prior.get("stop"):
+            print("REFUSE: prior ledger has stop; no redispatch"); return False
+        if len(done) >= 6:
+            print("REFUSE: remaining-6 already complete; no redispatch"); return False
+        if len(done) % WAVE != 0 or len(prior.get("tasks", [])) != len(done):
+            print("REFUSE: partial ledger; no redispatch"); return False
+        if done:
+            if not prior.get("backup"):
+                print("REFUSE: prior ledger without backup"); return False
             ledger.update(prior)
             base = ledger["baseline"]
             ref_restarts = {n: c["restart_count"] for n, c in base["containers"].items()}
             prev_counts = ledger["waves"][-1]["baseline_after"]["counts"]
             prev_credits = ledger["waves"][-1]["credits_after"]["total"]
-            print(f"resume: {len(done)} task(s) reconciled, continuing wave {len(done)//WAVE+1}")
-            return run_waves(len(done), prev_counts, prev_credits, ref_restarts)
+            print(f"resume: {len(done)} task(s) reconciled, continuing at task{len(done)+3}")
+            return run_waves(len(done) + 2, prev_counts, prev_credits, ref_restarts)
+        if prior.get("tasks"):
+            print("REFUSE: prior tasks without reconciliation; no redispatch"); return False
     base = vps("baseline")
     ledger["baseline"] = base
     cr = credits()
@@ -194,7 +209,7 @@ def run_waves(start0, prev_counts, prev_credits, ref_restarts):
             ticket = FIXED_TICKETS[idx]
             objective = objective_core + f"工单号 {ticket}，请在末尾单独一行注明工单号。"
             conf = {"task_index": idx, "wave": wave_no, "title": title, "ticket": ticket,
-                    "confirmed_by": "operator (MM subagent) under user authorization 2026-12-12 02:39 CST remaining 6 tasks",
+                    "confirmed_by": "operator (MM subagent) under user authorization 2026-12-12 02:44 CST relayed in review conversation, remaining 6 tasks",
                     "confirmed_at_cst": now_cst(), "summary": objective_core,
                     "required_agents": ["cue"], "requester": "cue-expansion-batch4"}
             with open(HERE / "confirmations.md", "a") as f:
@@ -312,6 +327,17 @@ def run_waves(start0, prev_counts, prev_credits, ref_restarts):
                 problems.append(f"deferred turns {len(deferred_turns)} != defer events {len(defer_events)}")
             if len(submitted_events) != 1:
                 problems.append(f"submitted events {len(submitted_events)}")
+            dl_rids = [r.split("|")[-1] for r in ch.get("turn_request_ids", []) if r.startswith("delivered|")]
+            sub_rids = [r.split("|")[0] for r in ch.get("submitted_request_ids", [])]
+            sub_refs = [r.split("|")[-1] for r in ch.get("submitted_request_ids", [])]
+            if len(dl_rids) != 1 or not dl_rids[0] or dl_rids != sub_rids:
+                problems.append(f"request_id binding delivered={dl_rids} submitted={sub_rids}")
+            elif ch.get("global_request_id_counts", {}).get(dl_rids[0]) != 1:
+                problems.append(f"request_id global count {ch.get('global_request_id_counts')}")
+            if sub_refs != [rec["provider_ref"]]:
+                problems.append(f"submitted provider_ref {sub_refs} != {rec['provider_ref']}")
+            if scan and scan.get("last_has_more"):
+                problems.append("provider pagination incomplete")
             rec["deferred_turns"] = len(deferred_turns)
             refs = {rec["provider_ref"]}
             if ch["dispatches"]:
