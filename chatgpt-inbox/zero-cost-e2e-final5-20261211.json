@@ -11,12 +11,20 @@
     "REVIEWS/zero-cost-e2e-final4-20261211-r1-run-zero-cost-e2e-final4-20261211-r1-1.md"
   ],
   "requested_at": "2026-12-11T09:58:34Z",
-  "updated_at": "2026-12-11T09:58:34Z",
-  "status": "pending",
-  "run_id": null,
-  "result_ref": null,
-  "review_commit_sha": null,
-  "attempt": 0,
-  "submission": null,
+  "updated_at": "2026-12-11T10:00:16Z",
+  "status": "replied",
+  "run_id": "run-zero-cost-e2e-final5-20261211-r1-1",
+  "result_ref": "REVIEWS/zero-cost-e2e-final5-20261211-r1-run-zero-cost-e2e-final5-20261211-r1-1.md",
+  "review_commit_sha": "d0973ca34ee2444e6a57474a283d464fea3d89a1",
+  "attempt": 1,
+  "submission": {
+    "phase": "submitted",
+    "attempt_id": "run-zero-cost-e2e-final5-20261211-r1-1",
+    "evidence": {
+      "kind": "ui_confirmed",
+      "at": "2026-12-11T10:00:16Z",
+      "detail": "This review pointer was received in the current ChatGPT UI. The 09:58:17Z raw exports predate requested_at 09:58:34Z and contain no final5 run row; they do not prove runner submission, composer clear, or a stable runner-generated reply for this run."
+    }
+  },
   "last_error": null
 }
