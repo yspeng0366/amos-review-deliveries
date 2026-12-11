@@ -88,3 +88,10 @@
 - 分页游标链可审计：`evidence/cue_provider_cursor_chain.json`，2026-12-11 只读重拉 task.listMessages 全分页 13 页（50×12+14=614，去重 614，marker 事件恰 2）；每页含 request_id/状态/响应 sha256+字节、输入游标 sha256 与返回 next_cursor sha256（相邻页哈希相等构成链，游标原文不入档）、该页全部 event ID（可复算并集与去重）、marker 事件 id/type/哈希。无消息正文、无 URL。
 - task.list 口径修正：20 条仅为返回页结论（has_more=true），不作全账号穷举声称（见 Revision 4 段已改）。
 - 生产不变、不重复注入、无新增派发；本轮仅只读证据与授权记录补齐。
+
+## Revision 9 身份对齐与时区纠正（复审 Rev9-r1 BLOCKED 回应）
+
+- 版本身份：本交付即 Rev9（指针 task `cue-real-closed-loop-rev9-20261211`，固定 SHA 79ca398）；报告内「Revision 7」段为该轮内容标题，与并行 Rev8 游标链合并后统一以 Rev9 送审，身份不一致在此对齐说明。
+- 时区纠正：CST=UTC+8，21:13:04 CST = 2026-12-11T13:13:04Z，早于提交 13:14:29Z；原始授权 18:55 CST=10:55Z，早于闭环 12:39Z。完整对照表见 `parallel/CUE_AUTHORIZATION_RECORD.md` 末段。授权时序成立。
+- 分页证据已被 Rev9 verdict 接受（13 页/614 唯一/12 游标链全对/marker 2）；task.list 页口径已修正并被接受。
+- 生产不变、不重复注入、无新增派发。
