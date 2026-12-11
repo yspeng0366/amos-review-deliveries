@@ -12,12 +12,20 @@
     "evidence/stage3_regression.txt"
   ],
   "requested_at": "2026-12-11T14:12:41Z",
-  "updated_at": "2026-12-11T14:12:41Z",
-  "status": "pending",
-  "run_id": null,
-  "result_ref": null,
-  "review_commit_sha": null,
-  "attempt": 0,
-  "submission": null,
+  "updated_at": "2026-12-11T14:14:20Z",
+  "status": "replied",
+  "run_id": "run-stage3-zero-cost-fault-drill-20261211-r1-1",
+  "result_ref": "REVIEWS/stage3-zero-cost-fault-drill-20261211-r1-run-stage3-zero-cost-fault-drill-20261211-r1-1.md",
+  "review_commit_sha": "66a2c5285b0da50c197a5142cf36381f26edc7db",
+  "attempt": 1,
+  "submission": {
+    "phase": "submitted",
+    "attempt_id": "run-stage3-zero-cost-fault-drill-20261211-r1-1",
+    "evidence": {
+      "kind": "ui_confirmed",
+      "at": "2026-12-11T14:14:20Z",
+      "detail": "The resident AMOS runner submitted this run_id pointer text into this ChatGPT UI conversation; the composer cleared, confirming submission; generation completed with a stable reply, and this review is that reply."
+    }
+  },
   "last_error": null
 }
