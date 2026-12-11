@@ -1,0 +1,22 @@
+{
+  "artifact_refs": [
+    "evidence/MANIFEST_CUE_CLOSED_LOOP.sha256",
+    "evidence/cue_manifest_hashcheck_rev13.txt",
+    "parallel/CUE_UNRATIFIED_PATCH_DISPOSITION.md",
+    "parallel/CUE_AUTHORIZATION_RECORD.md",
+    "REVIEWS/CUE_REAL_CLOSED_LOOP_AUTHORIZATION_SUPPLEMENT_20261211.md"
+  ],
+  "attempt": 0,
+  "delivery_sha": "56f5ae773ffad8aca895a9c459fcaca9171b0e62",
+  "last_error": null,
+  "requested_at": "2026-12-11T14:05:34Z",
+  "result_ref": null,
+  "review_commit_sha": null,
+  "review_round": 1,
+  "run_id": null,
+  "schema_version": "1.1",
+  "status": "pending",
+  "submission": null,
+  "task_id": "cue-real-closed-loop-rev13-20261211",
+  "updated_at": "2026-12-11T14:05:34Z"
+}
