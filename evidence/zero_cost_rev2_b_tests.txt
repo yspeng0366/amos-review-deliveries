@@ -1,0 +1,335 @@
+Zero-cost Rev2 lane B (B-1/B-2/B-3) test evidence
+Baseline: d834a80  Branch: lane/zc-rev2-b  Scope: watcher/runner_state.py + watcher/tests/ only
+
+== 1. New Rev2 tests against pre-Rev2 code (must be RED) ==
+$ python3 -m unittest discover -s watcher/tests -p test_runner_state_rev2.py -v  # against pre-Rev2 runner_state.py (baseline d834a80, extracted via git show)
+test_crash_after_replied_never_resends (test_runner_state_rev2.B1CrashWindows.test_crash_after_replied_never_resends) ... ERROR
+test_crash_after_submission_started_is_unknown_no_takeover (test_runner_state_rev2.B1CrashWindows.test_crash_after_submission_started_is_unknown_no_takeover) ... ERROR
+test_crash_after_submitted_never_resends (test_runner_state_rev2.B1CrashWindows.test_crash_after_submitted_never_resends) ... ERROR
+test_crash_before_click_is_reclaimable (test_runner_state_rev2.B1CrashWindows.test_crash_before_click_is_reclaimable) ... ERROR
+test_error_finish_during_submission_coerced_to_unknown (test_runner_state_rev2.B1CrashWindows.test_error_finish_during_submission_coerced_to_unknown) ... ERROR
+test_phase_apis_require_fencing_lease_and_order (test_runner_state_rev2.B1CrashWindows.test_phase_apis_require_fencing_lease_and_order) ... ERROR
+test_renew_lease_extends_stage_window (test_runner_state_rev2.B1CrashWindows.test_renew_lease_extends_stage_window) ... ERROR
+test_response_lost_owner_marks_unknown (test_runner_state_rev2.B1CrashWindows.test_response_lost_owner_marks_unknown) ... ERROR
+test_attempt_cap_also_gates_expired_takeover (test_runner_state_rev2.B2RetryGates.test_attempt_cap_also_gates_expired_takeover) ... ERROR
+test_attempt_cap_five (test_runner_state_rev2.B2RetryGates.test_attempt_cap_five) ... ERROR
+test_explicit_retryable_false_overrides_default (test_runner_state_rev2.B2RetryGates.test_explicit_retryable_false_overrides_default) ... ERROR
+test_failure_after_submitted_blocks_auto_claim (test_runner_state_rev2.B2RetryGates.test_failure_after_submitted_blocks_auto_claim) ... ERROR
+test_legacy_error_string_classified (test_runner_state_rev2.B2RetryGates.test_legacy_error_string_classified) ... ERROR
+test_nonretryable_error_blocks_claim_forever (test_runner_state_rev2.B2RetryGates.test_nonretryable_error_blocks_claim_forever) ... ERROR
+test_retryable_error_backoff_gate (test_runner_state_rev2.B2RetryGates.test_retryable_error_backoff_gate) ... ERROR
+test_submission_unknown_code_never_retryable (test_runner_state_rev2.B2RetryGates.test_submission_unknown_code_never_retryable) ... ERROR
+test_unknown_error_code_fails_closed (test_runner_state_rev2.B2RetryGates.test_unknown_error_code_fails_closed) ... ERROR
+test_expired_lease_no_takeover_finish_must_fail (test_runner_state_rev2.B3FinishLease.test_expired_lease_no_takeover_finish_must_fail) ... ERROR
+test_finish_at_exact_lease_until_fails_before_succeeds (test_runner_state_rev2.B3FinishLease.test_finish_at_exact_lease_until_fails_before_succeeds) ... ERROR
+test_concurrent_first_upgrade_no_race (test_runner_state_rev2.LegacyMigration.test_concurrent_first_upgrade_no_race) ... FAIL
+test_concurrent_process_first_upgrade_no_race (test_runner_state_rev2.LegacyMigration.test_concurrent_process_first_upgrade_no_race) ... FAIL
+test_legacy_rows_fail_closed_and_reopen_idempotent (test_runner_state_rev2.LegacyMigration.test_legacy_rows_fail_closed_and_reopen_idempotent) ... FAIL
+
+======================================================================
+ERROR: test_crash_after_replied_never_resends (test_runner_state_rev2.B1CrashWindows.test_crash_after_replied_never_resends)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 74, in test_crash_after_replied_never_resends
+    self.led.mark_submission_started("t1", SHA, 1, f1, now=T0 + 1)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'TaskLedger' object has no attribute 'mark_submission_started'
+
+======================================================================
+ERROR: test_crash_after_submission_started_is_unknown_no_takeover (test_runner_state_rev2.B1CrashWindows.test_crash_after_submission_started_is_unknown_no_takeover)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 52, in test_crash_after_submission_started_is_unknown_no_takeover
+    self.assertTrue(self.led.mark_submission_started(
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'TaskLedger' object has no attribute 'mark_submission_started'
+
+======================================================================
+ERROR: test_crash_after_submitted_never_resends (test_runner_state_rev2.B1CrashWindows.test_crash_after_submitted_never_resends)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 66, in test_crash_after_submitted_never_resends
+    self.assertTrue(self.led.mark_submission_started(
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'TaskLedger' object has no attribute 'mark_submission_started'
+
+======================================================================
+ERROR: test_crash_before_click_is_reclaimable (test_runner_state_rev2.B1CrashWindows.test_crash_before_click_is_reclaimable)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 42, in test_crash_before_click_is_reclaimable
+    self.assertEqual(self.led.status("t1", SHA, 1)["phase"],
+                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^
+KeyError: 'phase'
+
+======================================================================
+ERROR: test_error_finish_during_submission_coerced_to_unknown (test_runner_state_rev2.B1CrashWindows.test_error_finish_during_submission_coerced_to_unknown)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 94, in test_error_finish_during_submission_coerced_to_unknown
+    self.led.mark_submission_started("t1", SHA, 1, f1, now=T0 + 1)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'TaskLedger' object has no attribute 'mark_submission_started'
+
+======================================================================
+ERROR: test_phase_apis_require_fencing_lease_and_order (test_runner_state_rev2.B1CrashWindows.test_phase_apis_require_fencing_lease_and_order)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 106, in test_phase_apis_require_fencing_lease_and_order
+    self.assertFalse(self.led.mark_submitted("t1", SHA, 1, f1, now=T0 + 1))
+                     ^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'TaskLedger' object has no attribute 'mark_submitted'
+
+======================================================================
+ERROR: test_renew_lease_extends_stage_window (test_runner_state_rev2.B1CrashWindows.test_renew_lease_extends_stage_window)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 122, in test_renew_lease_extends_stage_window
+    self.assertTrue(self.led.renew_lease(
+                    ^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'TaskLedger' object has no attribute 'renew_lease'
+
+======================================================================
+ERROR: test_response_lost_owner_marks_unknown (test_runner_state_rev2.B1CrashWindows.test_response_lost_owner_marks_unknown)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 82, in test_response_lost_owner_marks_unknown
+    self.led.mark_submission_started("t1", SHA, 1, f1, now=T0 + 1)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'TaskLedger' object has no attribute 'mark_submission_started'
+
+======================================================================
+ERROR: test_attempt_cap_also_gates_expired_takeover (test_runner_state_rev2.B2RetryGates.test_attempt_cap_also_gates_expired_takeover)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 224, in test_attempt_cap_also_gates_expired_takeover
+    self.assertIsNone(self.claim(run="run-6", now=now))
+  File "/usr/lib/python3.12/unittest/case.py", line 1281, in assertIsNone
+    self.fail(self._formatMessage(msg, standardMsg))
+TypeError: B2RetryGates.fail() missing 1 required positional argument: 'now'
+
+======================================================================
+ERROR: test_attempt_cap_five (test_runner_state_rev2.B2RetryGates.test_attempt_cap_five)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 179, in test_attempt_cap_five
+    self.fail(f, now + 1, error="ui timeout", error_code="UI_TIMEOUT")
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 149, in fail
+    self.assertTrue(self.led.finish("t1", SHA, 1, f, now=now, **kw))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: TaskLedger.finish() got an unexpected keyword argument 'now'
+
+======================================================================
+ERROR: test_explicit_retryable_false_overrides_default (test_runner_state_rev2.B2RetryGates.test_explicit_retryable_false_overrides_default)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 193, in test_explicit_retryable_false_overrides_default
+    self.fail(f1, T0 + 1, error="ui timeout", error_code="UI_TIMEOUT",
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 149, in fail
+    self.assertTrue(self.led.finish("t1", SHA, 1, f, now=now, **kw))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: TaskLedger.finish() got an unexpected keyword argument 'now'
+
+======================================================================
+ERROR: test_failure_after_submitted_blocks_auto_claim (test_runner_state_rev2.B2RetryGates.test_failure_after_submitted_blocks_auto_claim)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 210, in test_failure_after_submitted_blocks_auto_claim
+    self.led.mark_submission_started("t1", SHA, 1, f1, now=T0 + 1)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'TaskLedger' object has no attribute 'mark_submission_started'
+
+======================================================================
+ERROR: test_legacy_error_string_classified (test_runner_state_rev2.B2RetryGates.test_legacy_error_string_classified)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 229, in test_legacy_error_string_classified
+    self.fail(f1, T0 + 1, error="ui_timeout")
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 149, in fail
+    self.assertTrue(self.led.finish("t1", SHA, 1, f, now=now, **kw))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: TaskLedger.finish() got an unexpected keyword argument 'now'
+
+======================================================================
+ERROR: test_nonretryable_error_blocks_claim_forever (test_runner_state_rev2.B2RetryGates.test_nonretryable_error_blocks_claim_forever)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 153, in test_nonretryable_error_blocks_claim_forever
+    self.fail(f1, T0 + 1, error="sha mismatch", error_code="SHA_MISMATCH")
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 149, in fail
+    self.assertTrue(self.led.finish("t1", SHA, 1, f, now=now, **kw))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: TaskLedger.finish() got an unexpected keyword argument 'now'
+
+======================================================================
+ERROR: test_retryable_error_backoff_gate (test_runner_state_rev2.B2RetryGates.test_retryable_error_backoff_gate)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 162, in test_retryable_error_backoff_gate
+    self.fail(f1, T0 + 1, error="ui timeout", error_code="UI_TIMEOUT")
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 149, in fail
+    self.assertTrue(self.led.finish("t1", SHA, 1, f, now=now, **kw))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: TaskLedger.finish() got an unexpected keyword argument 'now'
+
+======================================================================
+ERROR: test_submission_unknown_code_never_retryable (test_runner_state_rev2.B2RetryGates.test_submission_unknown_code_never_retryable)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 199, in test_submission_unknown_code_never_retryable
+    self.fail(f1, T0 + 1, error="maybe sent",
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 149, in fail
+    self.assertTrue(self.led.finish("t1", SHA, 1, f, now=now, **kw))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: TaskLedger.finish() got an unexpected keyword argument 'now'
+
+======================================================================
+ERROR: test_unknown_error_code_fails_closed (test_runner_state_rev2.B2RetryGates.test_unknown_error_code_fails_closed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 187, in test_unknown_error_code_fails_closed
+    self.fail(f1, T0 + 1, error="???", error_code="SOMETHING_NEW")
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 149, in fail
+    self.assertTrue(self.led.finish("t1", SHA, 1, f, now=now, **kw))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: TaskLedger.finish() got an unexpected keyword argument 'now'
+
+======================================================================
+ERROR: test_expired_lease_no_takeover_finish_must_fail (test_runner_state_rev2.B3FinishLease.test_expired_lease_no_takeover_finish_must_fail)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 134, in test_expired_lease_no_takeover_finish_must_fail
+    self.assertFalse(self.led.finish(
+                     ^^^^^^^^^^^^^^^^
+TypeError: TaskLedger.finish() got an unexpected keyword argument 'now'
+
+======================================================================
+ERROR: test_finish_at_exact_lease_until_fails_before_succeeds (test_runner_state_rev2.B3FinishLease.test_finish_at_exact_lease_until_fails_before_succeeds)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 140, in test_finish_at_exact_lease_until_fails_before_succeeds
+    self.assertFalse(self.led.finish(
+                     ^^^^^^^^^^^^^^^^
+TypeError: TaskLedger.finish() got an unexpected keyword argument 'now'
+
+======================================================================
+FAIL: test_concurrent_first_upgrade_no_race (test_runner_state_rev2.LegacyMigration.test_concurrent_first_upgrade_no_race)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 298, in test_concurrent_first_upgrade_no_race
+    self.assertEqual(errors, [])
+AssertionError: Lists differ: [KeyError('phase'), KeyError('phase'), Key[105 chars]se')] != []
+
+First list contains 8 additional elements.
+First extra element 0:
+KeyError('phase')
+
++ []
+- [KeyError('phase'),
+-  KeyError('phase'),
+-  KeyError('phase'),
+-  KeyError('phase'),
+-  KeyError('phase'),
+-  KeyError('phase'),
+-  KeyError('phase'),
+-  KeyError('phase')]
+
+======================================================================
+FAIL: test_concurrent_process_first_upgrade_no_race (test_runner_state_rev2.LegacyMigration.test_concurrent_process_first_upgrade_no_race)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 312, in test_concurrent_process_first_upgrade_no_race
+    self.assertEqual(p.returncode, 0, err)
+AssertionError: 1 != 0 : Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+KeyError: 'phase'
+
+
+======================================================================
+FAIL: test_legacy_rows_fail_closed_and_reopen_idempotent (test_runner_state_rev2.LegacyMigration.test_legacy_rows_fail_closed_and_reopen_idempotent)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/zc-red/watcher/tests/test_runner_state_rev2.py", line 268, in test_legacy_rows_fail_closed_and_reopen_idempotent
+    self.assertIsNone(led.claim("t-claimed", SHA, 1, "run-2", now=T0 + 10**6))
+AssertionError: 2 is not None
+
+----------------------------------------------------------------------
+Ran 22 tests in 0.182s
+
+FAILED (failures=3, errors=19)
+EXIT=1
+
+== 2. Full watcher suite after fix (raw) ==
+$ python3 -m unittest discover -s watcher/tests -v
+test_atomic_write_and_validation (test_runner_state.Heartbeat.test_atomic_write_and_validation) ... ok
+test_mapping (test_runner_state.Heartbeat.test_mapping) ... ok
+test_online_umbrella (test_runner_state.Heartbeat.test_online_umbrella) ... ok
+test_stale_probe_is_degraded_not_idle (test_runner_state.Heartbeat.test_stale_probe_is_degraded_not_idle) ... ok
+test_dedup_survives_restart (test_runner_state.Ledger.test_dedup_survives_restart) ... ok
+test_expired_claim_takeover_fences_stale_holder (test_runner_state.Ledger.test_expired_claim_takeover_fences_stale_holder) ... ok
+test_failed_task_retryable_done_is_not (test_runner_state.Ledger.test_failed_task_retryable_done_is_not) ... ok
+test_live_claim_blocks_second_runner (test_runner_state.Ledger.test_live_claim_blocks_second_runner) ... ok
+test_replay_after_done_never_reclaims (test_runner_state.Ledger.test_replay_after_done_never_reclaims) ... ok
+test_lock_released_on_holder_death (test_runner_state.SerialLockTest.test_lock_released_on_holder_death) ... ok
+test_second_instance_refused_then_released (test_runner_state.SerialLockTest.test_second_instance_refused_then_released) ... ok
+test_crash_after_replied_never_resends (test_runner_state_rev2.B1CrashWindows.test_crash_after_replied_never_resends) ... ok
+test_crash_after_submission_started_is_unknown_no_takeover (test_runner_state_rev2.B1CrashWindows.test_crash_after_submission_started_is_unknown_no_takeover) ... ok
+test_crash_after_submitted_never_resends (test_runner_state_rev2.B1CrashWindows.test_crash_after_submitted_never_resends) ... ok
+test_crash_before_click_is_reclaimable (test_runner_state_rev2.B1CrashWindows.test_crash_before_click_is_reclaimable) ... ok
+test_error_finish_during_submission_coerced_to_unknown (test_runner_state_rev2.B1CrashWindows.test_error_finish_during_submission_coerced_to_unknown) ... ok
+test_phase_apis_require_fencing_lease_and_order (test_runner_state_rev2.B1CrashWindows.test_phase_apis_require_fencing_lease_and_order) ... ok
+test_renew_lease_extends_stage_window (test_runner_state_rev2.B1CrashWindows.test_renew_lease_extends_stage_window) ... ok
+test_response_lost_owner_marks_unknown (test_runner_state_rev2.B1CrashWindows.test_response_lost_owner_marks_unknown) ... ok
+test_attempt_cap_also_gates_expired_takeover (test_runner_state_rev2.B2RetryGates.test_attempt_cap_also_gates_expired_takeover) ... ok
+test_attempt_cap_five (test_runner_state_rev2.B2RetryGates.test_attempt_cap_five) ... ok
+test_explicit_retryable_false_overrides_default (test_runner_state_rev2.B2RetryGates.test_explicit_retryable_false_overrides_default) ... ok
+test_failure_after_submitted_blocks_auto_claim (test_runner_state_rev2.B2RetryGates.test_failure_after_submitted_blocks_auto_claim) ... ok
+test_legacy_error_string_classified (test_runner_state_rev2.B2RetryGates.test_legacy_error_string_classified) ... ok
+test_nonretryable_error_blocks_claim_forever (test_runner_state_rev2.B2RetryGates.test_nonretryable_error_blocks_claim_forever) ... ok
+test_retryable_error_backoff_gate (test_runner_state_rev2.B2RetryGates.test_retryable_error_backoff_gate) ... ok
+test_submission_unknown_code_never_retryable (test_runner_state_rev2.B2RetryGates.test_submission_unknown_code_never_retryable) ... ok
+test_unknown_error_code_fails_closed (test_runner_state_rev2.B2RetryGates.test_unknown_error_code_fails_closed) ... ok
+test_expired_lease_no_takeover_finish_must_fail (test_runner_state_rev2.B3FinishLease.test_expired_lease_no_takeover_finish_must_fail) ... ok
+test_finish_at_exact_lease_until_fails_before_succeeds (test_runner_state_rev2.B3FinishLease.test_finish_at_exact_lease_until_fails_before_succeeds) ... ok
+test_concurrent_first_upgrade_no_race (test_runner_state_rev2.LegacyMigration.test_concurrent_first_upgrade_no_race) ... ok
+test_concurrent_process_first_upgrade_no_race (test_runner_state_rev2.LegacyMigration.test_concurrent_process_first_upgrade_no_race) ... ok
+test_legacy_rows_fail_closed_and_reopen_idempotent (test_runner_state_rev2.LegacyMigration.test_legacy_rows_fail_closed_and_reopen_idempotent) ... ok
+test_compare_failure_preserves_cursor (test_watcher.T.test_compare_failure_preserves_cursor) ... ok
+test_lock_contention (test_watcher.T.test_lock_contention) ... ok
+test_bootstrap_and_duplicate (test_watcher.T2.test_bootstrap_and_duplicate) ... ok
+test_compare_failure_preserves_cursor (test_watcher.T2.test_compare_failure_preserves_cursor) ... ok
+test_head_fetch_failure (test_watcher.T2.test_head_fetch_failure) ... ok
+test_lock_contention (test_watcher.T2.test_lock_contention) ... ok
+test_compare_failure_preserves_cursor (test_watcher.T3.test_compare_failure_preserves_cursor) ... ok
+test_lock_contention (test_watcher.T3.test_lock_contention) ... ok
+test_lock_release_after_exception (test_watcher.T3.test_lock_release_after_exception) ... ok
+test_multi_commit_order (test_watcher.T3.test_multi_commit_order) ... ok
+test_bundle_ready_dedupe_after_crash (test_watcher_rev5.T.test_bundle_ready_dedupe_after_crash) ... ok
+test_force_push_recovery (test_watcher_rev5.T.test_force_push_recovery) ... ok
+test_p0b_glob (test_watcher_rev5.T.test_p0b_glob) ... ok
+
+----------------------------------------------------------------------
+Ran 46 tests in 3.142s
+
+OK
+compare failed, cursor preserved: RuntimeError
+another run in progress, skipping
+bootstrap baseline abc123
+no new delivery (abc123)
+compare failed, cursor preserved: RuntimeError
+fetch failed, retry next minute: RuntimeError
+another run in progress, skipping
+compare failed, cursor preserved: RuntimeError
+another run in progress, skipping
+fetch failed, retry next minute: RuntimeError
+fetch failed, retry next minute: RuntimeError
+NEW delivery b files=0 status=DETECTED_NOT_REVIEWED
+NEW delivery c files=0 status=DETECTED_NOT_REVIEWED
+bootstrap baseline 04f0744
+NEW delivery 7c707f9d6497ff24434c8967b05784705267b2f6 bundle=/tmp/tmph6a5hcls/home/bundles/7c707f9d6497ff24434c8967b05784705267b2f6.md status=DETECTED_NOT_REVIEWED
+no new delivery (7c707f9)
+bootstrap baseline d70c6f5
+NEW delivery cb5cf0699aca305aa0d25b6b46209189208f60ff bundle=/tmp/tmpnd6nt_qb/home/bundles/cb5cf0699aca305aa0d25b6b46209189208f60ff.md status=DETECTED_NOT_REVIEWED
+history_rewrite detected last_seen=cb5cf06 head=3d88105; reconciling to head
+NEW delivery 3d8810558499dd881c1f129a1531beb9f31c55ea bundle=/tmp/tmpnd6nt_qb/home/bundles/3d8810558499dd881c1f129a1531beb9f31c55ea.md status=DETECTED_NOT_REVIEWED
+EXIT=0

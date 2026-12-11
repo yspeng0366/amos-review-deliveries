@@ -100,15 +100,21 @@ class Ledger(unittest.TestCase):
         f1 = led.claim("t1", SHA, 1, "run-1", lease_seconds=10, now=1000.0)
         f2 = led.claim("t1", SHA, 1, "run-2", lease_seconds=10, now=1011.0)
         self.assertEqual((f1, f2), (1, 2))
-        self.assertFalse(led.finish("t1", SHA, 1, f1, result_ref="stale"))
-        self.assertTrue(led.finish("t1", SHA, 1, f2, result_ref="fresh"))
+        self.assertFalse(led.finish("t1", SHA, 1, f1, result_ref="stale",
+                                    now=1012.0))
+        self.assertTrue(led.finish("t1", SHA, 1, f2, result_ref="fresh",
+                                   now=1012.0))
         self.assertEqual(led.status("t1", SHA, 1)["result_ref"], "fresh")
 
     def test_failed_task_retryable_done_is_not(self):
+        # Rev2 B-2: retryable pre-submission failure reclaims only after
+        # its persisted backoff (next_retry_at), not immediately.
         led = TaskLedger(self.db)
-        f = led.claim("t1", SHA, 1, "run-1")
-        self.assertTrue(led.finish("t1", SHA, 1, f, error="ui_timeout"))
-        self.assertEqual(led.claim("t1", SHA, 1, "run-2"), 2)
+        f = led.claim("t1", SHA, 1, "run-1", now=1000.0)
+        self.assertTrue(led.finish("t1", SHA, 1, f, error="ui_timeout",
+                                   now=1001.0))
+        self.assertIsNone(led.claim("t1", SHA, 1, "run-2", now=1002.0))
+        self.assertEqual(led.claim("t1", SHA, 1, "run-2", now=1031.0), 2)
 
     def test_dedup_survives_restart(self):
         # New process object on same DB file = watcher restart.
