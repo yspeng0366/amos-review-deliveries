@@ -21,7 +21,7 @@ Hub remains the sole authorization decision point (owner = Hub token
 principal). Real platform registration/Tunnel/identity issuance remain
 behind their approval gates; nothing here is production-deployed.
 """
-import asyncio, base64, hashlib, html, json, os, re, secrets, sqlite3, threading, time, uuid
+import asyncio, base64, fcntl, hashlib, html, json, os, re, secrets, sqlite3, tempfile, threading, time, uuid
 from collections import OrderedDict, defaultdict, deque
 from urllib.parse import parse_qs, quote, unquote_plus, urlencode
 import httpx
@@ -290,7 +290,7 @@ class Gateway:
                  issuer="https://gateway.invalid", transport=None, rate_per_min=120,
                  store=None, clients=None, subject_map=None, subject_provider=None, allowed_origins=None,
                  oauth_rate_per_min=60, stateless_compat=False,
-                 heartbeat_seconds=15, rate_max_keys=4096, workers=None):
+                 heartbeat_seconds=15, rate_max_keys=4096, workers=None, lock_path=None):
         self.hub_base, self.resource, self.issuer = hub_base, resource, issuer
         self.transport, self.rate = transport, rate_per_min
         self.store = store or OAuthStore()
@@ -321,19 +321,39 @@ class Gateway:
         if hub_token and not self.subject_map:
             self.subject_map = {"chatgpt-1": {"hub_principal_id": "chatgpt-1", "hub_token": hub_token}}
         self.subject_provider = subject_provider  # callable(Request)->subject|None
-        # Audit Rev2 multi-worker constraint: rate-limit (and session)
-        # state is single-process memory. Running >1 worker/replica
-        # would multiply every limit by the worker count and split
-        # sessions, so it is refused at construction until a shared
-        # backend exists. Deploy exactly one worker (e.g. uvicorn
-        # --workers 1); AMOS_GATEWAY_WORKERS must match that reality.
+        # GA-R2-1 (audit Rev3): rate-limit/session state is single-
+        # process memory, so single-worker is a deployment前提, enforced
+        # fail-closed three ways (the code does NOT auto-detect the
+        # server's worker count):
+        # 1. explicit declaration required: workers= or
+        #    AMOS_GATEWAY_WORKERS must be set; missing/invalid/!=1
+        #    refuses construction (unknown topology is never assumed 1);
+        # 2. a process-singleton flock (default on): a second OS process
+        #    constructing a Gateway on the same host fails to start,
+        #    so `uvicorn --workers 4` cannot silently split state even
+        #    if the declaration lies. Same-process re-construction
+        #    (tests/reload) reuses the held lock;
+        # 3. app.gateway_main is the only supported entrypoint and
+        #    hard-codes uvicorn workers=1 with no override.
+        # Cross-host replicas are NOT covered by the flock: deploy
+        # exactly one replica until a shared limiter/session backend.
         if workers is None:
-            workers = int(os.environ.get("AMOS_GATEWAY_WORKERS", "1"))
+            declared = os.environ.get("AMOS_GATEWAY_WORKERS")
+            if declared is None or declared.strip() == "":
+                raise ValueError(
+                    "gateway workers undeclared: set AMOS_GATEWAY_WORKERS=1 "
+                    "(single-process rate limiting; fail-closed)")
+            try:
+                workers = int(declared)
+            except ValueError:
+                raise ValueError(
+                    f"AMOS_GATEWAY_WORKERS must be an integer, got {declared!r}")
         if workers != 1:
             raise ValueError(
                 "gateway rate limiting is single-process: workers must be 1 "
                 f"(got {workers}); multi-worker needs a shared limiter backend")
         self.workers = workers
+        self._acquire_singleton_lock(lock_path)
         self._limiter = BoundedSlidingWindow(rate_per_min, rate_max_keys)
         self._oauth_limiter = BoundedSlidingWindow(oauth_rate_per_min, rate_max_keys)
         self.oauth_rate = oauth_rate_per_min
@@ -854,5 +874,72 @@ class Gateway:
                 except RuntimeError: pass
             del self.sessions[sid]
             return Response(status_code=204)
+
+    _held_locks = {}  # abspath -> fd, held for process lifetime
+
+    def _acquire_singleton_lock(self, lock_path):
+        path = lock_path or os.environ.get("AMOS_GATEWAY_LOCK_PATH") or os.path.join(
+            tempfile.gettempdir(), "amos-gateway-singleton.lock")
+        if path == "off":  # explicit opt-out, unsupported for deployment
+            self.lock_path = None
+            return
+        path = os.path.abspath(path)
+        if path in Gateway._held_locks:
+            self.lock_path = path
+            return
+        # Startup grace: register this pid, wait briefly, and refuse
+        # if a sibling process registered too — so a simultaneous
+        # multi-worker spawn (uvicorn --workers N) fails ALL workers,
+        # not just the lock losers. A late sibling is refused by the
+        # flock below. Dead pids are pruned.
+        grace = float(os.environ.get("AMOS_GATEWAY_STARTUP_GRACE", "1.5"))
+        if grace > 0:
+            peers = path + ".peers"
+            pfd = os.open(peers, os.O_CREAT | os.O_RDWR, 0o600)
+            try:
+                fcntl.flock(pfd, fcntl.LOCK_EX)
+                raw = os.read(pfd, 65536).decode(errors="ignore")
+                live = []
+                for tok in raw.split():
+                    try:
+                        pid = int(tok); os.kill(pid, 0); live.append(pid)
+                    except (ValueError, OSError):
+                        pass
+                if os.getpid() not in live:
+                    live.append(os.getpid())
+                os.ftruncate(pfd, 0); os.lseek(pfd, 0, 0)
+                os.write(pfd, " ".join(map(str, live)).encode())
+            finally:
+                os.close(pfd)
+            time.sleep(grace)
+            pfd = os.open(peers, os.O_RDWR)
+            try:
+                fcntl.flock(pfd, fcntl.LOCK_EX)
+                raw = os.read(pfd, 65536).decode(errors="ignore")
+                live = []
+                for tok in raw.split():
+                    try:
+                        pid = int(tok); os.kill(pid, 0); live.append(pid)
+                    except (ValueError, OSError):
+                        pass
+                if len(live) > 1:
+                    raise ValueError(
+                        "gateway multi-process startup detected "
+                        f"(pids {live}): refusing multi-worker startup")
+            finally:
+                os.close(pfd)
+        fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(fd)
+            raise ValueError(
+                "gateway single-process lock already held by another "
+                f"process ({path}): refusing multi-worker startup")
+        os.ftruncate(fd, 0)
+        os.write(fd, str(os.getpid()).encode())
+        Gateway._held_locks[path] = fd
+        self.lock_path = path
+
 
 def create_app(**kw): return Gateway(**kw).app

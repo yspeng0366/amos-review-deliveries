@@ -161,3 +161,79 @@ def test_revoke_during_body_read_race_401_no_dispatch():
     assert status == 401, sent
     assert calls == []            # hub never dispatched
     assert g.sessions == {}       # no orphan initialize session
+
+def test_workers_undeclared_or_invalid_fail_closed(monkeypatch):
+    monkeypatch.delenv("AMOS_GATEWAY_WORKERS", raising=False)
+    with pytest.raises(ValueError, match="undeclared"):
+        make()
+    monkeypatch.setenv("AMOS_GATEWAY_WORKERS", "many")
+    with pytest.raises(ValueError, match="integer"):
+        make()
+    monkeypatch.setenv("AMOS_GATEWAY_WORKERS", "")
+    with pytest.raises(ValueError, match="undeclared"):
+        make()
+
+def test_second_process_gateway_startup_refused(tmp_path):
+    """GA-R2-1: real multi-process negative — a second OS process
+    constructing Gateway on the same lock must fail, even declaring
+    workers=1 (the lying-declaration / uvicorn --workers N case)."""
+    import subprocess, sys, os, time
+    lock = str(tmp_path / "gw.lock")
+    env = {**os.environ, "AMOS_GATEWAY_WORKERS": "1",
+           "AMOS_GATEWAY_LOCK_PATH": lock}
+    code = ("from app.gateway import Gateway; Gateway(); "
+            "print('READY', flush=True); import time; time.sleep(30)")
+    first = subprocess.Popen([sys.executable, "-c", code], cwd=os.path.join(os.path.dirname(__file__), ".."),
+                             env=env, stdout=subprocess.PIPE, text=True)
+    try:
+        assert first.stdout.readline().strip() == "READY"
+        second = subprocess.run([sys.executable, "-c", code], cwd=os.path.join(os.path.dirname(__file__), ".."),
+                                env=env, capture_output=True, text=True, timeout=30)
+        assert second.returncode != 0, second.stdout
+        assert "single-process lock" in second.stderr, second.stderr
+    finally:
+        first.kill(); first.wait()
+
+def test_uvicorn_multi_worker_startup_fails(tmp_path):
+    """GA-R2-1 startup-level: uvicorn --workers 2 workers must refuse
+    (supervisor may respawn them, but none may serve successfully)."""
+    import subprocess, sys, os, socket, time, urllib.request
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+    env = {**os.environ, "AMOS_GATEWAY_WORKERS": "1",
+           "AMOS_GATEWAY_LOCK_PATH": str(tmp_path / "gw2.lock"),
+           "AMOS_GATEWAY_STARTUP_GRACE": "2"}
+    log = open(tmp_path / "uvicorn.log", "w+")
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "app.gateway_app:app",
+         "--host", "127.0.0.1", "--port", str(port), "--workers", "2"],
+        cwd=os.path.join(os.path.dirname(__file__), ".."), env=env,
+        stdout=log, stderr=subprocess.STDOUT, text=True)
+    served = False
+    try:
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            try:
+                with urllib.request.urlopen(
+                        f"http://127.0.0.1:{port}/.well-known/oauth-authorization-server",
+                        timeout=1) as r:
+                    served = r.status == 200
+                    if served: break
+            except Exception:
+                pass
+            log.flush(); log.seek(0)
+            if "multi-process startup" in log.read():
+                break
+            time.sleep(0.5)
+        log.flush(); log.seek(0); out = log.read()
+        assert not served, f"multi-worker gateway served successfully:\n{out[-2000:]}"
+        assert "multi-process startup" in out or "single-process lock" in out, out[-2000:]
+    finally:
+        proc.kill(); proc.wait(); log.close()
+
+def test_gateway_main_fixed_single_worker_no_override():
+    import inspect
+    from app import gateway_main
+    src = inspect.getsource(gateway_main.main)
+    assert "workers=1" in src
+    with pytest.raises(SystemExit, match="no arguments"):
+        gateway_main.main(["--workers", "4"])

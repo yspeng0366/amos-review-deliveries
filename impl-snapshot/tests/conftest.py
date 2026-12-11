@@ -2,6 +2,12 @@ import os, sys
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ["ADMIN_BOOTSTRAP_TOKEN"] = "test-admin-token-not-a-real-secret"
 os.environ.setdefault("AMOS_PEPPER_V1", "test-pepper-not-a-real-secret")
+# GA-R2-1: explicit single-worker declaration + per-process singleton
+# lock so parallel test processes do not collide (deployment uses the
+# fixed default lock path via app.gateway_main).
+os.environ.setdefault("AMOS_GATEWAY_WORKERS", "1")
+os.environ.setdefault("AMOS_GATEWAY_LOCK_PATH",
+                      f"/tmp/amos-gateway-test-{os.getpid()}.lock")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import pytest
 print("unit-test dialect: sqlite (PG tests gated by AMOS_PG_TEST_URL, no fallback)")
@@ -27,3 +33,4 @@ def db():
     s = SessionLocal()
     yield s
     s.close()
+os.environ.setdefault("AMOS_GATEWAY_STARTUP_GRACE", "0")
