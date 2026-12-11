@@ -1,13 +1,25 @@
 # 生产接线灰度报告 — Cue 单账号（2026-12-11）
 
-**授权**：项目所有者 2026-12-11 23:16 Asia/Shanghai 指令「授权生产接线灰度」；送审时所有者
-授权声明先于本报告指针在本 ChatGPT 对话内发出（in-dialogue scoped authorization，复审者可
-在本对话指针消息上方核对原文与顺序）。范围仅 Cue 单账号、Stage4 决策包 §5 三步；其他 agent、
+**授权**：项目所有者 2026-12-11 23:16 Asia/Shanghai 指令「授权生产接线灰度」，三步于
+2026-12-11 15:17–15:24 UTC 在该指令下执行。所有者授权声明已在本 ChatGPT 对话内以用户
+消息发出（2026-12-11 约 15:29 UTC，r1 BLOCKED 之后、r2 指针之前；复审者可核对原文：
+范围 Cue 单账号 Stage4 §5 三步、排除项、回滚条件、逐步固定 SHA 送审），复审方已在对话内
+确认收到并按其为本轮执行边界。范围仅 Cue 单账号、Stage4 决策包 §5 三步；其他 agent、
 重复注入/新凭据处理、扩围、L4/L5 与 Gateway E2E 验收声明均不在授权内。异常立即回滚（判据见 §5）。
+
+**r1 处置（Rev2 新增）**：r1 delivery `2a6246df1e85a7ad47360db4854a3f2de2577bd2` 复审
+verdict BLOCKED（review commit `a3bf891d41275731fef4b84f572c799cd96ef4fb`），唯一阻塞为
+授权未在对话内可核验。根因（如实）：r1 指针被常驻 watcher 自动领取发送，先于所有者授权
+声明消息，顺序失败；报告中「授权声明先于指针」的表述在 r1 实际发送时不成立，Rev2 已更正
+为上文实际时序。处置：①所有者授权声明已补发入本对话并获确认（见上）；②r1 BLOCKED 后
+未再做任何生产写入/派发/重试/凭据操作，本 Rev2 仅改报告与证据绑定文件；③watcher 已暂停，
+r2 指针由 operator 手动发送（可见 composer、未清空不重发），inbox 回写 replied 后再恢复
+watcher，防重复领取。技术证据（§1–§7）与 r1 相同，未改动实测数字。
 
 **基线**：Stage4 r3 PASS delivery `e91102df7e1e20ccd61d9ae15146ab9135f3dd0c`；
 Cue Rev14 PASS delivery `67986e7fe22a0e34ddf4f8826f5427fe48332537`（L1–L3，registry healthy / submit_verified）。
-本包基线 HEAD（交付 commit 父）`2bd5be7dbfaffaf3f213c4d93d4a508777bd68e7`。
+r1 基线 HEAD `2bd5be7dbfaffaf3f213c4d93d4a508777bd68e7`；Rev2 基线 HEAD（r1 inbox 回写）
+`53a3afabd38c6f31fa261a42516796e19b91236c`。
 本轮无生产代码变更：生产侧新增文件仅 DB 备份一份（§1），派发仅 §3 一次正式任务；
 未改生产代码、未重启容器、未改 registry、未读/未打印任何密钥值（.env 只记指纹）。
 
@@ -127,7 +139,7 @@ Cue Rev14 PASS delivery `67986e7fe22a0e34ddf4f8826f5427fe48332537`（L1–L3，r
   引用的 stage4 回归原始输出；`evidence/prod_wiring_grayscale_hashcheck.txt` 记录
   `sha256sum -c` 全 OK + EXIT=0。
 - `evidence/prod_wiring_grayscale_log_binding.txt`：各证据文件哈希与本轮 run
-  （prod-wiring-grayscale-cue-20261211-r1）/基线 commit 绑定（含 manifest 自身哈希），
+  （prod-wiring-grayscale-cue-20261211-r2）/基线 commit 绑定（含 manifest 自身哈希），
   防证据滞后循环。
 - 原始证据文件：`evidence/prod_wiring_grayscale_step12.md`、
   `evidence/prod_wiring_grayscale_step3.md`、`evidence/stage4_regression.txt`（引用基线）。
