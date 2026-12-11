@@ -62,6 +62,18 @@ BLOCKED_AGENTS: dict[str, str] = {
     "xiaodou": "No official API for the Xiaodou app; it is an MCP client only. Manual handoff only.",
 }
 
+# Provisional verification dispatch (chicken-and-egg break): an agent in
+# status=configured whose submit capability is not yet verified may be
+# dispatched ONLY for the exact AMOS verification marker objective below
+# and ONLY when explicitly required. Automatic selection never uses it,
+# and no other objective shape qualifies. Success is promoted to
+# healthy/verified by the verifier's final transition; failure reverts
+# to unverified. This never marks submit.verified by itself.
+_PROVISIONAL_MARKER_RE = _re.compile(
+    r"^\[AMOS-CUE-VERIFY-[0-9a-f]{12}\] Reply with exactly this marker "
+    r"and one short sentence confirming you received this task via AMOS\. "
+    r"Do not use tools, do not browse, do not create files\.$")
+
 class Coordinator:
     def __init__(self, db: Session, task_service: TaskService | None = None):
         self.db = db
@@ -70,7 +82,7 @@ class Coordinator:
     # ----- planning -----
     MACHINE_OK_STATUSES = {"configured", "healthy"}
 
-    def _agent_facts(self, agent: Agent) -> dict:
+    def _agent_facts(self, agent: Agent, objective: str = "") -> dict:
         caps = self.db.query(AgentCapability).filter_by(agent_id=agent.agent_id).all()
         submit = next((c for c in caps if c.name == "submit"), None)
         blocked_reason = BLOCKED_AGENTS.get(agent.agent_id)
@@ -110,12 +122,20 @@ class Coordinator:
         else:
             facts["dispatchable"] = True
             facts["exclusion_reason"] = None
+        # Provisional path is separate from dispatchable: auto-selection
+        # (which reads dispatchable) can never pick it up.
+        facts["provisional_dispatchable"] = bool(
+            not facts["blocked"]
+            and agent.adapter_type != "manual_handoff"
+            and agent.status == "configured"
+            and submit is not None and not submit.verified
+            and _PROVISIONAL_MARKER_RE.fullmatch(objective or ""))
         return facts
 
     def plan(self, objective: str, required_agents: list[str] | None = None,
              requester: str = "user") -> dict:
         required = list(required_agents or [])
-        facts = {a.agent_id: self._agent_facts(a)
+        facts = {a.agent_id: self._agent_facts(a, objective)
                  for a in self.db.query(Agent).order_by(Agent.agent_id).all()}
         problems: list[str] = []
         selected: list[str] = []
@@ -127,6 +147,8 @@ class Coordinator:
                 problems.append(f"required agent {rid!r} is blocked: {f['blocked_reason']}")
             elif f["adapter_type"] == "manual_handoff" and f["status"] not in ("disabled", "revoked"):
                 selected.append(rid)  # explicitly required human handoff is legitimate
+            elif f.get("provisional_dispatchable"):
+                selected.append(rid)  # verification marker only; see _PROVISIONAL_MARKER_RE
             elif not f["dispatchable"]:
                 problems.append(f"required agent {rid!r} cannot be dispatched: {f['exclusion_reason']}")
             else:

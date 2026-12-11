@@ -1,0 +1,39 @@
+# Cue 真实闭环验收报告（2026-12-11）
+
+状态：**L1–L3 PASS（单账号真实闭环成立），L4/L5 未验，整体 PARTIAL**。Cue 注册表已翻 `healthy`、submit verified。生产接线（Gateway 多副本等）仍未授权，不在本报告范围。
+
+实现提交：`69ea76c04ca7d46f3fda69588f3b12f09cda83a2`（实现仓分支 `agent/cue-real-closed-loop`，基线 master `766a598`）。
+
+## 全链证据（生产实测，2026-12-11 12:27–12:39 UTC）
+
+- 注入：用户授权后经一次性表单通道提交钥匙（明文不进聊天/日志），注入脚本备份 env、写 `.env`、重建 api+worker，health 200。
+- L1 绑定 PASS：binding check `health=healthy`，credential accepted，**Credits available: 1300**，bound agent visible in account；注册表 provisional `configured`、submit_verified=False。
+- L2 派发 PASS：正式 `POST /coordinator/plan -> 201 status=planned selected=['cue'] problems=[]`；marker `AMOS-CUE-VERIFY-d92cc3f9e442`，parent `8e926a52c4f0452c9fb3201da77b9078`，child `86df8bc86be343f5be94714d5412315c`。
+- L3 回收 PASS：child `succeeded`，结果含 marker 原文，provider_ref 为绑定 Agent 任务，证据 kind `manus_task`（task.listMessages 读回）；verify 状态 `phase=done`，`marker_in_result=true`，`db_evidence_ok=true`。
+- 注册表终局：cue `status=healthy`，revision 6，verified_at 2026-12-11T12:39:39Z。
+- 恰好一次：同一 marker 两条 child 记录（`86df8bc8…` 与恢复对账的 `6ab0ad0a…`）指向同一 provider 任务、同一完成时刻，为 unknown 后回读对账的重复记录，非二次派发；Manus 侧只产生一个任务。credits 前后均为 1300 口径（binding 时读数，marker 任务未见扣费读数变化；usage 为空，扣费口径仍未文档化）。
+- unknown 处置实证：child 一度 `unknown`，流程冻结重派、回读对账后确认 succeeded，未盲重发。
+
+## L4/L5
+
+- L4 异常：错钥匙拒绝已实证（多次 401 invalid api key 自动回滚、registry revert）；429 退避、cancel 真实生效、Worker SIGKILL 真实恢复未验。
+- L5 E2E：与 ChatGPT Gateway 串联三次真实端到端未做。
+- 故整体仍 PARTIAL；L4/L5 为正式落地加固项。
+
+## 途中修复清单（均已同步实现仓 69ea76c）
+
+1. 粘贴翻倍/截断守卫、`.env` 双引号健壮编码（`$` 转义）、shell 环境 `unset MANUS_API_KEY` 防 compose 插值覆盖、容器内指纹对账。
+2. verify 状态文件 failed 后须重置（旧错误回放问题）。
+3. adapter 401 带响应体 code/message 入日志。
+4. 生产旧构建缺 transition 路由：补 `AgentTransition` 模型、CAS `transition_agent`、`POST /agents/{agent_id}/transition`（实现仓已有同逻辑，生产为最小补丁）。
+5. provisional 鸡生蛋：configured+submit 未验证时，仅严格 marker 模板+显式 required 可派发（coordinator+worker 双侧白名单），自动选号永不走 provisional。
+6. worker poll-through：provisional marker 在 waiting/unknown 时继续 poll/collect；task_state 补 `waiting_user -> verifying`。
+7. fake 模拟残留任务已清理（5 条 queued/running/approval_required 置 cancelled），防堵 worker。
+
+## 回归
+
+相关套件 `-k "coordinator or worker or manus or cue"`：70 passed / 4 failed / 2 skipped；4 项失败在无补丁基线同样失败（既有，非本次引入），原始输出见 `evidence/cue_closed_loop_tests.txt`。
+
+## 边界
+
+钥匙明文未进聊天、报告与日志；未读钥匙值。生产仅 Cue 注入与上述最小补丁；生产接线未授权未动。

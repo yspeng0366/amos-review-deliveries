@@ -15,7 +15,7 @@ TRANSITIONS: dict[str, set[str]] = {
     "dispatched": {"running", "waiting_user", "waiting_external", "unknown", "failed", "cancelled", "timed_out"},
     "running": {"waiting_user", "waiting_external", "verifying", "succeeded", "partial",
                 "failed", "cancelled", "timed_out", "unknown"},
-    "waiting_user": {"running", "queued", "cancelled", "timed_out", "failed"},
+    "waiting_user": {"running", "queued", "verifying", "cancelled", "timed_out", "failed"},
     "waiting_external": {"running", "verifying", "failed", "cancelled", "timed_out", "unknown"},
     "verifying": {"succeeded", "partial", "failed", "unknown", "running"},
     "unknown": {"running", "verifying", "succeeded", "partial", "failed", "cancelled"},

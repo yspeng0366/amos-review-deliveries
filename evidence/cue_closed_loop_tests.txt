@@ -1,0 +1,102 @@
+......FF.Fs.................................................s........F.. [ 94%]
+....                                                                     [100%]
+=================================== FAILURES ===================================
+_____________________ test_auto_plan_selects_dispatchable ______________________
+
+coord = <app.coordinator.Coordinator object at 0x758908e24bc0>
+seeded = <sqlalchemy.orm.session.Session object at 0x758908e256d0>
+
+    def test_auto_plan_selects_dispatchable(coord, seeded):
+        # R1 gate: seed agents are unverified or manual-only, so automatic
+        # selection must BLOCK (never auto-select manual handoff, never
+        # auto-dispatch an unverified submit capability).
+        out = coord.plan("generic job")
+        assert out["status"] == "blocked"
+        assert "not verified" in out["excluded"]["cue"]
+        assert not set(out.get("selected", [])) & set(BLOCKED_AGENTS)
+        _register_verified(seeded)
+        out2 = coord.plan("generic job")
+>       assert out2["status"] == "planned" and out2["selected"] == ["worker-bee"]
+E       AssertionError: assert ('blocked' == 'planned'
+E         
+E         - planned
+E         + blocked)
+
+tests/test_coordinator.py:71: AssertionError
+___________________________ test_end_to_end_mock_run ___________________________
+
+coord = <app.coordinator.Coordinator object at 0x758908e24380>
+seeded = <sqlalchemy.orm.session.Session object at 0x758908e24ad0>
+
+    def test_end_to_end_mock_run(coord, seeded):
+        _register_verified(seeded)
+        out = coord.plan("summarize the report", required_agents=["worker-bee"])
+>       assert out["status"] == "planned" and out["children"]
+E       AssertionError: assert ('blocked' == 'planned'
+E         
+E         - planned
+E         + blocked)
+
+tests/test_coordinator.py:76: AssertionError
+_______________________ test_coordinator_cue_end_to_end ________________________
+
+cue_ready = <sqlalchemy.orm.session.Session object at 0x758908e278c0>
+manus_server = <test_m21dc_e2e.MockManusState object at 0x758908e27200>
+
+    def test_coordinator_cue_end_to_end(cue_ready, manus_server):
+        coord = Coordinator(cue_ready)  # default TaskService -> registry-driven factory
+        out = coord.plan("compute the answer", required_agents=["cue"])
+>       assert out["status"] == "planned"
+E       AssertionError: assert 'blocked' == 'planned'
+E         
+E         - planned
+E         + blocked
+
+tests/test_m21dc_e2e.py:142: AssertionError
+__________________ test_coordinator_run_reentry_no_redispatch __________________
+
+db = <sqlalchemy.orm.session.Session object at 0x7589084ffec0>
+
+    def test_coordinator_run_reentry_no_redispatch(db):
+        _verified_agent(db)
+        adapter = _RunningAdapter()
+        co = Coordinator(db, task_service=TaskService(db, adapter_factory=lambda aid: adapter))
+        out = co.plan("long job", required_agents=["runner"])
+        co.run(out["parent_task_id"])
+        children_before = len(co.svc.children(out["parent_task_id"]))
+        co.run(out["parent_task_id"])  # re-entry
+>       assert adapter.submits == 1
+E       assert 0 == 1
+E        +  where 0 = <test_r1_regressions._RunningAdapter object at 0x7589084fdc40>.submits
+
+tests/test_r1_regressions.py:224: AssertionError
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+app/api.py:30
+  /home/hatch/workspace/amos-hub-impl/tests/../app/api.py:30: DeprecationWarning: 
+          on_event is deprecated, use lifespan dependencies instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Dependencies](https://fastapi.tiangolo.com/advanced/lifespan/).
+          
+    @app.on_event("startup")
+
+.venv/lib/python3.12/site-packages/fastapi/applications.py:5036
+  /home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/applications.py:5036: DeprecationWarning: 
+          on_event is deprecated, use lifespan dependencies instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Dependencies](https://fastapi.tiangolo.com/advanced/lifespan/).
+          
+    return self.router.on_event(event_type)  # ty: ignore[deprecated]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_coordinator.py::test_auto_plan_selects_dispatchable - Asser...
+FAILED tests/test_coordinator.py::test_end_to_end_mock_run - AssertionError: ...
+FAILED tests/test_m21dc_e2e.py::test_coordinator_cue_end_to_end - AssertionEr...
+FAILED tests/test_r1_regressions.py::test_coordinator_run_reentry_no_redispatch
+4 failed, 70 passed, 2 skipped, 339 deselected, 3 warnings in 15.03s

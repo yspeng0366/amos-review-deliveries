@@ -7,6 +7,7 @@ For each dequeued task id the worker:
 A stale worker (lease lost) gets StaleFencing from the service and stops
 writing — that is the fencing guarantee. Run as: python -m app.worker
 """
+import re
 import time
 from .db import SessionLocal
 from .queue import queue_from_env
@@ -16,6 +17,28 @@ from .task_state import is_terminal
 POLL_ROUNDS = 3
 POLL_INTERVAL = 2.0
 
+# Provisional verification whitelist: a configured agent whose submit
+# capability is not yet verified may be leased/driven by the worker ONLY
+# for this exact marker objective. This mirrors coordinator.plan's
+# provisional gate; it does not make the agent generally dispatchable.
+_PROVISIONAL_MARKER_RE = re.compile(
+    r"^\[AMOS-CUE-VERIFY-[0-9a-f]{12}\] Reply with exactly this marker "
+    r"and one short sentence confirming you received this task via AMOS\. "
+    r"Do not use tools, do not browse, do not create files\.$")
+
+def is_provisional_marker_task(db, task) -> bool:
+    """True only for the strict verification-marker child of a
+    configured, not-yet-submit-verified machine agent."""
+    if not task.agent_id or not _PROVISIONAL_MARKER_RE.fullmatch(task.objective or ""):
+        return False
+    from .models import Agent, AgentCapability
+    agent = db.get(Agent, task.agent_id)
+    if agent is None or agent.status != "configured" or agent.adapter_type == "manual_handoff":
+        return False
+    submit = (db.query(AgentCapability)
+              .filter_by(agent_id=task.agent_id, name="submit").first())
+    return submit is not None and not submit.verified
+
 def process_task(db, task_id: str, owner: str, adapter_factory=None) -> str:
     svc = TaskService(db, adapter_factory=adapter_factory)
     try:
@@ -24,17 +47,22 @@ def process_task(db, task_id: str, owner: str, adapter_factory=None) -> str:
         return "missing"
     if is_terminal(task.status):
         return task.status
+    provisional_marker = is_provisional_marker_task(db, task)
     token = svc.acquire_lease(task_id, owner)
     try:
         if task.status in ("draft", "planned", "queued", "approval_required"):
             task = svc.dispatch(task_id, owner, token)
         for _ in range(POLL_ROUNDS):
-            if is_terminal(task.status) or task.status in ("waiting_user", "waiting_external", "unknown"):
+            if is_terminal(task.status) or (task.status == "unknown" and not provisional_marker):
+                break
+            if task.status in ("waiting_user", "waiting_external") and not provisional_marker:
                 break
             task = svc.poll(task_id, owner, token)
             if task.status == "verifying":
                 task = svc.collect(task_id, owner, token)
                 break
+            if task.status in ("waiting_user", "waiting_external"):
+                break  # still waiting after a fresh poll; redelivery retries later
             time.sleep(POLL_INTERVAL)
         return task.status
     finally:
@@ -73,9 +101,17 @@ def requeue_dispatchable(db) -> int:
              .all())
     recoverable_ids = {r.task_id for r in db.query(DispatchRecord).all()}
     active = (db.query(Task).filter(Task.agent_id.isnot(None),
-                                     Task.status.in_(["dispatched", "running", "verifying", "unknown"]))
+                                     Task.status.in_(["dispatched", "running", "verifying", "unknown",
+                                                      "waiting_user", "waiting_external"]))
               .all())
-    rows = fresh + [t for t in active if t.task_id in recoverable_ids]
+    # Waiting tasks are normally safe-acked and not worker-driven; the
+    # strict provisional verification marker is the sole exception, so a
+    # marker holder that finished remotely can be collected and release
+    # the shared conversation lock for the queued verification child.
+    rows = fresh + [t for t in active
+                    if t.task_id in recoverable_ids
+                    and (t.status not in ("waiting_user", "waiting_external")
+                         or is_provisional_marker_task(db, t))]
     q = get_queue()
     for t in rows:
         q.enqueue(t.task_id)

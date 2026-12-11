@@ -224,7 +224,25 @@ class ManusCueAdapter(BaseAdapter):
         except httpx.HTTPError:
             raise ManusTransportError(f"connection to Manus API failed for {endpoint}")
         if resp.status_code in (401, 403):
-            raise ManusAuthError(f"Manus API rejected the credential (HTTP {resp.status_code})")
+            code = msg = None
+            try:
+                _payload = resp.json()
+            except ValueError:
+                _payload = None
+            if isinstance(_payload, dict):
+                _err = _payload.get("error")
+                if isinstance(_err, dict):
+                    code, msg = _err.get("code"), _err.get("message")
+                if code is None:
+                    code = _payload.get("code")
+                if msg is None:
+                    msg = _payload.get("message")
+            detail = ""
+            if code is not None or msg is not None:
+                detail = (f", code={str(code)[:64]}: {str(msg)[:200]}"
+                          .replace("\n", " ").replace("\r", " "))
+            raise ManusAuthError(
+                f"Manus API rejected the credential (HTTP {resp.status_code}{detail})")
         if resp.status_code == 429:
             raise ManusRateLimitError(retry_after=resp.headers.get("Retry-After"))
         try:
