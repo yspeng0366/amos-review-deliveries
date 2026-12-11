@@ -1,0 +1,671 @@
+# Rev4 A-3 new tests on Rev3 code (de175be + review e367ad9), expect RED
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /tmp/pytest-venv/bin/python3
+cachedir: .pytest_cache
+rootdir: /home/hatch/workspace/amos-review-deliveries
+collecting ... collected 18 items
+
+channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempt0_initial_pending_executes PASSED [  5%]
+channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempt0_with_submission_not_execute FAILED [ 11%]
+channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempt_missing FAILED [ 16%]
+channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_attempt_id_mismatch FAILED [ 22%]
+channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_evidence_detail_invalid 
+channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_evidence_detail_invalid PASSED [ 27%]
+channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_evidence_kind_wrong FAILED [ 33%]
+channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_evidence_missing_fields 
+channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_evidence_missing_fields PASSED [ 38%]
+channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_evidence_non_dict FAILED [ 44%]
+channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_evidence_timestamp_invalid 
+channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_evidence_timestamp_invalid PASSED [ 50%]
+channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_run_id_missing FAILED [ 55%]
+channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_submission_extra_field FAILED [ 61%]
+channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_submission_missing FAILED [ 66%]
+channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_submission_missing_fields 
+channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_submission_missing_fields PASSED [ 72%]
+channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_submission_non_dict 
+channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_submission_non_dict PASSED [ 77%]
+channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_with_complete_proof_executes PASSED [ 83%]
+channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_malformed_attempt_values 
+channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_malformed_attempt_values PASSED [ 88%]
+channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_no_invalid_case_ever_executes FAILED [ 94%]
+channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_submitted_history_still_distinct_skip 
+channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_submitted_history_still_distinct_skip PASSED [100%]
+
+=================================== FAILURES ===================================
+______ A3DecideActionFailClosed.test_attempt0_with_submission_not_execute ______
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_attempt0_with_submission_not_execute>
+
+    def test_attempt0_with_submission_not_execute(self):
+        p = pending(run_id="run-20261211-001", submission=submission())
+>       self.assert_skip_invalid(p)
+
+channel/test_validate_pointer_rev4.py:106: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+________________ A3DecideActionFailClosed.test_attempt_missing _________________
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_attempt_missing>
+
+    def test_attempt_missing(self):
+        p = attempted()
+        del p["attempt"]
+>       self.assert_skip_invalid(p)
+
+channel/test_validate_pointer_rev4.py:119: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_________ A3DecideActionFailClosed.test_attempted_attempt_id_mismatch __________
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_attempted_attempt_id_mismatch>
+
+    def test_attempted_attempt_id_mismatch(self):
+        sub = submission(attempt_id="run-someone-else")
+>       self.assert_skip_invalid(attempted(submission=sub))
+
+channel/test_validate_pointer_rev4.py:82: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ A3DecideActionFailClosed.test_attempted_evidence_detail_invalid (detail="''") _
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_attempted_evidence_detail_invalid>
+
+    def test_attempted_evidence_detail_invalid(self):
+        for bad_detail in ("", "x" * 501, None, 42):
+            sub = submission(detail=bad_detail)
+            with self.subTest(detail=repr(bad_detail)[:20]):
+>               self.assert_skip_invalid(attempted(submission=sub))
+
+channel/test_validate_pointer_rev4.py:101: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ A3DecideActionFailClosed.test_attempted_evidence_detail_invalid (detail="'xxxxxxxxxxxxxxxxxxx") _
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_attempted_evidence_detail_invalid>
+
+    def test_attempted_evidence_detail_invalid(self):
+        for bad_detail in ("", "x" * 501, None, 42):
+            sub = submission(detail=bad_detail)
+            with self.subTest(detail=repr(bad_detail)[:20]):
+>               self.assert_skip_invalid(attempted(submission=sub))
+
+channel/test_validate_pointer_rev4.py:101: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ A3DecideActionFailClosed.test_attempted_evidence_detail_invalid (detail='None') _
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_attempted_evidence_detail_invalid>
+
+    def test_attempted_evidence_detail_invalid(self):
+        for bad_detail in ("", "x" * 501, None, 42):
+            sub = submission(detail=bad_detail)
+            with self.subTest(detail=repr(bad_detail)[:20]):
+>               self.assert_skip_invalid(attempted(submission=sub))
+
+channel/test_validate_pointer_rev4.py:101: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ A3DecideActionFailClosed.test_attempted_evidence_detail_invalid (detail='42') _
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_attempted_evidence_detail_invalid>
+
+    def test_attempted_evidence_detail_invalid(self):
+        for bad_detail in ("", "x" * 501, None, 42):
+            sub = submission(detail=bad_detail)
+            with self.subTest(detail=repr(bad_detail)[:20]):
+>               self.assert_skip_invalid(attempted(submission=sub))
+
+channel/test_validate_pointer_rev4.py:101: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_________ A3DecideActionFailClosed.test_attempted_evidence_kind_wrong __________
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_attempted_evidence_kind_wrong>
+
+    def test_attempted_evidence_kind_wrong(self):
+        sub = submission(kind="ui_confirmed")
+>       self.assert_skip_invalid(attempted(submission=sub))
+
+channel/test_validate_pointer_rev4.py:89: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ A3DecideActionFailClosed.test_attempted_evidence_missing_fields (missing='kind') _
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_attempted_evidence_missing_fields>
+
+    def test_attempted_evidence_missing_fields(self):
+        for field in ("kind", "at", "detail"):
+            sub = submission()
+            del sub["evidence"][field]
+            with self.subTest(missing=field):
+>               self.assert_skip_invalid(attempted(submission=sub))
+
+channel/test_validate_pointer_rev4.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ A3DecideActionFailClosed.test_attempted_evidence_missing_fields (missing='at') _
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_attempted_evidence_missing_fields>
+
+    def test_attempted_evidence_missing_fields(self):
+        for field in ("kind", "at", "detail"):
+            sub = submission()
+            del sub["evidence"][field]
+            with self.subTest(missing=field):
+>               self.assert_skip_invalid(attempted(submission=sub))
+
+channel/test_validate_pointer_rev4.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ A3DecideActionFailClosed.test_attempted_evidence_missing_fields (missing='detail') _
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_attempted_evidence_missing_fields>
+
+    def test_attempted_evidence_missing_fields(self):
+        for field in ("kind", "at", "detail"):
+            sub = submission()
+            del sub["evidence"][field]
+            with self.subTest(missing=field):
+>               self.assert_skip_invalid(attempted(submission=sub))
+
+channel/test_validate_pointer_rev4.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+__________ A3DecideActionFailClosed.test_attempted_evidence_non_dict ___________
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_attempted_evidence_non_dict>
+
+    def test_attempted_evidence_non_dict(self):
+        sub = submission()
+        sub["evidence"] = "claim_checkpoint"
+>       self.assert_skip_invalid(attempted(submission=sub))
+
+channel/test_validate_pointer_rev4.py:77: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ A3DecideActionFailClosed.test_attempted_evidence_timestamp_invalid (at='not-a-time') _
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_attempted_evidence_timestamp_invalid>
+
+    def test_attempted_evidence_timestamp_invalid(self):
+        for bad_at in ("not-a-time", "", None, 12345):
+            sub = submission(at=bad_at)
+            with self.subTest(at=bad_at):
+>               self.assert_skip_invalid(attempted(submission=sub))
+
+channel/test_validate_pointer_rev4.py:95: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+__ A3DecideActionFailClosed.test_attempted_evidence_timestamp_invalid (at='') __
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_attempted_evidence_timestamp_invalid>
+
+    def test_attempted_evidence_timestamp_invalid(self):
+        for bad_at in ("not-a-time", "", None, 12345):
+            sub = submission(at=bad_at)
+            with self.subTest(at=bad_at):
+>               self.assert_skip_invalid(attempted(submission=sub))
+
+channel/test_validate_pointer_rev4.py:95: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ A3DecideActionFailClosed.test_attempted_evidence_timestamp_invalid (at=None) _
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_attempted_evidence_timestamp_invalid>
+
+    def test_attempted_evidence_timestamp_invalid(self):
+        for bad_at in ("not-a-time", "", None, 12345):
+            sub = submission(at=bad_at)
+            with self.subTest(at=bad_at):
+>               self.assert_skip_invalid(attempted(submission=sub))
+
+channel/test_validate_pointer_rev4.py:95: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ A3DecideActionFailClosed.test_attempted_evidence_timestamp_invalid (at=12345) _
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_attempted_evidence_timestamp_invalid>
+
+    def test_attempted_evidence_timestamp_invalid(self):
+        for bad_at in ("not-a-time", "", None, 12345):
+            sub = submission(at=bad_at)
+            with self.subTest(at=bad_at):
+>               self.assert_skip_invalid(attempted(submission=sub))
+
+channel/test_validate_pointer_rev4.py:95: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+____________ A3DecideActionFailClosed.test_attempted_run_id_missing ____________
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_attempted_run_id_missing>
+
+    def test_attempted_run_id_missing(self):
+>       self.assert_skip_invalid(attempted(run_id=None))
+
+channel/test_validate_pointer_rev4.py:85: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+________ A3DecideActionFailClosed.test_attempted_submission_extra_field ________
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_attempted_submission_extra_field>
+
+    def test_attempted_submission_extra_field(self):
+        sub = submission()
+        sub["extra"] = "x"
+>       self.assert_skip_invalid(attempted(submission=sub))
+
+channel/test_validate_pointer_rev4.py:65: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+__________ A3DecideActionFailClosed.test_attempted_submission_missing __________
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_attempted_submission_missing>
+
+    def test_attempted_submission_missing(self):
+>       self.assert_skip_invalid(attempted(submission=None))
+
+channel/test_validate_pointer_rev4.py:48: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ A3DecideActionFailClosed.test_attempted_submission_missing_fields (missing='phase') _
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_attempted_submission_missing_fields>
+
+    def test_attempted_submission_missing_fields(self):
+        for field in ("phase", "attempt_id", "evidence"):
+            sub = submission()
+            del sub[field]
+            with self.subTest(missing=field):
+>               self.assert_skip_invalid(attempted(submission=sub))
+
+channel/test_validate_pointer_rev4.py:60: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ A3DecideActionFailClosed.test_attempted_submission_missing_fields (missing='attempt_id') _
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_attempted_submission_missing_fields>
+
+    def test_attempted_submission_missing_fields(self):
+        for field in ("phase", "attempt_id", "evidence"):
+            sub = submission()
+            del sub[field]
+            with self.subTest(missing=field):
+>               self.assert_skip_invalid(attempted(submission=sub))
+
+channel/test_validate_pointer_rev4.py:60: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ A3DecideActionFailClosed.test_attempted_submission_missing_fields (missing='evidence') _
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_attempted_submission_missing_fields>
+
+    def test_attempted_submission_missing_fields(self):
+        for field in ("phase", "attempt_id", "evidence"):
+            sub = submission()
+            del sub[field]
+            with self.subTest(missing=field):
+>               self.assert_skip_invalid(attempted(submission=sub))
+
+channel/test_validate_pointer_rev4.py:60: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ A3DecideActionFailClosed.test_attempted_submission_non_dict (submission='not_started') _
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_attempted_submission_non_dict>
+
+    def test_attempted_submission_non_dict(self):
+        for bad in ("not_started", ["not_started"], 1, True):
+            with self.subTest(submission=bad):
+>               self.assert_skip_invalid(attempted(submission=bad))
+
+channel/test_validate_pointer_rev4.py:53: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ A3DecideActionFailClosed.test_attempted_submission_non_dict (submission=['not_started']) _
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_attempted_submission_non_dict>
+
+    def test_attempted_submission_non_dict(self):
+        for bad in ("not_started", ["not_started"], 1, True):
+            with self.subTest(submission=bad):
+>               self.assert_skip_invalid(attempted(submission=bad))
+
+channel/test_validate_pointer_rev4.py:53: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+__ A3DecideActionFailClosed.test_attempted_submission_non_dict (submission=1) __
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_attempted_submission_non_dict>
+
+    def test_attempted_submission_non_dict(self):
+        for bad in ("not_started", ["not_started"], 1, True):
+            with self.subTest(submission=bad):
+>               self.assert_skip_invalid(attempted(submission=bad))
+
+channel/test_validate_pointer_rev4.py:53: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_ A3DecideActionFailClosed.test_attempted_submission_non_dict (submission=True) _
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_attempted_submission_non_dict>
+
+    def test_attempted_submission_non_dict(self):
+        for bad in ("not_started", ["not_started"], 1, True):
+            with self.subTest(submission=bad):
+>               self.assert_skip_invalid(attempted(submission=bad))
+
+channel/test_validate_pointer_rev4.py:53: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+____ A3DecideActionFailClosed.test_malformed_attempt_values (attempt="'1'") ____
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_malformed_attempt_values>
+
+    def test_malformed_attempt_values(self):
+        for bad in ("1", 1.0, True, False, -1, None, [1],
+                    vp.MAX_ATTEMPT + 1):
+            p = attempted(attempt=bad)
+            with self.subTest(attempt=repr(bad)):
+>               self.assert_skip_invalid(p)
+
+channel/test_validate_pointer_rev4.py:114: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+____ A3DecideActionFailClosed.test_malformed_attempt_values (attempt='1.0') ____
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_malformed_attempt_values>
+
+    def test_malformed_attempt_values(self):
+        for bad in ("1", 1.0, True, False, -1, None, [1],
+                    vp.MAX_ATTEMPT + 1):
+            p = attempted(attempt=bad)
+            with self.subTest(attempt=repr(bad)):
+>               self.assert_skip_invalid(p)
+
+channel/test_validate_pointer_rev4.py:114: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+___ A3DecideActionFailClosed.test_malformed_attempt_values (attempt='True') ____
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_malformed_attempt_values>
+
+    def test_malformed_attempt_values(self):
+        for bad in ("1", 1.0, True, False, -1, None, [1],
+                    vp.MAX_ATTEMPT + 1):
+            p = attempted(attempt=bad)
+            with self.subTest(attempt=repr(bad)):
+>               self.assert_skip_invalid(p)
+
+channel/test_validate_pointer_rev4.py:114: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+___ A3DecideActionFailClosed.test_malformed_attempt_values (attempt='False') ___
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_malformed_attempt_values>
+
+    def test_malformed_attempt_values(self):
+        for bad in ("1", 1.0, True, False, -1, None, [1],
+                    vp.MAX_ATTEMPT + 1):
+            p = attempted(attempt=bad)
+            with self.subTest(attempt=repr(bad)):
+>               self.assert_skip_invalid(p)
+
+channel/test_validate_pointer_rev4.py:114: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+____ A3DecideActionFailClosed.test_malformed_attempt_values (attempt='-1') _____
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_malformed_attempt_values>
+
+    def test_malformed_attempt_values(self):
+        for bad in ("1", 1.0, True, False, -1, None, [1],
+                    vp.MAX_ATTEMPT + 1):
+            p = attempted(attempt=bad)
+            with self.subTest(attempt=repr(bad)):
+>               self.assert_skip_invalid(p)
+
+channel/test_validate_pointer_rev4.py:114: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+___ A3DecideActionFailClosed.test_malformed_attempt_values (attempt='None') ____
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_malformed_attempt_values>
+
+    def test_malformed_attempt_values(self):
+        for bad in ("1", 1.0, True, False, -1, None, [1],
+                    vp.MAX_ATTEMPT + 1):
+            p = attempted(attempt=bad)
+            with self.subTest(attempt=repr(bad)):
+>               self.assert_skip_invalid(p)
+
+channel/test_validate_pointer_rev4.py:114: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+____ A3DecideActionFailClosed.test_malformed_attempt_values (attempt='[1]') ____
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_malformed_attempt_values>
+
+    def test_malformed_attempt_values(self):
+        for bad in ("1", 1.0, True, False, -1, None, [1],
+                    vp.MAX_ATTEMPT + 1):
+            p = attempted(attempt=bad)
+            with self.subTest(attempt=repr(bad)):
+>               self.assert_skip_invalid(p)
+
+channel/test_validate_pointer_rev4.py:114: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_____ A3DecideActionFailClosed.test_malformed_attempt_values (attempt='6') _____
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_malformed_attempt_values>
+
+    def test_malformed_attempt_values(self):
+        for bad in ("1", 1.0, True, False, -1, None, [1],
+                    vp.MAX_ATTEMPT + 1):
+            p = attempted(attempt=bad)
+            with self.subTest(attempt=repr(bad)):
+>               self.assert_skip_invalid(p)
+
+channel/test_validate_pointer_rev4.py:114: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+channel/test_validate_pointer_rev4.py:34: in assert_skip_invalid
+    self.assertEqual(vp.decide_action(pointer, set()),
+E   AssertionError: 'EXECUTE' != 'SKIP_INVALID_OR_UNPROVEN'
+E   - EXECUTE
+E   + SKIP_INVALID_OR_UNPROVEN
+_________ A3DecideActionFailClosed.test_no_invalid_case_ever_executes __________
+
+self = <test_validate_pointer_rev4.A3DecideActionFailClosed testMethod=test_no_invalid_case_ever_executes>
+
+    def test_no_invalid_case_ever_executes(self):
+        # Belt and braces: mutate every proof component, never EXECUTE.
+        base = attempted()
+        mutations = []
+        for path in (("submission",), ("submission", "phase"),
+                     ("submission", "attempt_id"),
+                     ("submission", "evidence"),
+                     ("submission", "evidence", "kind"),
+                     ("submission", "evidence", "at"),
+                     ("submission", "evidence", "detail"),
+                     ("run_id",), ("attempt",)):
+            p = copy.deepcopy(base)
+            node = p
+            for key in path[:-1]:
+                node = node[key]
+            del node[path[-1]]
+            mutations.append(p)
+        for p in mutations:
+>           self.assertNotEqual(vp.decide_action(p, set()), "EXECUTE")
+E           AssertionError: 'EXECUTE' == 'EXECUTE'
+
+channel/test_validate_pointer_rev4.py:147: AssertionError
+=========================== short test summary info ============================
+FAILED channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempt0_with_submission_not_execute
+FAILED channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempt_missing
+FAILED channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_attempt_id_mismatch
+SUBFAILED(detail="''") channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_evidence_detail_invalid
+SUBFAILED(detail="'xxxxxxxxxxxxxxxxxxx") channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_evidence_detail_invalid
+SUBFAILED(detail='None') channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_evidence_detail_invalid
+SUBFAILED(detail='42') channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_evidence_detail_invalid
+FAILED channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_evidence_kind_wrong
+SUBFAILED(missing='kind') channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_evidence_missing_fields
+SUBFAILED(missing='at') channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_evidence_missing_fields
+SUBFAILED(missing='detail') channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_evidence_missing_fields
+FAILED channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_evidence_non_dict
+SUBFAILED(at='not-a-time') channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_evidence_timestamp_invalid
+SUBFAILED(at='') channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_evidence_timestamp_invalid
+SUBFAILED(at=None) channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_evidence_timestamp_invalid
+SUBFAILED(at=12345) channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_evidence_timestamp_invalid
+FAILED channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_run_id_missing
+FAILED channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_submission_extra_field
+FAILED channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_submission_missing
+SUBFAILED(missing='phase') channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_submission_missing_fields
+SUBFAILED(missing='attempt_id') channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_submission_missing_fields
+SUBFAILED(missing='evidence') channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_submission_missing_fields
+SUBFAILED(submission='not_started') channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_submission_non_dict
+SUBFAILED(submission=['not_started']) channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_submission_non_dict
+SUBFAILED(submission=1) channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_submission_non_dict
+SUBFAILED(submission=True) channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_attempted_submission_non_dict
+SUBFAILED(attempt="'1'") channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_malformed_attempt_values
+SUBFAILED(attempt='1.0') channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_malformed_attempt_values
+SUBFAILED(attempt='True') channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_malformed_attempt_values
+SUBFAILED(attempt='False') channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_malformed_attempt_values
+SUBFAILED(attempt='-1') channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_malformed_attempt_values
+SUBFAILED(attempt='None') channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_malformed_attempt_values
+SUBFAILED(attempt='[1]') channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_malformed_attempt_values
+SUBFAILED(attempt='6') channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_malformed_attempt_values
+FAILED channel/test_validate_pointer_rev4.py::A3DecideActionFailClosed::test_no_invalid_case_ever_executes
+=============== 35 failed, 9 passed, 3 subtests passed in 0.23s ================
+EXIT=1

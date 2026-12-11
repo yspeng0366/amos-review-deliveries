@@ -16,6 +16,10 @@ is failed/SUBMISSION_UNKNOWN (retryable=false, manual UI check, no auto-resend).
 v1.0 pointers have no submission record and fail closed; an in-flight v1.0
 claim must be treated as SUBMISSION_UNKNOWN, never returned to pending.
 
+Rev4 A-3: decide_action() independently fails closed — an attempted
+pending pointer executes only with complete not_started proof, even if it
+reached the selector without prior validate_pointer().
+
 CLI:  python3 validate_pointer.py POINTER.json [--previous OLD.json]
 Exit 0 = valid (and, with --previous, transition legal / replay-safe),
 exit 1 = invalid; a JSON verdict is printed either way.
@@ -401,20 +405,45 @@ def decide_action(pointer, seen_keys):
     """Watcher decision for a freshly observed pointer.
 
     seen_keys: dedup keys this watcher (persistently) already claimed.
-    Returns EXECUTE only for a pending pointer whose key was never claimed;
-    every replay, and every non-pending status, is a no-op SKIP.
+    Returns EXECUTE only for a pending pointer whose key was never claimed
+    and whose attempt state is provably safe to (re)submit; every replay,
+    every non-pending status, and every unproven/malformed attempt state
+    is a no-op SKIP.
+
+    Rev4 A-3: this selector fails closed on its own, without relying on
+    validate_pointer() having run first. attempt == 0 executes only with
+    submission null; attempt >= 1 executes only with a complete
+    not_started proof (_has_not_submitted_proof: full structure,
+    attempt_id bound to run_id, claim_checkpoint evidence, valid
+    timestamp/detail). Missing, malformed, or misbound proof returns
+    SKIP_INVALID_OR_UNPROVEN; a started/submitted/unknown phase keeps the
+    distinct SKIP_SUBMITTED_HISTORY. Malformed attempt values (non-int,
+    bool, negative, > MAX_ATTEMPT, missing) also fail closed.
     """
-    if dedup_key(pointer) in seen_keys:
+    if not isinstance(pointer, dict):
+        return "SKIP_INVALID_OR_UNPROVEN"
+    try:
+        key = dedup_key(pointer)
+    except (KeyError, TypeError):
+        return "SKIP_INVALID_OR_UNPROVEN"
+    if key in seen_keys:
         return "SKIP_REPLAY"
-    if pointer["status"] != "pending":
+    if pointer.get("status") != "pending":
         return "SKIP_NOT_PENDING"
-    # Rev3 A-2 defense in depth: a pending pointer carrying anything but a
-    # not_started proof (or no attempt yet) was already submitted/unknown;
-    # never EXECUTE it even if it slipped past validation.
+    attempt = pointer.get("attempt")
+    if not isinstance(attempt, int) or isinstance(attempt, bool) \
+            or not (0 <= attempt <= MAX_ATTEMPT):
+        return "SKIP_INVALID_OR_UNPROVEN"
     submission = pointer.get("submission")
     phase = submission.get("phase") if isinstance(submission, dict) else None
     if phase is not None and phase != "not_started":
         return "SKIP_SUBMITTED_HISTORY"
+    if attempt == 0:
+        if submission is not None:
+            return "SKIP_INVALID_OR_UNPROVEN"
+        return "EXECUTE"
+    if not _has_not_submitted_proof(pointer):
+        return "SKIP_INVALID_OR_UNPROVEN"
     return "EXECUTE"
 
 

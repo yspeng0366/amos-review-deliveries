@@ -100,3 +100,35 @@ B-3/C-1 已 PASS 未动。P2 未部署、未接真实 UI 发送、E2E NOT ACCEPT
   结果 **119 passed，EXIT=0**（Rev2 107 + 新 12），证据
   `evidence/zero_cost_rev3_full_tests.txt`。Manifest：
   `evidence/MANIFEST_ZERO_COST_REV3.sha256`。
+
+## Revision 4 节：关闭 Rev3 复审 A-3（9b3b321）
+
+B-4/B-5 已 PASS 未动，B-3/C-1 沿用 PASS。P2 未部署、未接真实 UI 发送、
+E2E NOT ACCEPTED 不变；未改生产、未注入密钥。
+
+### A-3 decide_action 独立 fail closed（channel/validate_pointer.py）
+- 此前 decide_action 只跳过 phase 存在且非 not_started 的 pending；attempt>=1
+  但 submission 缺失/非 dict/缺字段/attempt_id 错绑/evidence.kind 错误/
+  时间戳无效时，单独调用仍可能 EXECUTE，与其纵深防御声明不符。
+- 修复：attempt==0 仅当 submission 为 null 才 EXECUTE；attempt>=1 必须通过
+  `_has_not_submitted_proof`（完整结构、phase=not_started、attempt_id=run_id、
+  evidence.kind=claim_checkpoint、时间戳有效、detail 合法），否则
+  `SKIP_INVALID_OR_UNPROVEN`；started/submitted/unknown 历史保留 distinct
+  `SKIP_SUBMITTED_HISTORY`；attempt 畸形（非 int/bool/负数/>MAX_ATTEMPT/缺失）
+  与非 dict pointer、缺 dedup 键一律 fail closed，不抛异常退化为 EXECUTE。
+- 合法边保留：attempt=0 初始 pending、attempt>=1 完整 not_started proof 均 EXECUTE。
+
+### 直接负例（新测试旧代码红）
+- 新增 channel/test_validate_pointer_rev4.py 18 项（29 subtests）：覆盖复审
+  要求的 submission 缺失/非 dict/缺字段、attempt_id 不匹配、evidence.kind
+  错误、时间戳无效，外加 evidence 缺字段/非 dict、detail 无效、extra field、
+  run_id 缺失、attempt=0 带 submission、attempt 畸形 8 值+缺失、逐组件删除
+  永不 EXECUTE。
+- Rev3 代码上：35 failed（含 subtests）/ 9 passed，EXIT=1，证据
+  `evidence/zero_cost_rev4_red_on_rev3.txt`。
+- 合并全套：`pytest channel/tests/ channel/test_validate_pointer.py
+  channel/test_validate_pointer_rev3.py channel/test_validate_pointer_rev4.py
+  watcher/tests/ -v -W error::pytest.PytestUnhandledThreadExceptionWarning`
+  结果 **137 passed，29 subtests passed，EXIT=0**（Rev3 119 + 新 18），证据
+  `evidence/zero_cost_rev4_full_tests.txt`。Manifest：
+  `evidence/MANIFEST_ZERO_COST_REV4.sha256`。
