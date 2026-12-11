@@ -1,0 +1,20 @@
+{
+ "schema_version": "1.1",
+ "task_id": "hark-live-verify-plan-20261212",
+ "delivery_sha": "07f34031c42a543132f1ab29359746cb0fe94ddc",
+ "review_round": 1,
+ "artifact_refs": [
+  "parallel/HARK_LIVE_VERIFY_PLAN_20261212.md",
+  "evidence/MANIFEST_HARK_LIVE_VERIFY_PLAN_20261212.sha256",
+  "evidence/hark_live_verify_plan_20261212_hashcheck.txt"
+ ],
+ "requested_at": "2026-12-11T19:15:30Z",
+ "status": "pending",
+ "attempt": 0,
+ "run_id": null,
+ "result_ref": null,
+ "review_commit_sha": null,
+ "submission": null,
+ "last_error": null,
+ "updated_at": "2026-12-11T19:15:30Z"
+}
