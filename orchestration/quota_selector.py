@@ -17,6 +17,19 @@ Design contract (taskbook section 3, 2026-12-11):
 - ``submission_unknown`` (and unclassified errors) fail closed: no
   automatic account switch / resend until a human reconciles that the
   submission definitely did not happen.
+- An ordinary retryable pre-submit failure (rate-limit / quota-exhausted /
+  auth / forbidden / transient family) leaves the task in
+  ``failed_retryable``: the *same* ``task_id`` may be re-selected onto a
+  different account as the next attempt.  Task identity and the full
+  attempt history (account, error class, times, selection/outcome reasons)
+  are preserved and auditable; an account that already failed for this
+  task is never re-selected for it.  ``completed``, ``submission_unknown``
+  and terminal task-side failures never re-select or resend.
+- Quota units must be comparable before any numeric comparison: with an
+  explicit ``quota_unit`` only that unit is eligible; without one, a
+  candidate pool spanning multiple known units is refused (caller must
+  specify the unit to split the pool), and an unknown-unit account is
+  never compared against a known unit.
 - Every decision returns a reason chain covering *every* candidate, so a
   selection (or a refusal to select) is explainable and auditable.
 
@@ -44,6 +57,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 __all__ = [
     "AccountKind",
+    "AttemptRecord",
     "AccountQuota",
     "AuditRecord",
     "CandidateEvaluation",
@@ -114,6 +128,17 @@ def _require_aware(name: str, value: Optional[datetime]) -> None:
         raise ValueError(f"{name} must be timezone-aware")
 
 
+def _require_finite_non_negative(name: str, value) -> None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) \
+            or not math.isfinite(value) or value < 0:
+        raise ValueError(f"{name} must be a finite number >= 0")
+
+
+def _validate_quota_unit(value: Optional[str]) -> None:
+    if value is not None and (not isinstance(value, str) or not value.strip()):
+        raise ValueError("quota_unit must be a non-empty string or None")
+
+
 def _iso(value: Optional[datetime]) -> Optional[str]:
     return value.astimezone(timezone.utc).isoformat() if value else None
 
@@ -138,6 +163,13 @@ class AccountQuota:
     eliminated_reason: Optional[str] = None
 
     def __post_init__(self) -> None:
+        if not isinstance(self.kind, AccountKind):
+            raise TypeError("kind must be an AccountKind")
+        if not isinstance(self.source, QuotaSource):
+            raise TypeError("source must be a QuotaSource")
+        if not isinstance(self.last_error_class, ErrorClass):
+            raise TypeError("last_error_class must be an ErrorClass")
+        _validate_quota_unit(self.quota_unit)
         if not self.provider or not self.provider.strip():
             raise ValueError("provider must be non-empty")
         if not self.account_id or not self.account_id.strip():
@@ -145,9 +177,11 @@ class AccountQuota:
         if _CREDENTIAL_SHAPED.search(self.account_id):
             raise ValueError("account_id must be a non-credential identity label")
         if self.remaining is not None:
-            if not math.isfinite(self.remaining) or self.remaining < 0:
-                raise ValueError("remaining must be a finite number >= 0")
-        if not (0.0 <= self.confidence <= 1.0):
+            _require_finite_non_negative("remaining", self.remaining)
+        if isinstance(self.confidence, bool) \
+                or not isinstance(self.confidence, (int, float)) \
+                or not math.isfinite(self.confidence) \
+                or not (0.0 <= self.confidence <= 1.0):
             raise ValueError("confidence must be within [0, 1]")
         for name in ("reset_at", "cooldown_until", "last_success_at", "observed_at"):
             _require_aware(name, getattr(self, name))
@@ -185,10 +219,17 @@ class SelectorPolicy:
     quota_exhausted_fallback_cooldown_s: float = 3600.0
 
     def __post_init__(self) -> None:
-        if self.max_parallel < 1:
-            raise ValueError("max_parallel must be >= 1")
-        if self.stale_after <= timedelta(0):
-            raise ValueError("stale_after must be positive")
+        if isinstance(self.max_parallel, bool) \
+                or not isinstance(self.max_parallel, int) \
+                or self.max_parallel < 1:
+            raise ValueError("max_parallel must be an integer >= 1")
+        if not isinstance(self.stale_after, timedelta) \
+                or self.stale_after <= timedelta(0):
+            raise ValueError("stale_after must be a positive timedelta")
+        for name in ("rate_limit_cooldown_s", "transient_cooldown_s",
+                     "unknown_error_cooldown_s",
+                     "quota_exhausted_fallback_cooldown_s"):
+            _require_finite_non_negative(name, getattr(self, name))
 
 
 @dataclass(frozen=True)
@@ -216,6 +257,35 @@ class CandidateEvaluation:
 
 
 @dataclass(frozen=True)
+class AttemptRecord:
+    """One auditable attempt of a task; history is never overwritten."""
+
+    attempt_no: int
+    provider: str
+    account_id: str
+    started_at: datetime
+    status: str  # running|completed|failed_retryable|failed_terminal|
+    #              submission_unknown|reconciled_not_submitted
+    error_class: str = ErrorClass.NONE.value
+    outcome_at: Optional[datetime] = None
+    selection_reasons: Tuple[str, ...] = ()
+    outcome_reasons: Tuple[str, ...] = ()
+
+    def to_dict(self) -> dict:
+        return {
+            "attempt_no": self.attempt_no,
+            "provider": self.provider,
+            "account_id": self.account_id,
+            "started_at": _iso(self.started_at),
+            "status": self.status,
+            "error_class": self.error_class,
+            "outcome_at": _iso(self.outcome_at),
+            "selection_reasons": list(self.selection_reasons),
+            "outcome_reasons": list(self.outcome_reasons),
+        }
+
+
+@dataclass(frozen=True)
 class SelectionResult:
     task_id: str
     selected_provider: Optional[str]
@@ -226,6 +296,8 @@ class SelectionResult:
     audit_id: str
     reserved: bool = False
     already_started: bool = False
+    attempt_no: int = 1
+    attempt_history: Tuple[AttemptRecord, ...] = ()
 
     @property
     def selected(self) -> bool:
@@ -241,6 +313,8 @@ class SelectionResult:
             "selected_account_id": self.selected_account_id,
             "reserved": self.reserved,
             "already_started": self.already_started,
+            "attempt_no": self.attempt_no,
+            "attempt_history": [a.to_dict() for a in self.attempt_history],
             "reason_chain": list(self.reason_chain),
             "candidates": [c.to_dict() for c in self.candidates],
         }
@@ -259,6 +333,8 @@ class OutcomeDecision:
     eliminated: bool
     reasons: Tuple[str, ...]
     audit_id: str
+    attempt_no: int = 1
+    attempt_history: Tuple[AttemptRecord, ...] = ()
 
     def to_audit_dict(self) -> dict:
         return {
@@ -273,6 +349,8 @@ class OutcomeDecision:
             "may_resend_task": self.may_resend_task,
             "cooldown_until": _iso(self.cooldown_until),
             "eliminated": self.eliminated,
+            "attempt_no": self.attempt_no,
+            "attempt_history": [a.to_dict() for a in self.attempt_history],
             "reasons": list(self.reasons),
         }
 
@@ -286,14 +364,58 @@ class AuditRecord:
 
 
 @dataclass
-class _Assignment:
-    task_id: str
+class _Attempt:
+    attempt_no: int
     provider: str
     account_id: str
     started_at: datetime
-    status: str = "running"  # running|completed|failed|submission_unknown|reconciled_not_submitted
+    status: str = "running"
+    error_class: str = ErrorClass.NONE.value
+    outcome_at: Optional[datetime] = None
+    selection_reasons: Tuple[str, ...] = ()
+    outcome_reasons: Tuple[str, ...] = ()
     cost: float = 1.0
     quota_unit: Optional[str] = None
+
+    def snapshot(self) -> AttemptRecord:
+        return AttemptRecord(
+            attempt_no=self.attempt_no, provider=self.provider,
+            account_id=self.account_id, started_at=self.started_at,
+            status=self.status, error_class=self.error_class,
+            outcome_at=self.outcome_at,
+            selection_reasons=self.selection_reasons,
+            outcome_reasons=self.outcome_reasons,
+        )
+
+
+@dataclass
+class _Assignment:
+    """A task identity plus its full attempt history (never overwritten)."""
+
+    task_id: str
+    attempts: List[_Attempt]
+    # running|completed|failed_retryable|failed_terminal|
+    # submission_unknown|reconciled_not_submitted
+    status: str = "running"
+
+    @property
+    def current(self) -> _Attempt:
+        return self.attempts[-1]
+
+    @property
+    def provider(self) -> str:
+        return self.current.provider
+
+    @property
+    def account_id(self) -> str:
+        return self.current.account_id
+
+    @property
+    def cost(self) -> float:
+        return self.current.cost
+
+    def history(self) -> Tuple[AttemptRecord, ...]:
+        return tuple(a.snapshot() for a in self.attempts)
 
 
 class QuotaSelector:
@@ -402,8 +524,11 @@ class QuotaSelector:
     ) -> SelectionResult:
         """Atomically select + reserve (per-account mutex, global cap).
 
-        Re-calling with an already-started ``task_id`` returns the original
-        assignment: a started task never migrates, whatever changed since.
+        Re-calling with a running/completed/submission_unknown ``task_id``
+        returns the original assignment: such a task never migrates or
+        resends.  After an ordinary retryable pre-submit failure (or a
+        confirmed-not-submitted reconciliation) the same ``task_id``
+        re-selects as the next attempt, preserving attempt history.
         """
         return self._select(
             task_id, now=now, cost=cost, provider=provider,
@@ -416,8 +541,10 @@ class QuotaSelector:
         _require_aware("now", now)
         if not task_id:
             raise ValueError("task_id must be non-empty")
-        if not math.isfinite(cost) or cost <= 0:
+        if isinstance(cost, bool) or not isinstance(cost, (int, float)) \
+                or not math.isfinite(cost) or cost <= 0:
             raise ValueError("cost must be a finite number > 0")
+        _validate_quota_unit(quota_unit)
         if pinned_account_id is not None and pinned_provider is None and provider is None:
             # Pinned identity must be unambiguous across providers.
             matches = [k for k in self._accounts if k[1] == pinned_account_id]
@@ -429,9 +556,11 @@ class QuotaSelector:
 
         with self._lock:
             existing = self._assignments.get(task_id)
-            if existing is not None and existing.status != "reconciled_not_submitted":
-                # Started (or terminal / submission_unknown) task: no migration,
-                # no re-selection, no resend through this path.
+            retryable = existing is not None and existing.status in (
+                "failed_retryable", "reconciled_not_submitted")
+            if existing is not None and not retryable:
+                # Running / completed / submission_unknown / terminal task:
+                # no migration, no re-selection, no resend through this path.
                 result = SelectionResult(
                     task_id=task_id,
                     selected_provider=existing.provider,
@@ -446,14 +575,27 @@ class QuotaSelector:
                     audit_id=uuid.uuid4().hex,
                     reserved=existing.status == "running",
                     already_started=True,
+                    attempt_no=len(existing.attempts),
+                    attempt_history=existing.history(),
                 )
                 self._record(result.audit_id, "selection", now, result.to_audit_dict())
                 return result
 
-            evaluations: List[CandidateEvaluation] = []
-            eligible: List[AccountQuota] = []
+            next_attempt_no = len(existing.attempts) + 1 if existing else 1
+            # Accounts that already failed retryably for this task are never
+            # re-selected for it, even if their cooldown has since expired
+            # (or was zero): a retry attempt must switch account.
+            previous_failed = {}
+            if existing is not None:
+                for att in existing.attempts:
+                    if att.status == "failed_retryable":
+                        previous_failed[(att.provider, att.account_id)] = att
+
             cap_reached = len(self._active_by_account) >= self._policy.max_parallel
 
+            # Pass 1: every reason except quota-unit comparability / cost,
+            # which need the whole candidate pool (see pass 2).
+            entries = []  # (acct, state, reasons list)
             for acct in sorted(self._accounts.values(), key=lambda a: a.key):
                 reasons: List[str] = []
                 state = acct.quota_state(now, self._policy.stale_after)
@@ -474,9 +616,11 @@ class QuotaSelector:
                     )
                 if acct.in_cooldown(now):
                     reasons.append(f"cooldown_active:until={_iso(acct.cooldown_until)}")
-                if quota_unit is not None and acct.quota_unit != quota_unit:
+                if acct.key in previous_failed:
+                    prev = previous_failed[acct.key]
                     reasons.append(
-                        f"quota_unit_mismatch:want={quota_unit},have={acct.quota_unit}"
+                        f"previous_attempt_excluded:attempt={prev.attempt_no}"
+                        f",error_class={prev.error_class}"
                     )
                 if state is QuotaState.UNKNOWN:
                     reasons.append("quota_unknown:missing_is_not_unlimited")
@@ -486,22 +630,93 @@ class QuotaSelector:
                     reasons.append("quota_stale:observation_not_current")
                     if not self._policy.allow_stale_quota:
                         reasons.append("quota_stale:excluded_by_policy")
-                elif acct.remaining is not None and acct.remaining < cost:
-                    reasons.append(
-                        f"quota_insufficient:remaining={acct.remaining},cost={cost}"
-                    )
                 if cap_reached and reserve:
                     reasons.append(
                         f"parallel_cap_reached:{len(self._active_by_account)}"
                         f"/{self._policy.max_parallel}"
                     )
+                entries.append((acct, state, reasons))
 
-                blocking = [
+            def _blocking(reasons: List[str]) -> List[str]:
+                return [
                     r for r in reasons
                     if not r.endswith(":missing_is_not_unlimited")
                     and not r.endswith(":observation_not_current")
                 ]
-                is_eligible = not blocking
+
+            # Pass 2: quota-unit comparability.  Numeric comparison (cost
+            # check + remaining ranking) only ever happens within one unit.
+            # - explicit quota_unit: only that unit is comparable;
+            # - omitted: the numeric pool must span a single known unit,
+            #   otherwise selection is refused (caller splits by unit);
+            # - unknown unit never compares against a known unit, even
+            #   under allow_unknown_quota.
+            numeric_pool = [
+                e for e in entries if not _blocking(e[2]) and (
+                    e[1] is QuotaState.KNOWN
+                    or (e[1] is QuotaState.STALE and self._policy.allow_stale_quota))
+            ]
+            unknown_pool = [
+                e for e in entries if not _blocking(e[2])
+                and e[1] is QuotaState.UNKNOWN and self._policy.allow_unknown_quota
+            ]
+            mixed_units: Optional[List[str]] = None
+            if quota_unit is not None:
+                target_unit: Optional[str] = quota_unit
+            else:
+                numeric_units = sorted({e[0].quota_unit for e in numeric_pool
+                                        if e[0].quota_unit})
+                if len(numeric_units) > 1:
+                    mixed_units = numeric_units
+                    target_unit = None
+                elif numeric_units:
+                    target_unit = numeric_units[0]
+                else:
+                    unknown_units = sorted({e[0].quota_unit for e in unknown_pool
+                                            if e[0].quota_unit})
+                    if len(unknown_units) > 1:
+                        mixed_units = unknown_units
+                        target_unit = None
+                    elif unknown_units:
+                        target_unit = unknown_units[0]
+                    else:
+                        target_unit = None  # all unknown-unit (or empty pool)
+
+            evaluations: List[CandidateEvaluation] = []
+            eligible: List[AccountQuota] = []
+            for acct, state, reasons in entries:
+                was_unblocked = not _blocking(reasons)
+                if mixed_units is not None:
+                    if was_unblocked and acct.quota_unit:
+                        reasons.append(
+                            f"quota_unit_mixed:units={','.join(mixed_units)}"
+                            ",specify_quota_unit"
+                        )
+                    elif was_unblocked:
+                        reasons.append(
+                            "quota_unit_unknown:not_comparable_with_mixed_units"
+                            f"={','.join(mixed_units)}"
+                        )
+                elif target_unit is not None:
+                    if acct.quota_unit is None:
+                        reasons.append(
+                            "quota_unit_unknown:not_comparable_with_known_unit"
+                            f"={target_unit}"
+                        )
+                    elif acct.quota_unit != target_unit:
+                        reasons.append(
+                            f"quota_unit_mismatch:want={target_unit}"
+                            f",have={acct.quota_unit}"
+                        )
+                # Cost is only meaningful within the comparable unit.
+                if (mixed_units is None and state is QuotaState.KNOWN
+                        and acct.quota_unit == target_unit
+                        and acct.remaining is not None
+                        and acct.remaining < cost):
+                    reasons.append(
+                        f"quota_insufficient:remaining={acct.remaining},cost={cost}"
+                    )
+                is_eligible = not _blocking(reasons)
                 if is_eligible:
                     reasons.append("eligible")
                     eligible.append(acct)
@@ -518,14 +733,20 @@ class QuotaSelector:
 
             # Ranking: known quota before unknown/stale opt-ins; earliest
             # reset first (burn expiring quota), then most remaining, then
-            # highest confidence, then identity for determinism.
+            # highest confidence, then identity for determinism.  Remaining
+            # only ranks numeric candidates in the comparable unit; an
+            # unknown-unit/unknown-quota remaining never drives ranking.
             def rank(a: AccountQuota):
                 state = a.quota_state(now, self._policy.stale_after)
+                numeric = (mixed_units is None
+                           and a.quota_unit == target_unit
+                           and state in (QuotaState.KNOWN, QuotaState.STALE)
+                           and a.remaining is not None)
                 return (
                     0 if state is QuotaState.KNOWN else 1,
                     a.reset_at is None,
                     a.reset_at or datetime.max.replace(tzinfo=timezone.utc),
-                    -(a.remaining if a.remaining is not None else -1.0),
+                    -(a.remaining if numeric else -1.0),
                     -a.confidence,
                     a.provider,
                     a.account_id,
@@ -536,7 +757,22 @@ class QuotaSelector:
                 f"policy:max_parallel={self._policy.max_parallel},"
                 f"allow_unknown={self._policy.allow_unknown_quota},"
                 f"allow_stale={self._policy.allow_stale_quota},cost={cost}",
+                f"quota_unit:{target_unit if target_unit else 'unknown'}"
+                + (":explicit" if quota_unit is not None else ":inferred_single_unit"
+                   if target_unit else ":none_comparable"),
             ]
+            if existing is not None:
+                chain.append(
+                    f"retry_attempt:{next_attempt_no}"
+                    f":previous_attempts={len(existing.attempts)}"
+                    f",previous_status={existing.status}"
+                )
+                for att in existing.attempts:
+                    chain.append(
+                        f"previous_attempt:{att.attempt_no}"
+                        f":{att.provider}/{att.account_id}"
+                        f",status={att.status},error_class={att.error_class}"
+                    )
             if pinned_account_id is not None:
                 chain.append(f"pinned:{pinned_provider}/{pinned_account_id}:no_fallback")
             else:
@@ -559,20 +795,31 @@ class QuotaSelector:
                     chain.append(f"eligible_not_chosen:{other.provider}/{other.account_id}")
             else:
                 chain.append("selected:none")
+                if mixed_units is not None:
+                    chain.append(
+                        f"blocked_by:mixed_quota_units:units={','.join(mixed_units)}"
+                    )
                 if cap_reached and reserve:
                     chain.append("blocked_by:parallel_cap")
                 chain.append("no_eligible_candidate:see_candidate_reasons")
 
             reserved = False
             if chosen is not None and reserve:
-                self._active_by_account[chosen.key] = task_id
-                self._assignments[task_id] = _Assignment(
-                    task_id=task_id, provider=chosen.provider,
-                    account_id=chosen.account_id, started_at=now,
-                    cost=cost, quota_unit=quota_unit or chosen.quota_unit,
-                )
-                reserved = True
                 chain.append(f"reserved:{chosen.provider}/{chosen.account_id}:serial_mutex_acquired")
+                attempt = _Attempt(
+                    attempt_no=next_attempt_no, provider=chosen.provider,
+                    account_id=chosen.account_id, started_at=now,
+                    selection_reasons=tuple(chain),
+                    cost=cost, quota_unit=target_unit or chosen.quota_unit,
+                )
+                self._active_by_account[chosen.key] = task_id
+                if existing is not None:
+                    existing.attempts.append(attempt)
+                    existing.status = "running"
+                else:
+                    existing = _Assignment(task_id=task_id, attempts=[attempt])
+                    self._assignments[task_id] = existing
+                reserved = True
 
             result = SelectionResult(
                 task_id=task_id,
@@ -583,6 +830,8 @@ class QuotaSelector:
                 reason_chain=tuple(chain),
                 audit_id=uuid.uuid4().hex,
                 reserved=reserved,
+                attempt_no=next_attempt_no,
+                attempt_history=existing.history() if existing else (),
             )
             self._record(result.audit_id, "selection", now, result.to_audit_dict())
             return result
@@ -599,8 +848,10 @@ class QuotaSelector:
         retry_after_s: Optional[float] = None,
     ) -> OutcomeDecision:
         _require_aware("now", now)
-        if retry_after_s is not None and retry_after_s < 0:
-            raise ValueError("retry_after_s must be >= 0")
+        if not isinstance(error_class, ErrorClass):
+            raise TypeError("error_class must be an ErrorClass")
+        if retry_after_s is not None:
+            _require_finite_non_negative("retry_after_s", retry_after_s)
         with self._lock:
             assignment = self._assignments.get(task_id)
             if assignment is None:
@@ -638,7 +889,7 @@ class QuotaSelector:
                 may_switch = may_resend = True
                 secs = retry_after_s if retry_after_s is not None else p.rate_limit_cooldown_s
                 cooldown_until = now + timedelta(seconds=secs)
-                assignment.status = "failed"
+                assignment.status = "failed_retryable"
                 reasons.append(f"cooldown:{secs}s:rejected_before_submission")
             elif error_class is ErrorClass.QUOTA_EXHAUSTED:
                 action = OutcomeAction.RETRY_OTHER_ACCOUNT
@@ -653,14 +904,14 @@ class QuotaSelector:
                             else p.quota_exhausted_fallback_cooldown_s)
                     cooldown_until = now + timedelta(seconds=secs)
                     reasons.append(f"cooldown:{secs}s:no_future_reset_known")
-                assignment.status = "failed"
+                assignment.status = "failed_retryable"
                 reasons.append("remaining_set_to_zero:observed_now")
             elif error_class in (ErrorClass.AUTH_FAILED, ErrorClass.FORBIDDEN):
                 action = OutcomeAction.ELIMINATE_AND_RETRY_OTHER
                 may_switch = may_resend = True
                 eliminated = True
                 eliminated_reason = error_class.value
-                assignment.status = "failed"
+                assignment.status = "failed_retryable"
                 reasons.append("account_eliminated:until_manual_reinstatement")
             elif error_class in (
                 ErrorClass.TRANSIENT,
@@ -672,12 +923,12 @@ class QuotaSelector:
                 may_switch = may_resend = True
                 secs = retry_after_s if retry_after_s is not None else p.transient_cooldown_s
                 cooldown_until = now + timedelta(seconds=secs)
-                assignment.status = "failed"
+                assignment.status = "failed_retryable"
                 reasons.append(f"cooldown:{secs}s:failure_asserted_pre_submission")
             elif error_class is ErrorClass.INVALID_REQUEST:
                 action = OutcomeAction.FAIL_TASK
                 may_switch = may_resend = False
-                assignment.status = "failed"
+                assignment.status = "failed_terminal"
                 reasons.append("task_side_error:no_account_cooldown,no_retry_elsewhere")
             elif error_class in (ErrorClass.SUBMISSION_UNKNOWN, ErrorClass.UNKNOWN_ERROR):
                 # Fail closed: the submission may already have happened.
@@ -710,6 +961,12 @@ class QuotaSelector:
             if release and self._active_by_account.get(acct.key) == task_id:
                 del self._active_by_account[acct.key]
                 reasons.append("serial_mutex_released")
+            reasons.append(f"attempt:{len(assignment.attempts)}")
+            attempt = assignment.current
+            attempt.status = assignment.status
+            attempt.error_class = error_class.value
+            attempt.outcome_at = now
+            attempt.outcome_reasons = tuple(reasons)
 
             decision = OutcomeDecision(
                 task_id=task_id,
@@ -723,9 +980,19 @@ class QuotaSelector:
                 eliminated=eliminated,
                 reasons=tuple(reasons),
                 audit_id=uuid.uuid4().hex,
+                attempt_no=len(assignment.attempts),
+                attempt_history=assignment.history(),
             )
             self._record(decision.audit_id, "outcome", now, decision.to_audit_dict())
             return decision
+
+    def task_attempt_history(self, task_id: str) -> Tuple[AttemptRecord, ...]:
+        """Full auditable attempt history for a task (never overwritten)."""
+        with self._lock:
+            assignment = self._assignments.get(task_id)
+            if assignment is None:
+                raise KeyError(f"unknown task_id {task_id!r}")
+            return assignment.history()
 
     def reconcile_submission_unknown(
         self, task_id: str, *, confirmed_not_submitted: bool, now: datetime
@@ -760,12 +1027,17 @@ class QuotaSelector:
                     "reconciled:submitted_or_unproven",
                     "terminal:no_resend",
                 )
+            attempt = assignment.current
+            attempt.status = assignment.status
+            attempt.outcome_reasons = attempt.outcome_reasons + reasons
             decision = OutcomeDecision(
                 task_id=task_id, provider=acct.provider, account_id=acct.account_id,
                 error_class=ErrorClass.SUBMISSION_UNKNOWN.value, action=action,
                 may_switch_account=may_switch, may_resend_task=may_resend,
                 cooldown_until=acct.cooldown_until, eliminated=acct.eliminated,
                 reasons=reasons, audit_id=uuid.uuid4().hex,
+                attempt_no=len(assignment.attempts),
+                attempt_history=assignment.history(),
             )
             self._record(decision.audit_id, "outcome", now, decision.to_audit_dict())
             return decision

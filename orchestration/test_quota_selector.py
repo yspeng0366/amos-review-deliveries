@@ -411,5 +411,316 @@ class AuditTests(unittest.TestCase):
             sel.peek_select("t", now=datetime(2026, 12, 11, 12, 0))
 
 
+class SameTaskRetryTests(unittest.TestCase):
+    """Rev2 P0: retryable pre-submit failure -> same task_id reselects."""
+
+    RETRYABLE = (
+        ErrorClass.RATE_LIMITED, ErrorClass.QUOTA_EXHAUSTED,
+        ErrorClass.AUTH_FAILED, ErrorClass.FORBIDDEN,
+        ErrorClass.TRANSIENT, ErrorClass.PROVIDER_UNAVAILABLE,
+        ErrorClass.NETWORK_PRE_SUBMIT, ErrorClass.TIMEOUT_PRE_SUBMIT,
+    )
+
+    def test_same_task_reselects_other_account_after_retryable_failure(self):
+        for error in self.RETRYABLE:
+            with self.subTest(error=error):
+                sel = QuotaSelector([acct("worker-1"), acct("worker-2")])
+                first = sel.select_and_reserve("t1", now=NOW)
+                self.assertEqual(first.selected_account_id, "worker-1")
+                self.assertEqual(first.attempt_no, 1)
+                d = sel.record_outcome("t1", error_class=error, now=NOW)
+                self.assertTrue(d.may_switch_account and d.may_resend_task)
+                self.assertEqual(d.attempt_no, 1)
+                # Same task_id (not a new one) must get the other account:
+                # cooldown / elimination / zeroed quota excludes worker-1.
+                retry = sel.select_and_reserve("t1", now=NOW)
+                self.assertTrue(retry.selected and retry.reserved, retry)
+                self.assertFalse(retry.already_started)
+                self.assertEqual(retry.selected_account_id, "worker-2")
+                self.assertEqual(retry.attempt_no, 2)
+                self.assertEqual(sel.active_count(), 1)
+                # Attempt history is preserved and auditable, not overwritten.
+                hist = sel.task_attempt_history("t1")
+                self.assertEqual(len(hist), 2)
+                self.assertEqual(hist[0].attempt_no, 1)
+                self.assertEqual(hist[0].account_id, "worker-1")
+                self.assertEqual(hist[0].error_class, error.value)
+                self.assertEqual(hist[0].started_at, NOW)
+                self.assertEqual(hist[0].outcome_at, NOW)
+                self.assertTrue(hist[0].selection_reasons)
+                self.assertTrue(any("selected:" in r
+                                    for r in hist[0].selection_reasons))
+                self.assertEqual(hist[1].attempt_no, 2)
+                self.assertEqual(hist[1].account_id, "worker-2")
+                self.assertEqual(hist[1].status, "running")
+                audit = retry.to_audit_dict()
+                self.assertEqual(audit["attempt_no"], 2)
+                self.assertEqual(len(audit["attempt_history"]), 2)
+                self.assertEqual(audit["attempt_history"][0]["error_class"],
+                                 error.value)
+                json.dumps(audit)
+                # Second attempt can complete; history still intact.
+                d2 = sel.record_outcome("t1", error_class=ErrorClass.NONE,
+                                        now=NOW)
+                self.assertEqual(d2.attempt_no, 2)
+                self.assertEqual(len(sel.task_attempt_history("t1")), 2)
+                self.assertEqual(sel.task_attempt_history("t1")[1].status,
+                                 "completed")
+
+    def test_retry_never_returns_to_failed_account_even_zero_cooldown(self):
+        sel = QuotaSelector([acct("worker-1"), acct("worker-2")])
+        sel.select_and_reserve("t1", now=NOW)
+        sel.record_outcome("t1", error_class=ErrorClass.RATE_LIMITED,
+                           now=NOW, retry_after_s=0)
+        retry = sel.select_and_reserve("t1", now=NOW)
+        self.assertEqual(retry.selected_account_id, "worker-2")
+        self.assertTrue(any(x.startswith("previous_attempt_excluded")
+                            for x in reasons_for(retry, "worker-1")))
+
+    def test_repeated_failures_walk_accounts_and_keep_history(self):
+        sel = QuotaSelector([acct("worker-1"), acct("worker-2"),
+                             acct("worker-3")])
+        for expected in ("worker-1", "worker-2", "worker-3"):
+            r = sel.select_and_reserve("t1", now=NOW)
+            self.assertEqual(r.selected_account_id, expected)
+            sel.record_outcome("t1", error_class=ErrorClass.TRANSIENT, now=NOW)
+        # All accounts tried for this task: no silent reuse of any of them.
+        r = sel.select_and_reserve("t1", now=NOW + timedelta(hours=1))
+        self.assertFalse(r.selected)
+        self.assertFalse(r.reserved)
+        self.assertEqual(len(sel.task_attempt_history("t1")), 3)
+        self.assertEqual([h.account_id for h in sel.task_attempt_history("t1")],
+                         ["worker-1", "worker-2", "worker-3"])
+
+    def test_peek_retry_does_not_create_attempt(self):
+        sel = QuotaSelector([acct("worker-1"), acct("worker-2")])
+        sel.select_and_reserve("t1", now=NOW)
+        sel.record_outcome("t1", error_class=ErrorClass.RATE_LIMITED, now=NOW)
+        peek = sel.peek_select("t1", now=NOW)
+        self.assertEqual(peek.selected_account_id, "worker-2")
+        self.assertEqual(peek.attempt_no, 2)
+        self.assertFalse(peek.reserved)
+        self.assertEqual(len(sel.task_attempt_history("t1")), 1)
+        self.assertEqual(sel.active_count(), 0)
+        retry = sel.select_and_reserve("t1", now=NOW)
+        self.assertEqual(retry.selected_account_id, "worker-2")
+        self.assertEqual(len(sel.task_attempt_history("t1")), 2)
+
+    def test_completed_never_reselects_or_resends(self):
+        sel = QuotaSelector([acct("worker-1"), acct("worker-2")])
+        sel.select_and_reserve("t1", now=NOW)
+        sel.record_outcome("t1", error_class=ErrorClass.NONE, now=NOW)
+        again = sel.select_and_reserve("t1", now=NOW)
+        self.assertTrue(again.already_started)
+        self.assertFalse(again.reserved)
+        self.assertEqual(again.selected_account_id, "worker-1")
+        self.assertIn("assignment_status:completed", again.reason_chain)
+        self.assertEqual(len(sel.task_attempt_history("t1")), 1)
+        self.assertEqual(sel.active_count(), 0)
+
+    def test_submission_unknown_and_unknown_error_never_reselect(self):
+        for error in (ErrorClass.SUBMISSION_UNKNOWN, ErrorClass.UNKNOWN_ERROR):
+            with self.subTest(error=error):
+                sel = QuotaSelector([acct("worker-1"), acct("worker-2")])
+                sel.select_and_reserve("t1", now=NOW)
+                sel.record_outcome("t1", error_class=error, now=NOW)
+                again = sel.select_and_reserve("t1", now=NOW)
+                self.assertTrue(again.already_started)
+                self.assertEqual(again.selected_account_id, "worker-1")
+                self.assertIn("assignment_status:submission_unknown",
+                              again.reason_chain)
+                self.assertEqual(len(sel.task_attempt_history("t1")), 1)
+
+    def test_invalid_request_terminal_never_reselects(self):
+        sel = QuotaSelector([acct("worker-1"), acct("worker-2")])
+        sel.select_and_reserve("t1", now=NOW)
+        sel.record_outcome("t1", error_class=ErrorClass.INVALID_REQUEST,
+                           now=NOW)
+        again = sel.select_and_reserve("t1", now=NOW)
+        self.assertTrue(again.already_started)
+        self.assertFalse(again.reserved)
+        self.assertEqual(len(sel.task_attempt_history("t1")), 1)
+
+    def test_pinned_retry_has_no_fallback(self):
+        sel = QuotaSelector([
+            acct("primary-1", kind=AccountKind.PRIMARY, remaining=5.0),
+            acct("worker-1", remaining=100.0),
+        ])
+        sel.select_and_reserve("t1", now=NOW, pinned_account_id="primary-1")
+        sel.record_outcome("t1", error_class=ErrorClass.RATE_LIMITED, now=NOW)
+        retry = sel.select_and_reserve("t1", now=NOW,
+                                       pinned_account_id="primary-1")
+        self.assertFalse(retry.selected)  # pinned: no fallback to worker-1
+        self.assertEqual(len(sel.task_attempt_history("t1")), 1)
+
+    def test_reconciled_retry_preserves_history(self):
+        sel = QuotaSelector([acct("worker-1"), acct("worker-2")])
+        sel.select_and_reserve("t1", now=NOW)
+        sel.record_outcome("t1", error_class=ErrorClass.SUBMISSION_UNKNOWN,
+                           now=NOW)
+        sel.reconcile_submission_unknown("t1", confirmed_not_submitted=True,
+                                         now=NOW)
+        retry = sel.select_and_reserve("t1", now=NOW)
+        self.assertTrue(retry.selected and retry.reserved)
+        self.assertEqual(retry.attempt_no, 2)
+        hist = sel.task_attempt_history("t1")
+        self.assertEqual(len(hist), 2)
+        self.assertEqual(hist[0].error_class, "submission_unknown")
+
+
+class QuotaUnitComparabilityTests(unittest.TestCase):
+    """Rev2 P1: quota_unit comparability is enforced even when omitted."""
+
+    def test_mixed_units_default_refused_not_compared(self):
+        sel = QuotaSelector([
+            acct("req-1", remaining=1.0, unit="requests"),
+            acct("tok-1", remaining=100000.0, unit="tokens"),
+        ])
+        r = sel.peek_select("t", now=NOW)  # no quota_unit given
+        self.assertFalse(r.selected)
+        self.assertTrue(any(x.startswith("blocked_by:mixed_quota_units")
+                            for x in r.reason_chain), r.reason_chain)
+        for aid in ("req-1", "tok-1"):
+            self.assertTrue(any(x.startswith("quota_unit_mixed")
+                                for x in reasons_for(r, aid)), aid)
+        # Reserving must refuse too, and reserve nothing.
+        r2 = sel.select_and_reserve("t", now=NOW)
+        self.assertFalse(r2.selected or r2.reserved)
+        self.assertEqual(sel.active_count(), 0)
+
+    def test_mixed_units_explicit_unit_splits_and_cost_boundary(self):
+        sel = QuotaSelector([
+            acct("req-1", remaining=3.0, unit="requests"),
+            acct("tok-1", remaining=100000.0, unit="tokens"),
+        ])
+        r = sel.peek_select("t", now=NOW, cost=3.0, quota_unit="requests")
+        self.assertEqual(r.selected_account_id, "req-1")
+        # cost is in requests: 3.5 > 3 requests even though tokens are huge.
+        r2 = sel.peek_select("t", now=NOW, cost=3.5, quota_unit="requests")
+        self.assertFalse(r2.selected)
+        r3 = sel.peek_select("t", now=NOW, cost=3.5, quota_unit="tokens")
+        self.assertEqual(r3.selected_account_id, "tok-1")
+
+    def test_unknown_unit_not_compared_with_known_even_if_opted_in(self):
+        sel = QuotaSelector([
+            acct("known-1", remaining=1.0, unit="requests"),
+            acct("unknown-unit-1", remaining=999999.0, unit=None),
+        ], SelectorPolicy(allow_unknown_quota=True))
+        r = sel.peek_select("t", now=NOW)  # default unit
+        self.assertEqual(r.selected_account_id, "known-1")
+        cand = [c for c in r.candidates
+                if c.account_id == "unknown-unit-1"][0]
+        self.assertFalse(cand.eligible)
+        self.assertTrue(any(x.startswith("quota_unit_unknown")
+                            for x in cand.reasons), cand.reasons)
+        # Explicit unit excludes unknown unit as well.
+        r2 = sel.peek_select("t", now=NOW, quota_unit="requests")
+        self.assertEqual(r2.selected_account_id, "known-1")
+        cand2 = [c for c in r2.candidates
+                 if c.account_id == "unknown-unit-1"][0]
+        self.assertFalse(cand2.eligible)
+
+    def test_unknown_quota_other_unit_excluded_not_blocking_known(self):
+        sel = QuotaSelector([
+            acct("known-1", remaining=1.0, unit="requests"),
+            acct("unknown-tok-1", remaining=None, unit="tokens"),
+        ], SelectorPolicy(allow_unknown_quota=True))
+        r = sel.peek_select("t", now=NOW)
+        self.assertEqual(r.selected_account_id, "known-1")
+        cand = [c for c in r.candidates
+                if c.account_id == "unknown-tok-1"][0]
+        self.assertFalse(cand.eligible)
+
+    def test_only_unknown_unit_opt_in_ranking_ignores_remaining(self):
+        sel = QuotaSelector([
+            acct("unknown-b", remaining=100000.0, unit=None),
+            acct("unknown-a", remaining=1.0, unit=None),
+        ], SelectorPolicy(allow_unknown_quota=True))
+        r = sel.peek_select("t", now=NOW)
+        # remaining numbers have no unit: must not drive ranking.
+        self.assertEqual(r.selected_account_id, "unknown-a")
+
+    def test_blocked_candidate_unit_does_not_poison_pool(self):
+        # Primary (fixed, excluded) in tokens must not block requests worker.
+        sel = QuotaSelector([
+            acct("primary-1", kind=AccountKind.PRIMARY, remaining=999.0,
+                 unit="tokens"),
+            acct("worker-1", remaining=1.0, unit="requests"),
+        ])
+        self.assertEqual(sel.peek_select("t", now=NOW).selected_account_id,
+                         "worker-1")
+        # Cooldown candidate in another unit likewise.
+        sel2 = QuotaSelector([
+            acct("tok-1", remaining=999.0, unit="tokens",
+                 cooldown_until=NOW + timedelta(hours=1)),
+            acct("req-1", remaining=1.0, unit="requests"),
+        ])
+        self.assertEqual(sel2.peek_select("t", now=NOW).selected_account_id,
+                         "req-1")
+
+    def test_mixed_stale_opt_in_vs_known_default_refused(self):
+        sel = QuotaSelector([
+            acct("req-1", remaining=1.0, unit="requests", observed_at=NOW),
+            acct("tok-1", remaining=999.0, unit="tokens",
+                 observed_at=NOW - timedelta(hours=2)),
+        ], SelectorPolicy(allow_stale_quota=True))
+        r = sel.peek_select("t", now=NOW)
+        self.assertFalse(r.selected)
+        self.assertTrue(any(x.startswith("blocked_by:mixed_quota_units")
+                            for x in r.reason_chain))
+
+
+class ValidationHardeningTests(unittest.TestCase):
+    """Rev2 minor: finite/non-negative cooldowns, Enum type checks."""
+
+    def test_policy_cooldowns_must_be_finite_non_negative(self):
+        for field_name in ("rate_limit_cooldown_s", "transient_cooldown_s",
+                           "unknown_error_cooldown_s",
+                           "quota_exhausted_fallback_cooldown_s"):
+            for bad in (-1.0, float("nan"), float("inf"), float("-inf")):
+                with self.subTest(field=field_name, bad=bad):
+                    with self.assertRaises(ValueError):
+                        SelectorPolicy(**{field_name: bad})
+        SelectorPolicy(rate_limit_cooldown_s=0)  # zero is allowed
+
+    def test_retry_after_must_be_finite_non_negative(self):
+        for bad in (-1.0, float("nan"), float("inf")):
+            with self.subTest(bad=bad):
+                sel = QuotaSelector([acct("worker-1")])
+                sel.select_and_reserve("t1", now=NOW)
+                with self.assertRaises(ValueError):
+                    sel.record_outcome("t1",
+                                       error_class=ErrorClass.RATE_LIMITED,
+                                       now=NOW, retry_after_s=bad)
+                # Failed validation must not consume the running attempt.
+                d = sel.record_outcome("t1", error_class=ErrorClass.NONE,
+                                       now=NOW)
+                self.assertEqual(d.action, OutcomeAction.COMPLETED)
+
+    def test_account_quota_enum_fields_type_checked(self):
+        base = dict(provider="mock-provider", account_id="worker-1",
+                    remaining=1.0, quota_unit="requests", observed_at=NOW)
+        with self.assertRaises(TypeError):
+            AccountQuota(kind="worker", **base)
+        with self.assertRaises(TypeError):
+            AccountQuota(kind=AccountKind.WORKER, source="mock", **base)
+        with self.assertRaises(TypeError):
+            AccountQuota(kind=AccountKind.WORKER,
+                         last_error_class="none", **base)
+
+    def test_record_outcome_error_class_type_checked(self):
+        sel = QuotaSelector([acct("worker-1")])
+        sel.select_and_reserve("t1", now=NOW)
+        with self.assertRaises(TypeError):
+            sel.record_outcome("t1", error_class="rate_limited", now=NOW)
+
+    def test_blank_quota_unit_rejected(self):
+        with self.assertRaises(ValueError):
+            acct(unit="")
+        sel = QuotaSelector([acct("worker-1")])
+        with self.assertRaises(ValueError):
+            sel.peek_select("t", now=NOW, quota_unit="")
+
+
 if __name__ == "__main__":
     unittest.main()
