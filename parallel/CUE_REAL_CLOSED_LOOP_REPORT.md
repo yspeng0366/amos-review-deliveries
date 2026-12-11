@@ -53,3 +53,13 @@
 - 双 child 对账：`6ab0ad0a…`（12:22:45Z 创建）与 `86df8bc8…`（12:27:30Z 创建）均 succeeded、同一 provider_ref、完成时刻相差 4 秒，为同一 provider 任务的两次 AMOS 记录（unknown 冻结后回读对账），非两次 provider 派发。
 - child result 原始 JSON 已附（summary 含 marker、evidence kind `manus_task`、listMessages 读回说明）。
 - 授权边界维持 r2 口径：本交付不声称可审计授权记录，不请求追认生产注入；仅请求对代码修复与 L1–L3 证据面作限定验收。生产状态保持不变，无新增生产动作。
+
+## Revision 4（复审 r3 BLOCKED 补齐）
+
+- scoped 授权记录：`parallel/CUE_AUTHORIZATION_RECORD.md`（原始授权 2026-12-11 18:55 先 Cue 注入、生产接线未授权；2026-12-11 21:02 用户确认记为正式 scoped 记录并补证据）。
+- provider 侧证据：`evidence/cue_provider_evidence.json`（2026-12-11T13:02:44Z 经连接器只读拉取，脱敏，含各响应 sha256 与时间戳）。
+  - `agent.list` 200：绑定任务 `dTxmctzOmfzDs4dmjLqQ1N` 在 4 个 agent 中恰出现 1 次。
+  - `task.detail` 200：该任务 title=Cue Agent、status=stopped、updated_at=1796992573（与 marker 回收时刻一致）。
+  - `task.listMessages` 200：50 条事件中 marker 恰出现 2 次——1 条 user_message（派发）+ 1 条 assistant_message（回收），exactly-once 成立；双 AMOS child（`6ab0ad0a…`/`86df8bc8…`）映射同一 provider 任务。
+  - `task.list` 200：20 条常规任务无 agent 任务，与绑定 agent 任务模型一致。
+- 生产保持不变：无重复注入、无新增生产写；本轮仅证据与授权记录补齐。

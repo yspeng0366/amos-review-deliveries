@@ -1,0 +1,574 @@
+{
+  "fetched_at_utc": "2026-12-11T13:02:44.800433+00:00",
+  "marker": "AMOS-CUE-VERIFY-d92cc3f9e442",
+  "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+  "agent.list": {
+    "http_status": 200,
+    "sha256": "aed8aac98d631143da67dc1b83fab74172c64beaeb528ca4a60ce511a558eb18",
+    "bytes": 8360,
+    "agents": [
+      {
+        "id": "7ck2vO8Nx0JiMfEI2JuP8N",
+        "task_id": "7ck2vO8Nx0JiMfEI2JuP8N",
+        "name": null,
+        "status": null
+      },
+      {
+        "id": "UUeTGnR3uHhWBdJjyHwNqG",
+        "task_id": "UUeTGnR3uHhWBdJjyHwNqG",
+        "name": null,
+        "status": null
+      },
+      {
+        "id": "aGMJdI8iE0E4DV08DtqBmQ",
+        "task_id": "aGMJdI8iE0E4DV08DtqBmQ",
+        "name": null,
+        "status": null
+      },
+      {
+        "id": "dTxmctzOmfzDs4dmjLqQ1N",
+        "task_id": "dTxmctzOmfzDs4dmjLqQ1N",
+        "name": null,
+        "status": null
+      }
+    ]
+  },
+  "task.list": {
+    "http_status": 200,
+    "sha256": "6b1c9d4bc857afdee2ac3988e172800798d1191aa2dccb834c22f3084bac9feb",
+    "bytes": 10343,
+    "task_count": 20,
+    "tasks": [
+      {
+        "id": "gG89ACq4JVcbyoVn4SGahW",
+        "task_id": null,
+        "status": "stopped",
+        "created_at": "1796987594",
+        "updated_at": "1796987597"
+      },
+      {
+        "id": "rbuYH4ehHwobIUQF5u1H8C",
+        "task_id": null,
+        "status": "stopped",
+        "created_at": "1796987588",
+        "updated_at": "1796987637"
+      },
+      {
+        "id": "3F2RPsJrEk5kEJirDSWLmC",
+        "task_id": null,
+        "status": "stopped",
+        "created_at": "1796962357",
+        "updated_at": "1796962360"
+      },
+      {
+        "id": "jPm8S6nZwis3RnYCykdubo",
+        "task_id": null,
+        "status": "stopped",
+        "created_at": "1796962351",
+        "updated_at": "1796962401"
+      },
+      {
+        "id": "NhydZu4cCBdZbVff3ewJxI",
+        "task_id": null,
+        "status": "stopped",
+        "created_at": "1796947826",
+        "updated_at": "1796947829"
+      },
+      {
+        "id": "vtBQmMJfyS8A1LwNpCm9lk",
+        "task_id": null,
+        "status": "stopped",
+        "created_at": "1796947809",
+        "updated_at": "1796947897"
+      },
+      {
+        "id": "Y4Xd6yhekkcGmgr4r8ZUWu",
+        "task_id": null,
+        "status": "stopped",
+        "created_at": "1796907046",
+        "updated_at": "1796910094"
+      },
+      {
+        "id": "dsDVZcU6Sr48dN1tJR4SSk",
+        "task_id": null,
+        "status": "stopped",
+        "created_at": "1796901201",
+        "updated_at": "1796901205"
+      },
+      {
+        "id": "dlucM1F71GYpo1X81O9mdJ",
+        "task_id": null,
+        "status": "stopped",
+        "created_at": "1796901195",
+        "updated_at": "1796901293"
+      },
+      {
+        "id": "VCjI8AK8lgtjPxlKPZbYQj",
+        "task_id": null,
+        "status": "waiting",
+        "created_at": "1796899878",
+        "updated_at": "1796900166"
+      },
+      {
+        "id": "no8OK0OxdlSm5No4pQ7w85",
+        "task_id": null,
+        "status": "stopped",
+        "created_at": "1796894118",
+        "updated_at": "1796901131"
+      },
+      {
+        "id": "i2IQM5lIt6wFM0uacwd5LG",
+        "task_id": null,
+        "status": "stopped",
+        "created_at": "1796876045",
+        "updated_at": "1796876092"
+      },
+      {
+        "id": "PD7h6x4uSfsB5pyCES0AAk",
+        "task_id": null,
+        "status": "stopped",
+        "created_at": "1796861550",
+        "updated_at": "1796861552"
+      },
+      {
+        "id": "Jw4X6nQdVQBu5knEBTEqcR",
+        "task_id": null,
+        "status": "stopped",
+        "created_at": "1796861538",
+        "updated_at": "1796861798"
+      },
+      {
+        "id": "oZWtOhi0YC837vNKw2OBH4",
+        "task_id": null,
+        "status": "stopped",
+        "created_at": "1796852984",
+        "updated_at": "1796853720"
+      },
+      {
+        "id": "OZrBdEK3CizpzZBteMsl2o",
+        "task_id": null,
+        "status": "stopped",
+        "created_at": "1796849511",
+        "updated_at": "1796850329"
+      },
+      {
+        "id": "gJcBx1LmUvArEVkc1UxQj3",
+        "task_id": null,
+        "status": "stopped",
+        "created_at": "1796837775",
+        "updated_at": "1796838467"
+      },
+      {
+        "id": "Q3VYlCauHH1jZrJDuTzfVZ",
+        "task_id": null,
+        "status": "stopped",
+        "created_at": "1796822023",
+        "updated_at": "1796822571"
+      },
+      {
+        "id": "oZn01OrtEtYgBHTo2SFFEC",
+        "task_id": null,
+        "status": "stopped",
+        "created_at": "1796821633",
+        "updated_at": "1796821834"
+      },
+      {
+        "id": "x162YrNwnyjxMCMJpEdfal",
+        "task_id": null,
+        "status": "stopped",
+        "created_at": "1796814626",
+        "updated_at": "1796814630"
+      }
+    ],
+    "marker_task_matches": 0
+  },
+  "task.detail": {
+    "http_status": 200,
+    "sha256": "2a605af32ec5bbf69d7610c28d38b3df01b8d0ed78e5e7edcc003c5a9677d03b",
+    "bytes": 544,
+    "detail": {
+      "id": "dTxmctzOmfzDs4dmjLqQ1N",
+      "status": "stopped",
+      "title": "Cue Agent",
+      "created_at": "1795610377",
+      "updated_at": "1796992573"
+    }
+  },
+  "task.listMessages": {
+    "http_status": 200,
+    "sha256": "98973a96bd3807df49c25b0c780ef474c68e9880c1bfb098f2900424f02434f7",
+    "bytes": 22216,
+    "message_count": 50,
+    "marker_occurrences": 2,
+    "events": [
+      {
+        "type": "status_update",
+        "id": "Zdewox8zytxxobIRCmAhCh",
+        "created_at": "1796992573865",
+        "contains_marker": false,
+        "sha256": "9f51e28cedd308f2"
+      },
+      {
+        "type": "assistant_message",
+        "id": "T2xGw4ov5EXX09xRIvvUoz",
+        "created_at": "1796992572206",
+        "contains_marker": true,
+        "sha256": "7a5ff34b902dee8e"
+      },
+      {
+        "type": "status_update",
+        "id": "1A2qzQlEih4P5U6lfehFkW",
+        "created_at": "1796992569927",
+        "contains_marker": false,
+        "sha256": "0ff6112b39e6a593"
+      },
+      {
+        "type": "user_message",
+        "id": "TeOx2MiUpw27PAcdadSVno",
+        "created_at": "1796992568974",
+        "contains_marker": true,
+        "sha256": "4ccdf308a8dfac4c"
+      },
+      {
+        "type": "status_update",
+        "id": "bmVet1UQzpWyqmfsLate2c",
+        "created_at": "1796991773717",
+        "contains_marker": false,
+        "sha256": "6a0138bf83d47f71"
+      },
+      {
+        "type": "assistant_message",
+        "id": "yvMUSCOB3TfXyZSn1IM8GU",
+        "created_at": "1796991772268",
+        "contains_marker": false,
+        "sha256": "ad344f0a19e70573"
+      },
+      {
+        "type": "status_update",
+        "id": "OnoLDh9JBTqJHbyOFOjtON",
+        "created_at": "1796991768262",
+        "contains_marker": false,
+        "sha256": "abe81f385330aa4f"
+      },
+      {
+        "type": "user_message",
+        "id": "75pTfxCSnbELsDvLsfGUvp",
+        "created_at": "1796991767108",
+        "contains_marker": false,
+        "sha256": "460b02b8b0f8865f"
+      },
+      {
+        "type": "status_update",
+        "id": "gy7Ng5hFpfQZSZzisn6LoE",
+        "created_at": "1796947915897",
+        "contains_marker": false,
+        "sha256": "9375a31ccf621ce2"
+      },
+      {
+        "type": "assistant_message",
+        "id": "Qh6zvptJnHLGl7FSabEC1X",
+        "created_at": "1796947915580",
+        "contains_marker": false,
+        "sha256": "50584221a0a39e66"
+      },
+      {
+        "type": "status_update",
+        "id": "DKgVY3j3b5ZkqmlMAuAyPr",
+        "created_at": "1796947898180",
+        "contains_marker": false,
+        "sha256": "3eaf3696da3f576d"
+      },
+      {
+        "type": "status_update",
+        "id": "7ya4JjXNksvZFWjPNAZrCh",
+        "created_at": "1796929778269",
+        "contains_marker": false,
+        "sha256": "f2b01310adb0abc9"
+      },
+      {
+        "type": "status_update",
+        "id": "Gt9UJNPPzHiSAlqinCzjoo",
+        "created_at": "1796929770602",
+        "contains_marker": false,
+        "sha256": "bb674547dd1f3953"
+      },
+      {
+        "type": "status_update",
+        "id": "SUiIj5MJoxNdAAgisErKHd",
+        "created_at": "1796922272968",
+        "contains_marker": false,
+        "sha256": "fa238b5dcec751e0"
+      },
+      {
+        "type": "assistant_message",
+        "id": "IeND0tWHp1QjoWU4eZa8Rc",
+        "created_at": "1796922271329",
+        "contains_marker": false,
+        "sha256": "26e5c5ee8beac727"
+      },
+      {
+        "type": "status_update",
+        "id": "kyYUf32yAnlauCfEFixM9U",
+        "created_at": "1796922246919",
+        "contains_marker": false,
+        "sha256": "a8bf17b7b5a60ba9"
+      },
+      {
+        "type": "status_update",
+        "id": "zdBCJqfCNVVolX43xvPvZu",
+        "created_at": "1796914783268",
+        "contains_marker": false,
+        "sha256": "db999ffa2a7606ba"
+      },
+      {
+        "type": "assistant_message",
+        "id": "4mrcDygYhmjExAwUCWvr5k",
+        "created_at": "1796914781475",
+        "contains_marker": false,
+        "sha256": "451eb21300a43c24"
+      },
+      {
+        "type": "status_update",
+        "id": "XDqAKH0VowJO2kmrwUpBBX",
+        "created_at": "1796914755703",
+        "contains_marker": false,
+        "sha256": "65060ea410124951"
+      },
+      {
+        "type": "status_update",
+        "id": "OTX88AWWd19jVcdquSUKd4",
+        "created_at": "1796910191287",
+        "contains_marker": false,
+        "sha256": "846abbddb1021bef"
+      },
+      {
+        "type": "assistant_message",
+        "id": "HB7qc4SXghS4Vfv9qBjOqz",
+        "created_at": "1796910189630",
+        "contains_marker": false,
+        "sha256": "ed7ed565a4e6a4f9"
+      },
+      {
+        "type": "status_update",
+        "id": "TYYSpPxX9HWCYdySjZBMU2",
+        "created_at": "1796910095506",
+        "contains_marker": false,
+        "sha256": "b60df74471435727"
+      },
+      {
+        "type": "status_update",
+        "id": "1MqaT4DJ0OnSCfzPdNRTdB",
+        "created_at": "1796909661940",
+        "contains_marker": false,
+        "sha256": "a20e427ab08856c0"
+      },
+      {
+        "type": "status_update",
+        "id": "qYRGjRPKqmwwozHGXVOnqm",
+        "created_at": "1796909660206",
+        "contains_marker": false,
+        "sha256": "bd60381e568c2fa3"
+      },
+      {
+        "type": "status_update",
+        "id": "uEHVIkHiFJk52AB3tluYSM",
+        "created_at": "1796909360980",
+        "contains_marker": false,
+        "sha256": "0c9f42427df1ffd1"
+      },
+      {
+        "type": "assistant_message",
+        "id": "xVAgozwUXr9jYnNILFLtmP",
+        "created_at": "1796909359382",
+        "contains_marker": false,
+        "sha256": "d82235cc474c8988"
+      },
+      {
+        "type": "status_update",
+        "id": "ATv1Ur76eenj07uX7Yl5Li",
+        "created_at": "1796909356889",
+        "contains_marker": false,
+        "sha256": "ac843b06e6f8ec73"
+      },
+      {
+        "type": "status_update",
+        "id": "pZ6fZKX3ZFq8FBtWv8VxZz",
+        "created_at": "1796909000553",
+        "contains_marker": false,
+        "sha256": "d2e00b7118755887"
+      },
+      {
+        "type": "assistant_message",
+        "id": "OWTBeS90GKGblTCqcG8lTN",
+        "created_at": "1796908998652",
+        "contains_marker": false,
+        "sha256": "7494b190d948d7e5"
+      },
+      {
+        "type": "status_update",
+        "id": "768gaKoZMS6zEuyjtdX5Zv",
+        "created_at": "1796908996114",
+        "contains_marker": false,
+        "sha256": "376514beb1eab927"
+      },
+      {
+        "type": "status_update",
+        "id": "VoRIt0xgyiNkEeVooVL7e7",
+        "created_at": "1796908696544",
+        "contains_marker": false,
+        "sha256": "90be7ea7fc392073"
+      },
+      {
+        "type": "assistant_message",
+        "id": "wIyJgXUYVoM8evUBcgCnEv",
+        "created_at": "1796908694718",
+        "contains_marker": false,
+        "sha256": "2f5f72ba54bdc7f3"
+      },
+      {
+        "type": "status_update",
+        "id": "lzRSl4gbQ9ggZpiXh3MebP",
+        "created_at": "1796908692275",
+        "contains_marker": false,
+        "sha256": "e2e856c4a314f126"
+      },
+      {
+        "type": "status_update",
+        "id": "62uHrfuOoYfoGIzDOZUsOE",
+        "created_at": "1796908383759",
+        "contains_marker": false,
+        "sha256": "7d27915a85d9c165"
+      },
+      {
+        "type": "assistant_message",
+        "id": "kdOFOrFxAsBBNzdAecfaGo",
+        "created_at": "1796908382251",
+        "contains_marker": false,
+        "sha256": "77b42828ca6d4f9e"
+      },
+      {
+        "type": "status_update",
+        "id": "PTnRHghOpAvxWZxZCvQQlJ",
+        "created_at": "1796908380240",
+        "contains_marker": false,
+        "sha256": "bbb7dd3c4be70ccd"
+      },
+      {
+        "type": "status_update",
+        "id": "pOD90smFqqP6AAF1zYIn9d",
+        "created_at": "1796907921886",
+        "contains_marker": false,
+        "sha256": "e805701bb6dd60d4"
+      },
+      {
+        "type": "assistant_message",
+        "id": "gRjFNZ54Jsi92jcHiPjkR2",
+        "created_at": "1796907920315",
+        "contains_marker": false,
+        "sha256": "5257a710a8f862d3"
+      },
+      {
+        "type": "status_update",
+        "id": "wPswhYF9bvmErnDSJRuSgu",
+        "created_at": "1796907917339",
+        "contains_marker": false,
+        "sha256": "c75d1151fde878c6"
+      },
+      {
+        "type": "status_update",
+        "id": "rqQBQx01PbANwRUBK5xlTZ",
+        "created_at": "1796907545971",
+        "contains_marker": false,
+        "sha256": "2c95c4cb520adbbb"
+      },
+      {
+        "type": "status_update",
+        "id": "Yox4zUMfLgwwmN0x7qkiuO",
+        "created_at": "1796907543826",
+        "contains_marker": false,
+        "sha256": "cecf9246a4e38ace"
+      },
+      {
+        "type": "status_update",
+        "id": "uDADLk1f4nznzVxpWEFU1n",
+        "created_at": "1796907397928",
+        "contains_marker": false,
+        "sha256": "32b3743666c25401"
+      },
+      {
+        "type": "assistant_message",
+        "id": "2abjSdzSsf47b74cBZ7xsA",
+        "created_at": "1796907392460",
+        "contains_marker": false,
+        "sha256": "96229d925cc0ee36"
+      },
+      {
+        "type": "status_update",
+        "id": "QDvqyV7rcON8C6nDiE5JQR",
+        "created_at": "1796907390895",
+        "contains_marker": false,
+        "sha256": "2b91a49108b55086"
+      },
+      {
+        "type": "user_message",
+        "id": "37FoAH9cakhovw2FsVCHx5",
+        "created_at": "1796907389933",
+        "contains_marker": false,
+        "sha256": "4736fef6810447d7"
+      },
+      {
+        "type": "status_update",
+        "id": "8eWruxk25BD4y7RnEUcN4r",
+        "created_at": "1796907319777",
+        "contains_marker": false,
+        "sha256": "cae027896bfc6ad8"
+      },
+      {
+        "type": "assistant_message",
+        "id": "bqSeCVSsb1Z9t5tYwJzzWw",
+        "created_at": "1796907318222",
+        "contains_marker": false,
+        "sha256": "57ee19f2d5fcf2aa"
+      },
+      {
+        "type": "assistant_message",
+        "id": "czflfCEZefiYCmAhmN5NV5",
+        "created_at": "1796907293834",
+        "contains_marker": false,
+        "sha256": "b09329a95c01476c"
+      },
+      {
+        "type": "status_update",
+        "id": "zB7wwbaicALyFQAlnxxQtG",
+        "created_at": "1796907282577",
+        "contains_marker": false,
+        "sha256": "68b8efb45b73b1fb"
+      },
+      {
+        "type": "user_message",
+        "id": "8Exd6rFX9BMDF7hsyLsxjJ",
+        "created_at": "1796907280729",
+        "contains_marker": false,
+        "sha256": "66c4e7d4d57ad4b9"
+      }
+    ]
+  },
+  "agent.detail": {
+    "http_status": 200,
+    "sha256": "4d02781d547a95c6be2dc8e62515fecdbdd09a2fd77d15da408798919c327530",
+    "agent": {
+      "id": "dTxmctzOmfzDs4dmjLqQ1N",
+      "task_id": "dTxmctzOmfzDs4dmjLqQ1N"
+    }
+  },
+  "exactly_once_analysis": {
+    "bound_agent_task_occurrences_in_agent_list": 1,
+    "marker_user_messages": 1,
+    "marker_assistant_messages": 1,
+    "amos_child_ids": [
+      "6ab0ad0abed9414a9b48982aa80a1ad5",
+      "86df8bc86be343f5be94714d5412315c"
+    ],
+    "note": "One bound provider task; exactly one marker user_message dispatched and one marker assistant_message returned in provider listMessages. task.list (regular tasks, 20) contains no agent task, consistent with bound-agent-task model."
+  }
+}
