@@ -1,0 +1,20 @@
+# zero-cost runner_state isolated tests 2026-12-11 15:38 CST
+Python 3.12.3
+test_atomic_write_and_validation (test_runner_state.Heartbeat.test_atomic_write_and_validation) ... ok
+test_mapping (test_runner_state.Heartbeat.test_mapping) ... ok
+test_online_umbrella (test_runner_state.Heartbeat.test_online_umbrella) ... ok
+test_stale_probe_is_degraded_not_idle (test_runner_state.Heartbeat.test_stale_probe_is_degraded_not_idle) ... ok
+test_dedup_survives_restart (test_runner_state.Ledger.test_dedup_survives_restart) ... ok
+test_expired_claim_takeover_fences_stale_holder (test_runner_state.Ledger.test_expired_claim_takeover_fences_stale_holder) ... ok
+test_failed_task_retryable_done_is_not (test_runner_state.Ledger.test_failed_task_retryable_done_is_not) ... ok
+test_live_claim_blocks_second_runner (test_runner_state.Ledger.test_live_claim_blocks_second_runner) ... ok
+test_replay_after_done_never_reclaims (test_runner_state.Ledger.test_replay_after_done_never_reclaims) ... ok
+test_lock_released_on_holder_death (test_runner_state.SerialLockTest.test_lock_released_on_holder_death) ... ok
+test_second_instance_refused_then_released (test_runner_state.SerialLockTest.test_second_instance_refused_then_released) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 0.080s
+
+OK
+EXIT=0
+11 passed (unittest Ran 11 tests, OK above; no pytest in this env)
