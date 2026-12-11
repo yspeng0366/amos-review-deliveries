@@ -21,6 +21,7 @@ jobs:
     env:
       AMOS_PG_ADMIN_URL: postgresql+psycopg://amos_test:amos_test_only@127.0.0.1:5432/postgres
       AMOS_ALLOW_DESTRUCTIVE_TEST_DB: "1"
+      AMOS_PG_TEST_ALLOW_RESET: "YES"
       AMOS_PG_TEST_URL: postgresql+psycopg://amos_test:amos_test_only@127.0.0.1:5432/amos_m20_test
       REDIS_URL: redis://127.0.0.1:6379/0
     steps:

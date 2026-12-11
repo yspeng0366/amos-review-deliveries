@@ -10,3 +10,10 @@
 
 ## 状态
 PG PARTIAL（本地 PG16.2 临时环境，非 CI 证据）；CI BLOCKED（唯一卡点 workflow scope，用户二选一解锁）。未改生产。
+
+## Revision 2（强模型）
+实现 0a84d51cc31be359d2c09247014e0f4fb7435087
+1. CI 环境变量：补 AMOS_PG_TEST_ALLOW_RESET=YES（缺它 integration fixture 在 CI 必 raise）；ci.yml.txt 与实现仓 .github/workflows/ci.yml 一致。workflow 入库仍 BLOCKED（token 无 workflow scope）。
+2. 消除 sleep 时序：FaultS3 加 get_started Event，下载锁竞争改事件等待（原固定 sleep 0.3）；上传改 deadline 轮询；abort 清理改轮询等待；预算 2s→4s、bound 断言改 load-tolerant（锁持有至返回，无界等待会挂到 join 超时，bound 仍证明 fail-closed）。负载 avg 6-9 下复现过旧 flake。
+3. 可复现证据 evidence/lane_b_rev2_tests.txt：Python/pytest 版本+负载+pg_bound 两轮 2 passed（elapsed 6.37/5.00、6.86/5.03）+integration 20 passed，PG16.2 本地临时环境。
+CI BLOCKED、PG PARTIAL 不变，未改生产。

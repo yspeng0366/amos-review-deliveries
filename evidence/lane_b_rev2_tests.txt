@@ -1,0 +1,15 @@
+date: 2026-12-11T04:04:09+00:00
+Python 3.12.3
+pytest 9.2.0
+ 04:04:11 up 31 min,  0 user,  load average: 6.16, 7.54, 5.37
+== pg_bound run 1 ==
+PG upload timeout under audit lock: elapsed=6.37s audit_written=false
+.PG download timeout under audit lock: elapsed=5.00s audit_written=false
+2 passed in 82.43s (0:01:22)
+== pg_bound run 2 ==
+PG upload timeout under audit lock: elapsed=6.86s audit_written=false
+.PG download timeout under audit lock: elapsed=5.03s audit_written=false
+2 passed in 73.49s (0:01:13)
+== integration ==
+....................                                                     [100%]
+20 passed in 30.52s
