@@ -621,7 +621,7 @@ class ContextDeduper:
                         " WHERE name NOT LIKE 'sqlite_%'"):
                     if obj_type == "table":
                         if re.search(
-                                r"\b(CHECK|DEFAULT|COLLATE|REFERENCES"
+                                r"\b(CHECK|DEFAULT|COLLATE|REFERENCES|UNIQUE"
                                 r"|GENERATED|STRICT)\b"
                                 r"|WITHOUT\s+ROWID",
                                 (sql or "").upper()):
@@ -647,6 +647,46 @@ class ContextDeduper:
                     if conn.execute(
                             f"PRAGMA foreign_key_list({tbl})"
                     ).fetchone() is not None:
+                        raise indeterminate("ledger_schema_missing")
+                # Exact index set per table, enumerated via
+                # index_list so sqlite_autoindex_* entries (PK and
+                # table/column UNIQUE constraints) are included
+                # (Rev6, r5). Each entry: (name-or-None-for-PK-
+                # autoindex, unique, origin, partial, key columns
+                # with (name, desc, collation) via index_xinfo).
+                def index_signature(tbl):
+                    sig = []
+                    for r in conn.execute(
+                            f"PRAGMA index_list({tbl})"):
+                        # seq, name, unique, origin, partial
+                        name = None if r[3] == "pk" else r[1]
+                        keys = tuple(
+                            (x[2], x[3], x[4])
+                            for x in conn.execute(
+                                f"PRAGMA index_xinfo({r[1]})")
+                            if x[5])
+                        sig.append((name, r[2], r[3], r[4], keys))
+                    return sorted(sig, key=lambda s: s[0] or "")
+
+                def idx(name, unique, origin, *cols):
+                    return (name, unique, origin, 0, tuple(
+                        (c, 0, "BINARY") for c in cols))
+
+                expected_indexes = {
+                    "context_deliveries": [idx(
+                        None, 1, "pk", "task_id", "agent_id",
+                        "context_revision")],
+                    "context_delivery_attempts": sorted([
+                        idx(None, 1, "pk", "attempt_id"),
+                        idx("idx_ctxfp_attempts_task", 0, "c",
+                            "task_id", "agent_id", "state"),
+                        idx("idx_ctxfp_attempts_key", 0, "c",
+                            "idempotency_key"),
+                    ], key=lambda s: s[0] or ""),
+                }
+                for tbl in tables:
+                    if index_signature(tbl) \
+                            != expected_indexes[tbl]:
                         raise indeterminate("ledger_schema_missing")
             except sqlite3.Error:
                 raise indeterminate("ledger_unreadable")

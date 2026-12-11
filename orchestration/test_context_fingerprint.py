@@ -907,7 +907,12 @@ def test_supported_schemas_still_accepted(tmp_path):
     # Current schema, empty: valid empty ledger -> first full.
     cur = tmp_path / "current.sqlite3"
     conn = sqlite3.connect(cur)
-    conn.executescript(_DELIVERIES_DDL + ";" + _ATTEMPTS_DDL)
+    conn.executescript(
+        _DELIVERIES_DDL + ";" + _ATTEMPTS_DDL
+        + ";CREATE INDEX idx_ctxfp_attempts_task"
+          " ON context_delivery_attempts (task_id, agent_id, state)"
+        + ";CREATE INDEX idx_ctxfp_attempts_key"
+          " ON context_delivery_attempts (idempotency_key)")
     conn.commit(); conn.close()
     sent = []
     dec = ContextDeduper(cur).deliver("task-1", "agent-a", bundle(),
@@ -965,6 +970,45 @@ def test_supported_schemas_still_accepted(tmp_path):
 ])
 def test_hidden_columns_and_schema_objects_fail_closed(tmp_path, ddl):
     path = tmp_path / "objects.sqlite3"
+    conn = sqlite3.connect(path)
+    conn.executescript(ddl)
+    conn.commit(); conn.close()
+    _assert_fail_closed_no_send(path)
+
+
+# -- Rev6 (review r5): exact index set incl. autoindexes --------------
+
+@pytest.mark.parametrize("ddl", [
+    # Table-level UNIQUE -> sqlite_autoindex_* invisible to the
+    # filtered sqlite_master scan.
+    _DELIVERIES_DDL.replace(
+        "PRIMARY KEY (task_id, agent_id, context_revision))",
+        "PRIMARY KEY (task_id, agent_id, context_revision),"
+        " UNIQUE (fingerprint))") + ";" + _ATTEMPTS_DDL,
+    # Column-level UNIQUE.
+    _DELIVERIES_DDL.replace("fingerprint TEXT NOT NULL",
+                            "fingerprint TEXT NOT NULL UNIQUE")
+    + ";" + _ATTEMPTS_DDL,
+    # Current schema missing a required named index: partial init.
+    _DELIVERIES_DDL + ";" + _ATTEMPTS_DDL
+    + ";CREATE INDEX idx_ctxfp_attempts_task"
+      " ON context_delivery_attempts (task_id, agent_id, state)",
+    # Known index name but partial semantics.
+    _DELIVERIES_DDL + ";" + _ATTEMPTS_DDL
+    + ";CREATE INDEX idx_ctxfp_attempts_task"
+      " ON context_delivery_attempts (task_id, agent_id, state)"
+      " WHERE state='intent'"
+    + ";CREATE INDEX idx_ctxfp_attempts_key"
+      " ON context_delivery_attempts (idempotency_key)",
+    # Known index name but DESC ordering.
+    _DELIVERIES_DDL + ";" + _ATTEMPTS_DDL
+    + ";CREATE INDEX idx_ctxfp_attempts_task"
+      " ON context_delivery_attempts (task_id DESC, agent_id, state)"
+    + ";CREATE INDEX idx_ctxfp_attempts_key"
+      " ON context_delivery_attempts (idempotency_key)",
+])
+def test_index_set_mismatch_fail_closed(tmp_path, ddl):
+    path = tmp_path / "indexes.sqlite3"
     conn = sqlite3.connect(path)
     conn.executescript(ddl)
     conn.commit(); conn.close()

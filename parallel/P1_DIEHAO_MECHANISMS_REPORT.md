@@ -106,3 +106,13 @@
 - 新增 7 项回归（stored/virtual generated、trigger、extra UNIQUE index、CHECK、DEFAULT、view）：旧代码 **7 failed**（红），修复后全过；每类断言 plan/deliver/mark_delivered fail-closed 且 send_fn 调用次数为 0。
 - orchestration **115 passed, 29 subtests**；channel+watcher+orchestration **396 passed, 1 skipped, 160 subtests，EXIT=0**。原始输出 `evidence/p1_diehao_rev5_orchestration_tests.txt`、`evidence/p1_diehao_rev5_full_tests.txt`，清单 `evidence/MANIFEST_P1_DIEHAO_REV5.sha256`。
 - 边界不变：Mock/离线，未接真实账号、未改生产、未注入密钥、零费用；P2 不在本轮。
+
+## Revision 6（2026-12-11，关闭复审 REVISE 3b1e69b / autoindex 精确索引集）
+
+### 每表索引集精确枚举（含 sqlite_autoindex_*）
+- 不再靠过滤 `sqlite_%` 的对象扫描判断索引完整性：每张受支持表用 `PRAGMA index_list` 枚举全部索引（含 PK/UNIQUE 约束产生的 `sqlite_autoindex_*`），用 `index_xinfo` 核对 key 列/排序/校对，并核对 name/unique/origin/partial，须与期望集合精确相等——deliveries 仅 PK autoindex；attempts 为 PK autoindex + 两个已知非唯一索引（必需集合，缺失即部分初始化拒绝）。表级/列级 UNIQUE、同名 partial/DESC 索引、缺失必需索引一律 send 前 fail-closed；DDL 关键字扫描同步加入 UNIQUE。
+
+### Rev6 实测
+- 新增 5 项回归（表级 UNIQUE、列级 UNIQUE、缺必需索引、同名 partial、同名 DESC）：旧代码 **5 failed**（红），修复后全过；每类断言 plan/deliver/mark_delivered fail-closed 且 send_fn 调用次数为 0。受支持 current 空账本测试补齐两个必需索引后仍首次 full。
+- orchestration **120 passed, 29 subtests**；channel+watcher+orchestration **401 passed, 1 skipped, 160 subtests，EXIT=0**。原始输出 `evidence/p1_diehao_rev6_orchestration_tests.txt`、`evidence/p1_diehao_rev6_full_tests.txt`，清单 `evidence/MANIFEST_P1_DIEHAO_REV6.sha256`。
+- 边界不变：Mock/离线，未接真实账号、未改生产、未注入密钥、零费用；P2 不在本轮。
