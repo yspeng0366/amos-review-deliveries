@@ -1,4 +1,4 @@
-"""Lane A Revision4: MCP Gateway + OAuth 2.1 (non-production, isolated).
+"""Lane F (on Lane A Revision4): MCP Gateway + OAuth 2.1 (non-production, isolated).
 
 Rev2 closure vs Lane A review section 3:
 - Durable OAuth state in SQLite (codes/access/refresh/revocation/consent
@@ -21,12 +21,12 @@ Hub remains the sole authorization decision point (owner = Hub token
 principal). Real platform registration/Tunnel/identity issuance remain
 behind their approval gates; nothing here is production-deployed.
 """
-import base64, hashlib, html, json, re, secrets, sqlite3, threading, time, uuid
+import asyncio, base64, hashlib, html, json, re, secrets, sqlite3, threading, time, uuid
 from collections import defaultdict, deque
 from urllib.parse import quote, urlencode
 import httpx
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 
 TOOLS = {
  "amos_create_task": ("POST", "/chatgpt/v1/tasks", 15, ["objective", "task_type"]),
@@ -66,6 +66,9 @@ FORBIDDEN_ARGS = {"owner", "owner_principal_id", "effective_owner", "principal",
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 MAX_BODY = 256 * 1024
 MAX_DOWNLOAD = 50 * 1024 * 1024
+# Lane F: MCP Streamable HTTP (2025-03-26 / 2025-06-18) + Inspector compat.
+SUPPORTED_PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
+DEFAULT_PROTOCOL = "2025-03-26"
 
 def _h(secret): return hashlib.sha256(secret.encode()).hexdigest()
 
@@ -237,7 +240,7 @@ class OAuthStore:
 class Gateway:
     def __init__(self, hub_base="http://127.0.0.1:8080", hub_token="", resource="https://gateway.invalid/mcp",
                  issuer="https://gateway.invalid", transport=None, rate_per_min=120,
-                 store=None, clients=None, subject_map=None, subject_provider=None):
+                 store=None, clients=None, subject_map=None, subject_provider=None, allowed_origins=None):
         self.hub_base, self.resource, self.issuer = hub_base, resource, issuer
         self.transport, self.rate = transport, rate_per_min
         self.store = store or OAuthStore()
@@ -249,6 +252,9 @@ class Gateway:
             self.subject_map = {"chatgpt-1": {"hub_principal_id": "chatgpt-1", "hub_token": hub_token}}
         self.subject_provider = subject_provider  # callable(Request)->subject|None
         self.hits = defaultdict(deque)
+        # Lane F sessions: sid -> {principal, seq, events: deque[(id, payload)]}
+        self.sessions = {}
+        self.allowed_origins = allowed_origins  # None = localhost origins only
         self.app = FastAPI(title="amos-gateway")
         self._routes()
 
@@ -365,6 +371,50 @@ class Gateway:
         if not set(scope.split()) <= set(SCOPES.split()): return "invalid_scope"
         return None
 
+    # ---- Lane F: Streamable HTTP helpers ----
+    def _origin_ok(self, req):
+        origin = req.headers.get("origin")
+        if not origin: return True  # non-browser client
+        if self.allowed_origins is not None: return origin in self.allowed_origins
+        return bool(re.match(r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$", origin))
+
+    def _auth(self, req):
+        auth = req.headers.get("authorization", "")
+        tok = auth[7:] if auth.startswith("Bearer ") else ""
+        if tok.startswith("amos_admin_"):
+            return None, JSONResponse({"error": "admin_token_rejected"}, 403)
+        ident = self.validate(tok)
+        if not ident:
+            return None, JSONResponse({"error": "invalid_token"}, 401,
+                headers={"WWW-Authenticate": f'Bearer resource_metadata="{self.issuer}/.well-known/oauth-protected-resource"'})
+        return ident, None
+
+    def _session(self, req, ident, create=False):
+        """Returns (sid, session, error_response). Stateless calls (no
+        Mcp-Session-Id, non-initialize) stay allowed for back-compat;
+        a presented-but-unknown/foreign session id is 404 per spec
+        (client must re-initialize)."""
+        sid = req.headers.get("mcp-session-id")
+        if create:
+            sid = uuid.uuid4().hex
+            self.sessions[sid] = {"principal": ident["principal"], "seq": 0,
+                                  "events": deque(maxlen=100)}
+            return sid, self.sessions[sid], None
+        if sid is None: return None, None, None
+        sess = self.sessions.get(sid)
+        if not sess or sess["principal"] != ident["principal"]:
+            return None, None, JSONResponse({"error": "session_not_found"}, 404)
+        return sid, sess, None
+
+    def _sse(self, sess, payload):
+        seq = 0
+        if sess is not None:
+            sess["seq"] += 1; seq = sess["seq"]
+            sess["events"].append((seq, payload))
+        body = f"id: {seq}\nevent: message\ndata: {json.dumps(payload)}\n\n"
+        return StreamingResponse(iter([body]), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache"})
+
     def _routes(self):
         app = self.app
         @app.get("/.well-known/oauth-protected-resource")
@@ -438,13 +488,17 @@ class Gateway:
             self.revoke(f.get("token", ""), f.get("client_id")); return {}
         @app.post("/mcp")
         async def mcp(req: Request):
-            auth = req.headers.get("authorization", "")
-            tok = auth[7:] if auth.startswith("Bearer ") else ""
-            if tok.startswith("amos_admin_"): return JSONResponse({"error": "admin_token_rejected"}, 403)
-            ident = self.validate(tok)
-            if not ident:
-                return JSONResponse({"error": "invalid_token"}, 401,
-                    headers={"WWW-Authenticate": f'Bearer resource_metadata="{self.issuer}/.well-known/oauth-protected-resource"'})
+            if not self._origin_ok(req):
+                return JSONResponse({"error": "origin_forbidden"}, 403)
+            ident, err = self._auth(req)
+            if err: return err
+            accept = req.headers.get("accept", "")
+            if accept and "application/json" not in accept and "text/event-stream" not in accept and "*/*" not in accept:
+                return JSONResponse({"error": "not_acceptable"}, 406)
+            proto = req.headers.get("mcp-protocol-version")
+            if proto and proto not in SUPPORTED_PROTOCOLS:
+                return JSONResponse({"error": "unsupported_protocol_version",
+                                     "supported": list(SUPPORTED_PROTOCOLS)}, 400)
             raw = await req.body()
             if len(raw) > MAX_BODY: return JSONResponse({"error": "body_too_large"}, 413)
             try: msg = json.loads(raw)
@@ -453,12 +507,23 @@ class Gateway:
             if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0":
                 return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid_request"}}
             method, mid = msg.get("method"), msg.get("id")
-            def result(r): return {"jsonrpc": "2.0", "id": mid, "result": r}
+            sid, sess, serr = self._session(req, ident, create=(method == "initialize"))
+            if serr: return serr
+            want_sse = "text/event-stream" in accept and "application/json" not in accept
+            def respond(payload):
+                if want_sse: return self._sse(sess, payload)
+                r = JSONResponse(payload)
+                if sid: r.headers["Mcp-Session-Id"] = sid
+                return r
+            def result(r): return respond({"jsonrpc": "2.0", "id": mid, "result": r})
             if method == "initialize":
-                return result({"protocolVersion": "2025-03-26", "capabilities": {"tools": {}},
-                               "serverInfo": {"name": "amos-gateway", "version": "0.3.0"}})
-            if method == "notifications/initialized":
-                return JSONResponse({}, 202)
+                want = (msg.get("params") or {}).get("protocolVersion")
+                ver = want if want in SUPPORTED_PROTOCOLS else DEFAULT_PROTOCOL
+                return result({"protocolVersion": ver,
+                               "capabilities": {"tools": {"listChanged": False}},
+                               "serverInfo": {"name": "amos-gateway", "version": "0.4.0"}})
+            if isinstance(method, str) and method.startswith("notifications/"):
+                return Response(status_code=202)  # no body per spec
             if method == "ping": return result({})
             if method == "tools/list":
                 return result({"tools": [{"name": n, "description": n,
@@ -475,6 +540,48 @@ class Gateway:
                 return result({"isError": status >= 400, "status": status,
                                "content": [{"type": "text", "text": json.dumps(payload)}],
                                "structuredContent": payload})
-            return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": "method_not_found"}}
+            return respond({"jsonrpc": "2.0", "id": mid,
+                            "error": {"code": -32601, "message": "method_not_found"}})
+
+        @app.get("/mcp")
+        async def mcp_stream(req: Request):
+            """Server->client SSE stream (Streamable HTTP). Priming event
+            first; Last-Event-ID replays buffered session events, then
+            heartbeat comments keep the stream alive."""
+            if not self._origin_ok(req):
+                return JSONResponse({"error": "origin_forbidden"}, 403)
+            ident, err = self._auth(req)
+            if err: return err
+            if "text/event-stream" not in req.headers.get("accept", ""):
+                return JSONResponse({"error": "not_acceptable"}, 406)
+            sid, sess, serr = self._session(req, ident)
+            if serr: return serr
+            last = req.headers.get("last-event-id")
+            replay = []
+            if sess is not None and last and last.isdigit():
+                replay = [(i, pl) for i, pl in sess["events"] if i > int(last)]
+            async def gen():
+                yield "retry: 3000\n\n"
+                for i, pl in replay:
+                    yield f"id: {i}\nevent: message\ndata: {json.dumps(pl)}\n\n"
+                while True:
+                    await asyncio.sleep(15)
+                    yield ": heartbeat\n\n"
+            headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+            if sid: headers["Mcp-Session-Id"] = sid
+            return StreamingResponse(gen(), media_type="text/event-stream", headers=headers)
+
+        @app.delete("/mcp")
+        async def mcp_delete(req: Request):
+            if not self._origin_ok(req):
+                return JSONResponse({"error": "origin_forbidden"}, 403)
+            ident, err = self._auth(req)
+            if err: return err
+            sid = req.headers.get("mcp-session-id")
+            sess = self.sessions.get(sid) if sid else None
+            if not sess or sess["principal"] != ident["principal"]:
+                return JSONResponse({"error": "session_not_found"}, 404)
+            del self.sessions[sid]
+            return Response(status_code=204)
 
 def create_app(**kw): return Gateway(**kw).app
