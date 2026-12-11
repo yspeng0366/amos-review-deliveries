@@ -87,39 +87,89 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 
-def _bootstrap_orchestration() -> None:
-    """Make the delivery-repo ``orchestration`` package importable.
+# S1-R1/R2-R1: immutable dependency provenance, verified BEFORE any
+# orchestration module is imported/executed.  Updating a dependency
+# requires updating this pin in the same delivery that re-reviews it.
+DEPENDENCY_REPO = "yspeng0366/amos-review-deliveries"
+DEPENDENCY_COMMIT = "7516162b8c097b0b5239955ec8e1eb3aaf93d4e8"
+DEPENDENCY_SHA256 = {
+    "orchestration/__init__.py":
+        "b7d9868acf717569168fcf8972492bb352875a7f4cebd3f87281965f5babdc7d",
+    "orchestration/adapter_contract.py":
+        "fbdbc64a23435ab12b76188fa72362f42f412992cab19bb5c9872c37e3a6726a",
+    "orchestration/bounded.py":
+        "7695bc3e66d11c1d83ae44ca5d2336f844d3d2f4c4829a38d556319e64f3157b",
+    "orchestration/context_fingerprint.py":
+        "770d74792eecdc42aaaed162faf633abc75220a7ce48df618be63408351d1c0a",
+    "orchestration/quota_selector.py":
+        "07b0ba49971471b2199b1753df27f28ec4a18029300b14f02c7a5b7d58b38ab0",
+}
 
-    Search order: already importable, ``$AMOS_ORCHESTRATION_PARENT``,
-    then ancestors of this file looking for
-    ``amos-review-deliveries/orchestration``, then the conventional
-    ``~/workspace/amos-review-deliveries``.  Read-only: the delivery
-    repo is never written to by this module.
-    """
-    try:
-        import orchestration.bounded  # noqa: F401
-        return
-    except ImportError:
-        pass
-    candidates: List[Path] = []
+
+def verify_dependency_pins(root):
+    """Verify pinned files at ``root``; raise ImportError on mismatch.
+
+    Pure file hashing: imports nothing from the candidate checkout."""
+    root = Path(root)
+    for rel, expected in sorted(DEPENDENCY_SHA256.items()):
+        path = root / rel
+        if not path.is_file():
+            raise ImportError(f"pinned dependency missing: {rel} under {root}")
+        actual = hashlib.sha256(path.read_bytes()).hexdigest()
+        if actual != expected:
+            raise ImportError(
+                f"pinned dependency mismatch: {rel} sha256={actual} "
+                f"expected {expected} (commit {DEPENDENCY_COMMIT}); "
+                "refusing unexpected import path/revision")
+    return root
+
+
+def _bootstrap_orchestration():
+    """Resolve + pin-verify the orchestration checkout, THEN importable.
+
+    No orchestration module code executes before verification: candidate
+    roots are located by file existence only, hashes verified, and the
+    verified root is placed first on sys.path so imports load from it.
+    If orchestration was already imported by the caller, its root must
+    still match the pins or import of this module fails closed."""
+    loaded = sys.modules.get("orchestration")
+    if loaded is not None and getattr(loaded, "__file__", None):
+        root = Path(loaded.__file__).resolve().parent.parent
+        return verify_dependency_pins(root)
+    candidates = []
     env = os.environ.get("AMOS_ORCHESTRATION_PARENT")
     if env:
         candidates.append(Path(env))
     here = Path(__file__).resolve()
+    candidates.append(here.parent.parent)
     for parent in here.parents:
         candidates.append(parent / "amos-review-deliveries")
         candidates.append(parent)
+    for entry in sys.path:
+        if entry:
+            candidates.append(Path(entry))
     candidates.append(Path.home() / "workspace" / "amos-review-deliveries")
+    seen = set()
     for cand in candidates:
+        try:
+            cand = cand.resolve()
+        except OSError:
+            continue
+        if cand in seen:
+            continue
+        seen.add(cand)
         if (cand / "orchestration" / "bounded.py").is_file():
+            verify_dependency_pins(cand)  # raises before any import
+            if str(cand) in sys.path:
+                sys.path.remove(str(cand))
             sys.path.insert(0, str(cand))
-            return
+            return cand
     raise ImportError(
         "cannot locate delivery-repo orchestration package; set "
         "AMOS_ORCHESTRATION_PARENT to its parent directory")
 
 
-_bootstrap_orchestration()
+DEPENDENCY_ROOT = _bootstrap_orchestration()
 
 from orchestration.adapter_contract import (  # noqa: E402
     AdapterErrorClass,
@@ -156,51 +206,6 @@ from orchestration.quota_selector import (  # noqa: E402
     QuotaSelector,
     SelectionResult,
 )
-
-# S1-R1: immutable dependency provenance.  The four imported modules are
-# pinned by sha256 to the accepted delivery-repo revision below; import
-# fails closed if the resolved checkout differs (unexpected import path
-# or revision).  Updating a dependency requires updating this pin in the
-# same delivery that re-reviews it.
-DEPENDENCY_REPO = "yspeng0366/amos-review-deliveries"
-DEPENDENCY_COMMIT = "7516162b8c097b0b5239955ec8e1eb3aaf93d4e8"
-DEPENDENCY_SHA256 = {
-    "orchestration/__init__.py":
-        "b7d9868acf717569168fcf8972492bb352875a7f4cebd3f87281965f5babdc7d",
-    "orchestration/adapter_contract.py":
-        "fbdbc64a23435ab12b76188fa72362f42f412992cab19bb5c9872c37e3a6726a",
-    "orchestration/bounded.py":
-        "7695bc3e66d11c1d83ae44ca5d2336f844d3d2f4c4829a38d556319e64f3157b",
-    "orchestration/context_fingerprint.py":
-        "770d74792eecdc42aaaed162faf633abc75220a7ce48df618be63408351d1c0a",
-    "orchestration/quota_selector.py":
-        "07b0ba49971471b2199b1753df27f28ec4a18029300b14f02c7a5b7d58b38ab0",
-}
-
-
-def verify_dependency_pins(root: Optional[Path] = None) -> Path:
-    """Verify imported orchestration sources match the pinned hashes.
-
-    ``root`` defaults to the parent of the imported package.  Raises
-    ImportError on any missing/mismatched file (fail closed)."""
-    if root is None:
-        import orchestration as _pkg
-        root = Path(_pkg.__file__).resolve().parent.parent
-    for rel, expected in sorted(DEPENDENCY_SHA256.items()):
-        path = Path(root) / rel
-        if not path.is_file():
-            raise ImportError(
-                f"pinned dependency missing: {rel} under {root}")
-        actual = hashlib.sha256(path.read_bytes()).hexdigest()
-        if actual != expected:
-            raise ImportError(
-                f"pinned dependency mismatch: {rel} sha256={actual} "
-                f"expected {expected} (commit {DEPENDENCY_COMMIT}); "
-                "refusing unexpected import path/revision")
-    return Path(root)
-
-
-DEPENDENCY_ROOT = verify_dependency_pins()
 
 __all__ = [
     "DeterministicFakeAdapter",

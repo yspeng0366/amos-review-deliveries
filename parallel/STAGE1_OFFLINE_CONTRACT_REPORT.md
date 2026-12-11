@@ -47,3 +47,8 @@ Fail closed：畸形 plan/bundle/snapshot 全 run 原子 preflight 拒绝；过�
 - **S1-R1 依赖钉死**：`stage1_integration.py` 新增 `DEPENDENCY_REPO=yspeng0366/amos-review-deliveries`、`DEPENDENCY_COMMIT=7516162b8c097b0b5239955ec8e1eb3aaf93d4e8`、`DEPENDENCY_SHA256`（__init__/adapter_contract/bounded/context_fingerprint/quota_selector 五文件 sha256）与 `verify_dependency_pins()`，导入时对实际解析的 checkout 逐文件验哈希，不符/缺失抛 ImportError fail closed。新增 `orchestration/test_stage1_rev2.py`：钉死 checkout 通过、篡改副本拒绝、缺失拒绝。
 - **S1-R2 原始证据补齐**：三份 raw 输出各含命令、Python/pytest 版本、完整输出与 exit_status：`evidence/stage1_targeted.txt`（101 passed/28 subtests，含 Rev2 新增 4）、`evidence/stage1_tests.txt`（orchestration 313 passed/145 subtests）、`evidence/stage1_combined.txt`（orchestration+channel+watcher 595 passed/276 subtests），exit 均为 0，全部入 manifest。以上为交付方实跑，未独立复跑（复审方口径保留）。
 - **S1-R3 重启边界**：明确 provider 防重交保证仅限同一 Stage1Integration/QuotaSelector 实例生命周期与共享状态，**不跨进程重启**：deduper SQLite 账本只防上下文重复交付，不是 provider 提交/终局的持久账本；重启后新 selector 无 assignment 历史，context 为 reference 时仍会再次 submit。`test_stage1_rev2.py::RestartBoundaryTests` 以同账本新实例实测钉住该限制。crash/restart-safe provider 幂等推迟到单独 gate 阶段（持久提交账本），本阶段不声称。
+
+## Revision 3（关 Rev2 REVISE `7341844` S1-R2-R1）
+- 依赖钉死前置：pin 常量与 `verify_dependency_pins(root)` 移到任何 `orchestration.*` import 之前；bootstrap 仅按文件存在定位候选根、逐文件验 sha256（纯哈希不 import），通过后才把已验证根置于 sys.path 首位并执行 imports，保证加载根==验证根；调用方已预先 import orchestration 时其根同样须过 pin 否则 fail closed。
+- 回归测试 `PinBeforeImportTests.test_mismatched_dependency_never_imported`：隔离子进程 + 篡改 bounded.py（模块级 sentinel 写文件），断言 import 失败报 pinned dependency mismatch 且 sentinel 未触发——失配依赖代码从未执行。
+- 三份 raw 证据重跑：targeted 102 passed/28 subtests、orchestration 314 passed/145 subtests、combined 596 passed/276 subtests，exit 0（交付方实跑）。

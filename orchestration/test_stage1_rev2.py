@@ -23,7 +23,7 @@ NOW = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
 
 class DependencyPinTests(unittest.TestCase):
     def test_pinned_checkout_verifies(self):
-        self.assertEqual(verify_dependency_pins(), DEPENDENCY_ROOT)
+        self.assertEqual(verify_dependency_pins(DEPENDENCY_ROOT), DEPENDENCY_ROOT)
         self.assertEqual(len(DEPENDENCY_COMMIT), 40)
         self.assertEqual(len(DEPENDENCY_SHA256), 5)
 
@@ -90,3 +90,32 @@ class RestartBoundaryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PinBeforeImportTests(unittest.TestCase):
+    """S1-R2-R1: mismatched dependency code must never execute."""
+
+    def test_mismatched_dependency_never_imported(self):
+        import os
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pkg = root / "orchestration"
+            pkg.mkdir()
+            for rel in list(DEPENDENCY_SHA256) + [
+                    "orchestration/stage1_integration.py"]:
+                shutil.copyfile(DEPENDENCY_ROOT / rel, root / rel)
+            sentinel = root / "SENTINEL_EXECUTED"
+            with open(pkg / "bounded.py", "a") as fh:
+                fh.write(f"\nopen({str(sentinel)!r}, 'w').write('x')\n")
+            env = dict(os.environ, AMOS_ORCHESTRATION_PARENT=str(root),
+                       PYTHONDONTWRITEBYTECODE="1")
+            proc = subprocess.run(
+                [sys.executable, "-c",
+                 "import sys; sys.path.insert(0, sys.argv[1]);"
+                 "import stage1_integration", str(pkg)],
+                capture_output=True, text=True, env=env, timeout=60)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("pinned dependency mismatch", proc.stderr)
+            self.assertFalse(sentinel.exists(),
+                             "tampered dependency code executed!")
