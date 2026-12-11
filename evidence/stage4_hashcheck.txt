@@ -1,3 +1,5 @@
+command: sha256sum -c evidence/MANIFEST_STAGE4.sha256
+2026-12-11T14:56:00Z
 parallel/STAGE4_DECISION_PACKAGE.md: OK
 evidence/stage4_regression.txt: OK
 REVIEWS/NEXT_STAGE_TASKBOOK_20261211.md: OK
@@ -7,4 +9,3 @@ REVIEWS/stage2-pg-multi-instance-20261211-r4-run-stage2-pg-multi-instance-202612
 REVIEWS/stage3-zero-cost-fault-drill-20261211-r1-run-stage3-zero-cost-fault-drill-20261211-r1-1.md: OK
 REVIEWS/cue-real-closed-loop-rev14-20261211-r1-run-cue-real-closed-loop-rev14-20261211-r1-1.md: OK
 EXIT=0
-2026-12-11T14:51:43Z
