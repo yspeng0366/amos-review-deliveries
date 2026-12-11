@@ -1,0 +1,28 @@
+Cue expansion batch-2 readiness check (read-only, 2026-12-11T15:53Z / 23:53 CST)
+Scope: no dispatch, no production writes, no restart, no registry change, no secret values read/printed.
+Host: DediRock VPS 96.44.177.20, production /opt/amos
+
+Health:
+GET http://127.0.0.1:8080/health -> 200 {"status":"ok"}
+GET http://127.0.0.1:8080/ready  -> 200 {"status":"ready"}
+Containers 6/6 Up, RestartCount=0 all; api/worker/postgres/redis/minio healthy, caddy up (no healthcheck), only caddy binds 127.0.0.1:8080->80.
+
+Registry Cue (API + DB dual read, consistent):
+GET /agents/cue -> 200, agent_id=cue, adapter_type=rest, status=healthy, revision=6,
+verified_at=2026-12-11T12:39:39.822323+00:00, capabilities manual_handoff verified=true, submit verified=true.
+DB: agents cue healthy|rev6; agent_capabilities manual_handoff|t, submit|t.
+
+DB counts (default_transaction_read_only=on):
+tasks|dispatches|adapter_turns|unknown|in_flight(running/queued/submitted/dispatched)|alembic = 16|6|12|0|0|005
+Identical to post-Step3 counts (16|6|12, delivered 3, succeeded 8): no extra writes since first-batch task, no stuck unknown, nothing in flight.
+
+Rollback point (re-verified, unchanged from evidence/prod_wiring_grayscale_rollback_point.txt):
+DB backup /root/amos-backups/amos-db-prod-wiring-step12-20261211T151749Z.dump 38094B mode=600
+sha256=ae74f9c6ef13847d5023d07e4719e278afa471766195b47eec859d3f36b0c266 (matches recorded hash)
+Running image IDs equal recorded rollback IDs for all six containers
+(api 9aa1f8bfad05..., worker 153d0427a002..., postgres ce8115080264..., redis 7f7d30b7fdd0..., silo 03a0c8c46c8d..., caddy 05d7be1eb161...).
+Limitation unchanged: api/worker images host-local only, no off-host export; non-PG volumes no independent snapshot.
+
+Host resources: disk 30G 31% used, 20G avail; mem used 1358/1967MB, available 608MB (watch item, load was normal at Step1).
+
+Verdict: READY for batch-2 planning; dispatch itself gated on unknown-continuation fix PASS (see plan).
