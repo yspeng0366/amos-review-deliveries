@@ -10,6 +10,17 @@ Protocol implemented here (stdlib only):
   ``key=value``): ``task_id``, ``delivery_sha``, ``review_round``,
   ``run_id``, ``verdict`` and ``next_action``.
   ``verdict`` must be one of PASS / REVISE / NEEDS REVISION / FAIL / BLOCKED.
+* Before anything else, the complete pointer must pass the authoritative
+  v1.1 validator (channel/validate_pointer.py ``validate_pointer``) plus
+  the explicit submission-proof binding: ``submission.phase ==
+  "submitted"``, ``submission.attempt_id == run_id``,
+  ``submission.evidence.kind == "ui_confirmed"``, a valid RFC3339-UTC
+  evidence timestamp, non-empty bounded evidence detail, and a legal
+  attempt/status/schema combination.  A result file alone does not prove
+  UI submission.  If the validator cannot be loaded (or raises), the
+  poller fails closed: ``pending_retry``, committer never called, never
+  committed, retried once the validator is back.  An invalid pointer is
+  a terminal ``result_mismatch``.
 * ``committed`` is marked only after Muse re-reads and verifies all of:
   review_commit_sha exists and is an ancestor of master, result_ref exists
   at that SHA, the four header identifiers (task_id / delivery_sha /
@@ -37,10 +48,10 @@ Protocol implemented here (stdlib only):
 
 Pointer source convention for the GitHub implementation: ``list_pointers``
 enumerates the inbox directory (default ``chatgpt-inbox/`` on the branch),
-one pointer per ``<task_id>.json`` file, each a JSON object with at least
-``task_id, delivery_sha, review_round, run_id, status, result_ref,
-review_commit_sha`` and ``replied_at`` / ``updated_at`` (epoch seconds or
-ISO-8601).  A missing inbox directory (404) means no pointers; a single
+one pointer per ``<task_id>.json`` file, each a complete v1.1 pointer
+object (see channel/validate_pointer.py REQUIRED_FIELDS; strict, no
+unknown fields).  ``updated_at`` (RFC3339 UTC) doubles as the replied-at
+timestamp for the 24h alert.  A missing inbox directory (404) means no pointers; a single
 file with bad JSON or a non-object document is skipped; any other HTTP /
 network error is NetworkUnavailable (offline, retried next poll).
 Integration can subclass / inject any other ReadbackSource without
@@ -57,6 +68,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import importlib.util
 import json
 import os
 import re
@@ -543,6 +555,125 @@ def pointer_shape_problems(pointer: dict[str, Any]) -> list[str]:
     return problems
 
 
+class ValidatorUnavailable(Exception):
+    """Authoritative validator missing/broken: fail closed, retry later."""
+
+
+def _load_authoritative_validator() -> Any:
+    """Load channel/validate_pointer.py (../channel/ relative to this
+    file, or alongside it).  Raise ValidatorUnavailable if it cannot be
+    located, imported, or lacks validate_pointer -- never fall back to
+    the local shape checks alone (F3)."""
+    here = Path(__file__).resolve().parent
+    problems: list[str] = []
+    for candidate in (here.parent / "channel" / "validate_pointer.py",
+                      here / "validate_pointer.py"):
+        if not candidate.is_file():
+            problems.append(f"not found: {candidate}")
+            continue
+        try:
+            spec = importlib.util.spec_from_file_location(
+                "amos_validate_pointer", candidate)
+            if spec is None or spec.loader is None:
+                problems.append(f"no loader for {candidate}")
+                continue
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+        except Exception as exc:  # broken validator == no validator
+            problems.append(f"{candidate}: {type(exc).__name__}: {exc}")
+            continue
+        if callable(getattr(module, "validate_pointer", None)):
+            return module
+        problems.append(f"{candidate}: validate_pointer missing")
+    raise ValidatorUnavailable("; ".join(problems)[:500])
+
+
+_EVIDENCE_TS_RE = re.compile(
+    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
+
+
+def submission_proof_problems(
+    pointer: dict[str, Any], *, expected_status: str = "replied"
+) -> list[str]:
+    """Explicit F3 binding, checked on top of the full v1.1 validator
+    (defense in depth; keep in sync with watcher/commit_pointer.py)."""
+    problems: list[str] = []
+    if pointer.get("schema_version") != "1.1":
+        problems.append("schema_version_invalid")
+    if pointer.get("status") != expected_status:
+        problems.append(
+            f"status_invalid:{str(pointer.get('status'))[:32]}")
+    attempt = pointer.get("attempt")
+    if (not isinstance(attempt, int) or isinstance(attempt, bool)
+            or not (1 <= attempt <= 5)):
+        problems.append("attempt_invalid")
+    submission = pointer.get("submission")
+    if not isinstance(submission, dict):
+        problems.append("submission_missing_or_malformed")
+        return problems
+    if submission.get("phase") != "submitted":
+        problems.append(
+            f"submission_phase_invalid:{str(submission.get('phase'))[:32]}")
+    run_id = pointer.get("run_id")
+    if not run_id or submission.get("attempt_id") != run_id:
+        problems.append("submission_attempt_id_mismatch")
+    evidence = submission.get("evidence")
+    if not isinstance(evidence, dict):
+        problems.append("submission_evidence_missing_or_malformed")
+        return problems
+    if evidence.get("kind") != "ui_confirmed":
+        problems.append(
+            f"submission_evidence_kind_invalid:"
+            f"{str(evidence.get('kind'))[:32]}")
+    at = evidence.get("at")
+    parsed_at = None
+    if isinstance(at, str) and _EVIDENCE_TS_RE.match(at):
+        try:
+            parsed_at = datetime.fromisoformat(at.replace("Z", "+00:00"))
+        except ValueError:
+            parsed_at = None
+    if parsed_at is None:
+        problems.append("submission_evidence_at_invalid")
+    detail = evidence.get("detail")
+    if (not isinstance(detail, str) or not detail.strip()
+            or len(detail) > 500):
+        problems.append("submission_evidence_detail_invalid")
+    return problems
+
+
+def authoritative_pointer_problems(
+    validator: Any, pointer: dict[str, Any], *, now_epoch: float
+) -> list[str]:
+    """Full v1.1 validation + explicit proof binding.
+
+    Raise ValidatorUnavailable if the validator itself fails or returns
+    junk: a broken validator must never read as "pointer valid"."""
+    raw = json.dumps(pointer, ensure_ascii=False,
+                     sort_keys=True).encode("utf-8")
+    try:
+        errors = validator.validate_pointer(
+            pointer, raw_bytes=raw,
+            now=datetime.fromtimestamp(now_epoch, timezone.utc))
+    except Exception as exc:
+        raise ValidatorUnavailable(
+            f"validate_pointer raised {type(exc).__name__}: {exc}") from exc
+    if not isinstance(errors, list):
+        raise ValidatorUnavailable(
+            f"validate_pointer returned {type(errors).__name__}, not a list")
+    problems: list[str] = []
+    for error in errors[:20]:
+        if isinstance(error, dict):
+            problems.append(
+                f"{error.get('code', 'SCHEMA_INVALID')}:"
+                f"{error.get('field', '$')}")
+        else:
+            problems.append(str(error)[:120])
+    for problem in submission_proof_problems(pointer):
+        if problem not in problems:
+            problems.append(problem)
+    return problems
+
+
 def parse_replied_at(pointer: dict[str, Any]) -> Optional[float]:
     raw = pointer.get("replied_at", pointer.get("updated_at", pointer.get("at")))
     if raw is None:
@@ -620,6 +751,16 @@ class ReadbackPoller:
         self.committer = committer  # None => dry-run
         self.status_path = Path(status_path) if status_path else None
         self.now_fn = now_fn
+        # F3: authoritative validator is mandatory.  Load failure is
+        # remembered, not raised here, so polling/status still work;
+        # _process fails closed (pending_retry, never commit) until a
+        # poller is constructed with the validator available again.
+        try:
+            self._validator: Optional[Any] = _load_authoritative_validator()
+            self._validator_error = ""
+        except Exception as exc:
+            self._validator = None
+            self._validator_error = f"{type(exc).__name__}: {exc}"[:500]
         self._init_db()
 
     # -- ledger ------------------------------------------------------------
@@ -693,7 +834,7 @@ class ReadbackPoller:
     ) -> None:
         key = self._key(pointer)
         now_iso = datetime.fromtimestamp(self.now_fn(), timezone.utc).isoformat()
-        replied = pointer.get("replied_at")
+        replied = pointer.get("replied_at", pointer.get("updated_at"))
         with self._connect() as conn:
             conn.execute(
                 """
@@ -867,6 +1008,25 @@ class ReadbackPoller:
         problems = pointer_shape_problems(pointer)
         if problems:
             mismatch(problems)
+            return
+
+        # 1b. F3: full authoritative v1.1 validation + explicit
+        # submitted/ui_confirmed proof binding, before any network read
+        # or committer call.  Validator unavailable/broken fails closed
+        # as retryable pending (our deployment problem, not the
+        # pointer's); an invalid pointer is terminal result_mismatch.
+        if self._validator is None:
+            pending(f"validator_unavailable:{self._validator_error}",
+                    offline=False)
+            return
+        try:
+            problems = authoritative_pointer_problems(
+                self._validator, pointer, now_epoch=self.now_fn())
+        except ValidatorUnavailable as exc:
+            pending(f"validator_unavailable:{exc}", offline=False)
+            return
+        if problems:
+            mismatch([f"pointer_invalid:{p}" for p in problems])
             return
 
         sha = str(pointer["review_commit_sha"])
