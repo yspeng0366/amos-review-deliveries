@@ -46,3 +46,10 @@
 2. 回归红绿对账：r1 的 4 项失败系本地旧工作区状态污染；干净基线 `766a598` 同四项 4 passed（`evidence/cue_baseline_failures.txt`，含基线 SHA/命令/原始输出），补丁后干净工作区全套相关套件 **82 passed / 2 skipped exit=0**（`evidence/cue_closed_loop_tests.txt`）。r1 红输出已被本轮绿输出取代并在此说明，不再声称旧套件通过。
 3. L1–L3 原始证据：`evidence/cue_l1_l3_raw.txt`（verify 状态、binding 日志、plan 响应、unknown 冻结、registry healthy revision 6、marker 任务行、health，均脱敏无凭据）。
 4. 授权口径收窄：用户授权系对话中口头批准（2026-12-11 18:55 选「先 Cue 注入」），本交付无独立可审计授权记录，仅作 asserted 记录；后续凭据/生产动作仍须单独明确授权。
+
+## Revision 3（复审 r2 BLOCKED 证据补齐）
+
+- 最终能力读回：`agent_capabilities` 中 cue `submit verified=t`、`manual_handoff verified=t`（原始行见 `evidence/cue_l1_l3_raw.txt` 末段）。
+- 双 child 对账：`6ab0ad0a…`（12:22:45Z 创建）与 `86df8bc8…`（12:27:30Z 创建）均 succeeded、同一 provider_ref、完成时刻相差 4 秒，为同一 provider 任务的两次 AMOS 记录（unknown 冻结后回读对账），非两次 provider 派发。
+- child result 原始 JSON 已附（summary 含 marker、evidence kind `manus_task`、listMessages 读回说明）。
+- 授权边界维持 r2 口径：本交付不声称可审计授权记录，不请求追认生产注入；仅请求对代码修复与 L1–L3 证据面作限定验收。生产状态保持不变，无新增生产动作。

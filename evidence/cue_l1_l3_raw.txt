@@ -21,4 +21,14 @@ UNKNOWN task outcome; manual inspection, no resubmit.
  86df8bc86be343f5be94714d5412315c | succeeded | cue      | dTxmctzOmfzDs4dmjLqQ1N | 2026-12-11 12:27:30.809146+00 | 2026-12-11 12:38:28.119982+00
 
 == health ==
-{"status":"ok","trace_id":"5cd456b084e04045a119b99b17fe18d1"}
+{"status":"ok","trace_id":"5cd456b084e04045a119b99b17fe18d1"}== capabilities cue ==
+ cue      | manual_handoff | t
+ cue      | submit         | t
+
+== both marker children ==
+ 6ab0ad0abed9414a9b48982aa80a1ad5 | succeeded | cue      | dTxmctzOmfzDs4dmjLqQ1N | 2026-12-11 12:22:45.032556+00 | 2026-12-11 12:38:24.034775+00
+ 86df8bc86be343f5be94714d5412315c | succeeded | cue      | dTxmctzOmfzDs4dmjLqQ1N | 2026-12-11 12:27:30.809146+00 | 2026-12-11 12:38:28.119982+00
+
+== child result ==
+ {"protocol_version": "1.0", "task_id": "86df8bc86be343f5be94714d5412315c", "agent_id": "cue", "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N", "status": "succeeded", "summary": "[AMOS-CUE-VERIFY-d92cc3f9e442]\n\u5df2\u901a\u8fc7 AMOS \u6536\u5230\u8fd9\u9879\u4efb\u52a1\u3002", "artifacts": [], "evidence": [{"kind": "manus_task", "reference": "manus://task/dTxmctzOmfzDs4dmjLqQ1N", "quote_or_observation": "Result collected from task.listMessages via Manus API v2."}], "warnings": [], "usage": {}, "completed_at": "2026-12-11T12:36:12.206000Z"}
+
