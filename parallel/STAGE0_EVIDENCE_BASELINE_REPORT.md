@@ -36,7 +36,7 @@
 ## 范围冻结
 
 - 已接受范围以台账「已接受范围」列为准，不扩大解释；PASS 均为限定范围、非生产。
-- Stage 1 可基于 Mock/offline 基线（#9–#12）继续；PG/共享后端（#1/#6）证据已绑定不可变 SHA+manifest，Stage 2 复现时按固定 SHA 取件。
+- Stage 1 基线分类：#10/#12 为 Mock/offline 实现基线；#9 为限定运营通道 E2E 证据（常驻 runner+readback，非 Mock）；#11 为只读静态审计参考材料；PG/共享后端（#1/#6）证据已绑定不可变 SHA+manifest，Stage 2 复现时按固定 SHA 取件。
 - 边界：未改生产、未注入密钥（本车道）、未部署、未接真实账号。
 
 ## 附录 A：全 SHA 与仓库映射（Rev2，F2/F5）
@@ -95,3 +95,5 @@
 Rev3 补：platform review | amos-review-deliveries | `c2731f91ec8747238a772fec525203888a66ed3f` | Review platform connectivity: PASS limited to real-TCP protocol surface
 
 Rev3 补：ci review | amos-review-deliveries | `6a467fda01355b6d7ca7f463e60b580dbd5c3fa3` | Review CI verification alternative: PASS limited to offline evidence validation
+
+Rev4 补：HEAD 漂移清单三项（PG impl-snapshot/app/db.py、平台 impl-snapshot/app/gateway.py、多副本 parallel/MULTI_REPLICA_REPORT.md）均为后续编辑所致；固定 ref 逐条 manifest 校验 62/62 OK（evidence/stage0_reconcile.txt），HEAD 检查仅作漂移诊断。

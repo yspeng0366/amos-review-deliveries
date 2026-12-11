@@ -1,145 +1,69 @@
-Stage0 reconcile audit log Rev3: each line = one executed check with concrete command, stdout, exit
-check#1 role=pg-delivery repo=amos-review-deliveries cmd=git -C . rev-parse 12fa767^{commit} exit=0 stdout=12fa767674c51c8eecbc2573c0e1346288072d06
-check#2 role=pg-delivery repo=amos-review-deliveries cmd=git -C . log -1 --format=%s 12fa767 exit=0 stdout=PG rerun on current impl 617368a: matrix 27 passed + integration chain PG 2 passed (PG 16.2 isolated)
-check#3 role=pg-review repo=amos-review-deliveries cmd=git -C . rev-parse d3b910e^{commit} exit=0 stdout=d3b910e5523059fa461749c4e645ee5ab12eb054
-check#4 role=pg-review repo=amos-review-deliveries cmd=git -C . log -1 --format=%s d3b910e exit=0 stdout=Review PG current-version rerun evidence: PASS limited scope
-check#5 role=platform-delivery repo=amos-review-deliveries cmd=git -C . rev-parse 04e77f4^{commit} exit=0 stdout=04e77f4a84b672391839d87c50db3c44e170f904
-check#6 role=platform-delivery repo=amos-review-deliveries cmd=git -C . log -1 --format=%s 04e77f4 exit=0 stdout=Platform connectivity: gateway protocol face PASS (real-TCP 1+66 passed), native BLOCKED_BY_PLAN_FREE, impl 7bfcdce
-check#7 role=platform-review repo=amos-review-deliveries cmd=git -C . rev-parse c2731f9^{commit} exit=0 stdout=c2731f91ec8747238a772fec525203888a66ed3f
-check#8 role=platform-review repo=amos-review-deliveries cmd=git -C . log -1 --format=%s c2731f9 exit=0 stdout=Review platform connectivity: PASS limited to real-TCP protocol surface
-check#9 role=cue-delivery repo=amos-review-deliveries cmd=git -C . rev-parse 87873ad^{commit} exit=0 stdout=87873ada98d065ddac914bdc442832e1e88eeca4
-check#10 role=cue-delivery repo=amos-review-deliveries cmd=git -C . log -1 --format=%s 87873ad exit=0 stdout=Cue readiness pre-injection check: adapter 130 passed mock/local, inject script Rev6 PASS hash-locked, L1-L5 criteria (non-prod, no key, no real API)
-check#11 role=cue-review repo=amos-review-deliveries cmd=git -C . rev-parse 95c77e7^{commit} exit=0 stdout=95c77e7195fb4af773bf08bb5e092ea49c49b2a5
-check#12 role=cue-review repo=amos-review-deliveries cmd=git -C . log -1 --format=%s 95c77e7 exit=0 stdout=Review Cue readiness pre-injection report 87873ad
-check#13 role=ci-delivery repo=amos-review-deliveries cmd=git -C . rev-parse 261921c^{commit} exit=0 stdout=261921c6a025f99374624ebe0736bbb4ba7d44d2
-check#14 role=ci-delivery repo=amos-review-deliveries cmd=git -C . log -1 --format=%s 261921c exit=0 stdout=CI verification alternative: one-command evidence verifier + hash chain (REPORTED SUCCESS boundary kept)
-check#15 role=ci-review repo=amos-review-deliveries cmd=git -C . rev-parse 6a467fd^{commit} exit=0 stdout=6a467fda01355b6d7ca7f463e60b580dbd5c3fa3
-check#16 role=ci-review repo=amos-review-deliveries cmd=git -C . log -1 --format=%s 6a467fd exit=0 stdout=Review CI verification alternative: PASS limited to offline evidence validation
-check#17 role=agent-delivery repo=amos-review-deliveries cmd=git -C . rev-parse 4816a49^{commit} exit=0 stdout=4816a496eaf0d2dcefee41d7a2aa7b1d5834707f
-check#18 role=agent-delivery repo=amos-review-deliveries cmd=git -C . log -1 --format=%s 4816a49 exit=0 stdout=Agent access recheck: Xiaodou/Today/Hark still BLOCKED, no official inbound API (read-only, impl 7bfcdce)
-check#19 role=agent-review repo=amos-review-deliveries cmd=git -C . rev-parse b226f2b^{commit} exit=0 stdout=b226f2b8b3825036d4f7b82f8db79bf26ef583ad
-check#20 role=agent-review repo=amos-review-deliveries cmd=git -C . log -1 --format=%s b226f2b exit=0 stdout=Review Xiaodou Today Hark access recheck: PASS limited scope
-check#21 role=mr-delivery repo=amos-review-deliveries cmd=git -C . rev-parse c9fcbd8^{commit} exit=0 stdout=c9fcbd84965cbb8dbe49348a670cc686efcd15e3
-check#22 role=mr-delivery repo=amos-review-deliveries cmd=git -C . log -1 --format=%s c9fcbd8 exit=0 stdout=Multi-replica shared backend: PG OAuth/limiter/session, two-replica proof 2 passed + 66 regression (non-prod, impl 58b4778)
-check#23 role=mr-rev2 repo=amos-review-deliveries cmd=git -C . rev-parse ae06705^{commit} exit=0 stdout=ae06705a708205bd0ebdc015383f489f54429372
-check#24 role=mr-rev2 repo=amos-review-deliveries cmd=git -C . log -1 --format=%s ae06705 exit=0 stdout=Multi-replica Rev2: namespace capacity gate closes MR-R1-1, PG race tests 4 passed + 66 regression (non-prod, impl 7c8f260)
-check#25 role=mr-rev2-review repo=amos-review-deliveries cmd=git -C . rev-parse 3962d1a^{commit} exit=0 stdout=3962d1aa022be41ef55f45c0a36aad7bbdb62d98
-check#26 role=mr-rev2-review repo=amos-review-deliveries cmd=git -C . log -1 --format=%s 3962d1a exit=0 stdout=Review multi-replica Rev2: PASS limited scope, close namespace capacity race
-check#27 role=mr-merge-record repo=amos-review-deliveries cmd=git -C . rev-parse b55462b^{commit} exit=0 stdout=b55462b20540a4c0557b85a4bbcc47f3c306df6e
-check#28 role=mr-merge-record repo=amos-review-deliveries cmd=git -C . log -1 --format=%s b55462b exit=0 stdout=Multi-replica merge record: branch 7c8f260 merged to impl master 8c20d61, post-merge 4+66 passed (non-prod, production wiring pending)
-check#29 role=mr-merge-review repo=amos-review-deliveries cmd=git -C . rev-parse 665ca1c^{commit} exit=0 stdout=665ca1c295eb23efd45521244134d4938de1ad39
-check#30 role=mr-merge-review repo=amos-review-deliveries cmd=git -C . log -1 --format=%s 665ca1c exit=0 stdout=Review multi-replica merge record b55462b
-check#31 role=fullreg-rev3 repo=amos-review-deliveries cmd=git -C . rev-parse 23f930b^{commit} exit=0 stdout=23f930bfb79d943f59264de5ae69314b8ad381eb
-check#32 role=fullreg-rev3 repo=amos-review-deliveries cmd=git -C . log -1 --format=%s 23f930b exit=0 stdout=Full regression rerun Rev3: middleware-layer OperationalError->503, ASGI regression + real-engine WAL tests, pressure 16/16, full suite 450 passed/1 skipped EXIT=0 (impl 766a598, non-prod)
-check#33 role=fullreg-review repo=amos-review-deliveries cmd=git -C . rev-parse ac3da9e^{commit} exit=0 stdout=ac3da9e09e27753b30178556458ec281068e519c
-check#34 role=fullreg-review repo=amos-review-deliveries cmd=git -C . log -1 --format=%s ac3da9e exit=0 stdout=Review full regression rerun Rev3 23f930b: close FRR-R1-1
-check#35 role=integration-delivery repo=amos-review-deliveries cmd=git -C . rev-parse 07121df^{commit} exit=0 stdout=07121df9e81a87d4991aecf7859e85aca46ac270
-check#36 role=integration-delivery repo=amos-review-deliveries cmd=git -C . log -1 --format=%s 07121df exit=0 stdout=Integration validation: gateway->hub->artifact e2e 35 passed, PG rerun BLOCKED noted (impl 617368a)
-check#37 role=integration-review repo=amos-review-deliveries cmd=git -C . rev-parse ff63986^{commit} exit=0 stdout=ff63986cbcfcdc8541f9f5ba5268c165fb1d2dee
-check#38 role=integration-review repo=amos-review-deliveries cmd=git -C . log -1 --format=%s ff63986 exit=0 stdout=Review global integration validation — PASS limited scope
-check#39 role=e2e-delivery repo=amos-review-deliveries cmd=git -C . rev-parse 81564de^{commit} exit=0 stdout=81564de2fb65e3555abb4a92e558e3dfc2f4d968
-check#40 role=e2e-delivery repo=amos-review-deliveries cmd=git -C . log -1 --format=%s 81564de exit=0 stdout=docs(zero-cost-e2e final5): final3 readback recovered committed + detail cap per verdict 68c9eea
-check#41 role=e2e-verdict repo=amos-review-deliveries cmd=git -C . rev-parse d0973ca^{commit} exit=0 stdout=d0973ca34ee2444e6a57474a283d464fea3d89a1
-check#42 role=e2e-verdict repo=amos-review-deliveries cmd=git -C . log -1 --format=%s d0973ca exit=0 stdout=review(zero-cost-e2e-final5-20261211): r1 PASS run run-zero-cost-e2e-final5-20261211-r1-1
-check#43 role=p1-delivery repo=amos-review-deliveries cmd=git -C . rev-parse 119d22d^{commit} exit=0 stdout=119d22d5e68d943fc35c6ef2f013dc6ce3535f27
-check#44 role=p1-delivery repo=amos-review-deliveries cmd=git -C . log -1 --format=%s 119d22d exit=0 stdout=fix(orchestration): P1 Rev6 exact index set incl autoindexes (close 3b1e69b)
-check#45 role=p1-verdict repo=amos-review-deliveries cmd=git -C . rev-parse d1d3be4^{commit} exit=0 stdout=d1d3be459430a19eec3a6a2e43273dde99501615
-check#46 role=p1-verdict repo=amos-review-deliveries cmd=git -C . log -1 --format=%s d1d3be4 exit=0 stdout=review: P1 diehao mechanisms Rev6 PASS
-check#47 role=diehao-delivery repo=amos-review-deliveries cmd=git -C . rev-parse 3c333c0^{commit} exit=0 stdout=3c333c05416ac9e12e361b3c0526ad3d830c51ae
-check#48 role=diehao-delivery repo=amos-review-deliveries cmd=git -C . log -1 --format=%s 3c333c0 exit=0 stdout=Diehao audit: full source review of ldjx7/multi-agent-account-manager v0.7.0 (cd2d411) vs AMOS
-check#49 role=diehao-verdict repo=amos-review-deliveries cmd=git -C . rev-parse 541582f^{commit} exit=0 stdout=541582fcdbd18afcd2038be2287b74c441f4bdc0
-check#50 role=diehao-verdict repo=amos-review-deliveries cmd=git -C . log -1 --format=%s 541582f exit=0 stdout=review(diehao-amos): PASS scoped architecture assessment
-check#51 role=p2-delivery repo=amos-review-deliveries cmd=git -C . rev-parse 7516162^{commit} exit=0 stdout=7516162b8c097b0b5239955ec8e1eb3aaf93d4e8
-check#52 role=p2-delivery repo=amos-review-deliveries cmd=git -C . log -1 --format=%s 7516162 exit=0 stdout=fix(p2): Rev2 bounded orchestration - no late starts after timeout, opinion identity validation, malformed findings isolation
-check#53 role=p2-verdict repo=amos-review-deliveries cmd=git -C . rev-parse 29a1149^{commit} exit=0 stdout=29a1149fb738f7fe619bc2a6c769bfd54aeaef74
-check#54 role=p2-verdict repo=amos-review-deliveries cmd=git -C . log -1 --format=%s 29a1149 exit=0 stdout=review(p2-bounded-orchestration-rev2-20261211): r1 PASS run run-p2-bounded-orchestration-rev2-20261211-r1-1
-check#55 role=impl-pg-cue repo=amos-hub-impl cmd=git -C /home/hatch/workspace/amos-hub-impl rev-parse 617368a^{commit} exit=0 stdout=617368a0d5fc0a0d89f5b97800ab65ddb3fc5031
-check#56 role=impl-pg-cue repo=amos-hub-impl cmd=git -C /home/hatch/workspace/amos-hub-impl log -1 --format=%s 617368a exit=0 stdout=Integration validation: gateway->hub->artifact e2e chain + cancel/lease paths (non-prod)
-check#57 role=impl-platform repo=amos-hub-impl cmd=git -C /home/hatch/workspace/amos-hub-impl rev-parse 7bfcdce^{commit} exit=0 stdout=7bfcdcec06a1019b0c8a8a4640d7587b064f3430
-check#58 role=impl-platform repo=amos-hub-impl cmd=git -C /home/hatch/workspace/amos-hub-impl log -1 --format=%s 7bfcdce exit=0 stdout=Platform connectivity: tool descriptions/annotations + instructions, real-TCP wire test (non-prod)
-check#59 role=impl-mr-branch repo=amos-hub-impl cmd=git -C /home/hatch/workspace/amos-hub-impl rev-parse 7c8f260^{commit} exit=0 stdout=7c8f260964ed3631f66e39c2afe198a3e0afd3b2
-check#60 role=impl-mr-branch repo=amos-hub-impl cmd=git -C /home/hatch/workspace/amos-hub-impl log -1 --format=%s 7c8f260 exit=0 stdout=Multi-replica Rev2: namespace capacity gate for limiter max_keys (MR-R1-1) + PG race tests (non-prod)
-check#61 role=impl-mr-merge repo=amos-hub-impl cmd=git -C /home/hatch/workspace/amos-hub-impl rev-parse 8c20d61^{commit} exit=0 stdout=8c20d61f1079fec1aedc0ad06f0831174c7ca33e
-check#62 role=impl-mr-merge repo=amos-hub-impl cmd=git -C /home/hatch/workspace/amos-hub-impl log -1 --format=%s 8c20d61 exit=0 stdout=Merge multi-replica shared backend (Rev2 PASS 3962d1a, MR-R1-1 closed) into master (non-prod; production wiring pending authorization)
-check#63 role=impl-fullreg repo=amos-hub-impl cmd=git -C /home/hatch/workspace/amos-hub-impl rev-parse 766a598^{commit} exit=0 stdout=766a598cc3c3027ad414552d191ba9decf5f680e
-check#64 role=impl-fullreg repo=amos-hub-impl cmd=git -C /home/hatch/workspace/amos-hub-impl log -1 --format=%s 766a598 exit=0 stdout=FRR-R1-1 Rev3: UploadAuthMiddleware maps OperationalError to 503 database_unavailable (outer ASGI, FastAPI handler cannot catch); ASGI-layer regression test + real-engine WAL verification (non-prod)
-check#65 role=impl-ci repo=amos-hub-impl cmd=git -C /home/hatch/workspace/amos-hub-impl rev-parse 733effe^{commit} exit=0 stdout=733effe449bd7824affab5eddb1bb1a82c2948ba
-check#66 role=impl-ci repo=amos-hub-impl cmd=git -C /home/hatch/workspace/amos-hub-impl log -1 --format=%s 733effe exit=0 stdout=R18-R1: strict server stage-timing assertions in 1s budget tests (Lane B pattern)
-check#67 manifest=evidence/MANIFEST_PG_RERUN.sha256 ref=HEAD cmd=sha256sum -c evidence/MANIFEST_PG_RERUN.sha256 exit=1
-  evidence/pg_rerun_matrix.txt: OK
-  evidence/pg_rerun_integration.txt: OK
-  evidence/pg_rerun_integration_conftest.py: OK
-  parallel/PG_RERUN_REPORT.md: OK
-  impl-snapshot/app/db.py: FAILED
-  impl-snapshot/tests/test_postgres_integration.py: OK
-  impl-snapshot/tests/test_p0b_postgres.py: OK
-  impl-snapshot/tests/test_p0c_postgres.py: OK
-  impl-snapshot/tests/test_p0c2_postgres.py: OK
-  impl-snapshot/tests/test_p0c2_pg_bound.py: OK
-  impl-snapshot/tests/test_pg12_crash_recovery.py: OK
-  impl-snapshot/tests/test_integration_validation.py: OK
-  sha256sum: WARNING: 1 computed checksum did NOT match
-check#68 manifest=evidence/MANIFEST_PLATFORM_CONNECTIVITY.sha256 ref=HEAD cmd=sha256sum -c evidence/MANIFEST_PLATFORM_CONNECTIVITY.sha256 exit=1
-  evidence/platform_connectivity_tests.txt: OK
-  evidence/platform_connectivity_regression.txt: OK
-  parallel/PLATFORM_CONNECTIVITY_REPORT.md: OK
-  impl-snapshot/app/gateway.py: FAILED
-  impl-snapshot/tests/test_platform_connectivity.py: OK
-  sha256sum: WARNING: 1 computed checksum did NOT match
-check#69 manifest=evidence/MANIFEST_CUE_READINESS.sha256 ref=HEAD cmd=sha256sum -c evidence/MANIFEST_CUE_READINESS.sha256 exit=0
-  parallel/CUE_READINESS_REPORT.md: OK
-  evidence/cue_readiness_tests.txt: OK
-  lane-d/amos-cue-inject.sh: OK
-  lane-d/amos-cue-verify.py: OK
-  impl-snapshot/app/adapters/manus_cue.py: OK
-check#70 manifest=evidence/MANIFEST_CI_VERIFICATION.sha256 ref=HEAD cmd=sha256sum -c evidence/MANIFEST_CI_VERIFICATION.sha256 exit=0
-  parallel/CI_VERIFICATION_REPORT.md: OK
-  parallel/ci_verify.py: OK
-  parallel/test_ci_verify.py: OK
-  evidence/ci_verify_tests.txt: OK
-check#71 manifest=evidence/MANIFEST_AGENT_ACCESS_RECHECK.sha256 ref=HEAD cmd=sha256sum -c evidence/MANIFEST_AGENT_ACCESS_RECHECK.sha256 exit=0
-  parallel/AGENT_ACCESS_RECHECK_REPORT.md: OK
-  evidence/agent_access_recheck_tests.txt: OK
-  impl-snapshot/app/coordinator.py: OK
-  impl-snapshot/app/cards/xiaodou.json: OK
-  impl-snapshot/app/cards/today.json: OK
-  impl-snapshot/app/cards/hark.json: OK
-  impl-snapshot/tests/test_coordinator.py: OK
-check#72 manifest=evidence/MANIFEST_MULTI_REPLICA_REV2.sha256 ref=HEAD cmd=sha256sum -c evidence/MANIFEST_MULTI_REPLICA_REV2.sha256 exit=1
-  parallel/MULTI_REPLICA_REPORT.md: FAILED
-  evidence/multi_replica_rev2_tests.txt: OK
-  impl-snapshot/app/gateway_shared.py: OK
-  impl-snapshot/tests/test_multi_replica.py: OK
-  sha256sum: WARNING: 1 computed checksum did NOT match
-check#73 manifest=evidence/MANIFEST_FULL_REGRESSION_RERUN_REV3.sha256 ref=HEAD cmd=sha256sum -c evidence/MANIFEST_FULL_REGRESSION_RERUN_REV3.sha256 exit=0
-  evidence/full_regression_rerun_rev3.txt: OK
-  evidence/frr_r1_1_rev3_pressure.txt: OK
-  impl-snapshot/app/p0c_artifacts.py: OK
-  impl-snapshot/tests/test_frr_r1_1.py: OK
-  parallel/FULL_REGRESSION_RERUN_REPORT.md: OK
-check#74 manifest=evidence/MANIFEST_INTEGRATION_VALIDATION.sha256 ref=HEAD cmd=sha256sum -c evidence/MANIFEST_INTEGRATION_VALIDATION.sha256 exit=0
-  impl-snapshot/tests/test_integration_validation.py: OK
-  evidence/integration_validation_tests.txt: OK
-check#75 manifest=evidence/MANIFEST_ZERO_COST_E2E_FINAL5.sha256 ref=HEAD cmd=sha256sum -c evidence/MANIFEST_ZERO_COST_E2E_FINAL5.sha256 exit=0
-  evidence/ZERO_COST_E2E_FINAL5_RUNNER_RAW.json: OK
-  evidence/ZERO_COST_E2E_FINAL5_READBACK_RAW.json: OK
-check#76 manifest=evidence/MANIFEST_P1_DIEHAO_REV6.sha256 ref=HEAD cmd=sha256sum -c evidence/MANIFEST_P1_DIEHAO_REV6.sha256 exit=0
-  orchestration/context_fingerprint.py: OK
-  orchestration/test_context_fingerprint.py: OK
-  orchestration/quota_selector.py: OK
-  orchestration/test_quota_selector.py: OK
-  parallel/P1_DIEHAO_MECHANISMS_REPORT.md: OK
-  evidence/p1_diehao_rev6_orchestration_tests.txt: OK
-  evidence/p1_diehao_rev6_full_tests.txt: OK
-check#77 manifest=evidence/MANIFEST_DIEHAO_AUDIT.sha256 ref=HEAD cmd=sha256sum -c evidence/MANIFEST_DIEHAO_AUDIT.sha256 exit=0
-  parallel/DIEHAO_AUDIT_REPORT.md: OK
-  evidence/diehao_audit_inventory.txt: OK
-check#78 manifest=evidence/MANIFEST_P2_BOUNDED_REV2.sha256 ref=HEAD cmd=sha256sum -c evidence/MANIFEST_P2_BOUNDED_REV2.sha256 exit=0
-  orchestration/bounded.py: OK
-  orchestration/test_bounded.py: OK
-  orchestration/adapter_contract.py: OK
-  orchestration/test_adapter_contract.py: OK
-  parallel/P2_BOUNDED_ORCHESTRATION_REPORT.md: OK
-  evidence/p2_rev2_tests.txt: OK
-  evidence/p2_rev2_red_on_old.txt: OK
-reconcile: 78 passed, 0 failed (executed checks incl. manifest checks with known HEAD drift exits recorded above); historical counts deliverer-reported, not rerun
+Stage0 reconcile audit log Rev4
+checkout: /home/hatch/workspace/amos-review-deliveries (git rev-parse --show-toplevel below)
+/home/hatch/workspace/amos-review-deliveries
+impl checkout: /home/hatch/workspace/amos-hub-impl
+fixed-ref manifest verification: for each manifest entry, git show <delivery_sha>:<path> | sha256sum compared to manifest digest
+check#1 manifest=MANIFEST_PG_RERUN ref=12fa767674c51c8eecbc2573c0e1346288072d06 path=evidence/pg_rerun_matrix.txt expected=c1fb89cc572bb3aafd6c9a19de74e486eb72436af5440672358412f586e2a4ee actual=c1fb89cc572bb3aafd6c9a19de74e486eb72436af5440672358412f586e2a4ee result=OK
+check#2 manifest=MANIFEST_PG_RERUN ref=12fa767674c51c8eecbc2573c0e1346288072d06 path=evidence/pg_rerun_integration.txt expected=0c7fc7d8c12accc9d7876710e437543226cb47da14acc1f7ed2ead53052b6777 actual=0c7fc7d8c12accc9d7876710e437543226cb47da14acc1f7ed2ead53052b6777 result=OK
+check#3 manifest=MANIFEST_PG_RERUN ref=12fa767674c51c8eecbc2573c0e1346288072d06 path=evidence/pg_rerun_integration_conftest.py expected=62e50ccac92bb4e161441f49a60c88122ce30ca9497624f1f8edee290f81819e actual=62e50ccac92bb4e161441f49a60c88122ce30ca9497624f1f8edee290f81819e result=OK
+check#4 manifest=MANIFEST_PG_RERUN ref=12fa767674c51c8eecbc2573c0e1346288072d06 path=parallel/PG_RERUN_REPORT.md expected=d3417f94131bacb956e699673203506f69d797091c2737dc7bc220564f5f5356 actual=d3417f94131bacb956e699673203506f69d797091c2737dc7bc220564f5f5356 result=OK
+check#5 manifest=MANIFEST_PG_RERUN ref=12fa767674c51c8eecbc2573c0e1346288072d06 path=impl-snapshot/app/db.py expected=a9736a22cad193747d287ba1ea82b0397fbee2e564660e4c09502fad085d52e2 actual=a9736a22cad193747d287ba1ea82b0397fbee2e564660e4c09502fad085d52e2 result=OK
+check#6 manifest=MANIFEST_PG_RERUN ref=12fa767674c51c8eecbc2573c0e1346288072d06 path=impl-snapshot/tests/test_postgres_integration.py expected=61a507a55f0f260153d6f162c3d52570b55182ecddde597e8df83154f2e11429 actual=61a507a55f0f260153d6f162c3d52570b55182ecddde597e8df83154f2e11429 result=OK
+check#7 manifest=MANIFEST_PG_RERUN ref=12fa767674c51c8eecbc2573c0e1346288072d06 path=impl-snapshot/tests/test_p0b_postgres.py expected=6999a8fb72e7ce474d9de0b8b70c3d73c16617017d90f2cd760e22584ba870a7 actual=6999a8fb72e7ce474d9de0b8b70c3d73c16617017d90f2cd760e22584ba870a7 result=OK
+check#8 manifest=MANIFEST_PG_RERUN ref=12fa767674c51c8eecbc2573c0e1346288072d06 path=impl-snapshot/tests/test_p0c_postgres.py expected=3484c7cb40ce56a7d5ec5cba4c2eb5b22bcea2bbe0239ac904f07610dcb085fa actual=3484c7cb40ce56a7d5ec5cba4c2eb5b22bcea2bbe0239ac904f07610dcb085fa result=OK
+check#9 manifest=MANIFEST_PG_RERUN ref=12fa767674c51c8eecbc2573c0e1346288072d06 path=impl-snapshot/tests/test_p0c2_postgres.py expected=048324f256e4ca42accedfe81768cbaa4936f1384e70541a8bc6f0c0e1b9688a actual=048324f256e4ca42accedfe81768cbaa4936f1384e70541a8bc6f0c0e1b9688a result=OK
+check#10 manifest=MANIFEST_PG_RERUN ref=12fa767674c51c8eecbc2573c0e1346288072d06 path=impl-snapshot/tests/test_p0c2_pg_bound.py expected=73d41478d745baf5c91ef9267faf29334bd4d375b845f0d891e0f03694781d13 actual=73d41478d745baf5c91ef9267faf29334bd4d375b845f0d891e0f03694781d13 result=OK
+check#11 manifest=MANIFEST_PG_RERUN ref=12fa767674c51c8eecbc2573c0e1346288072d06 path=impl-snapshot/tests/test_pg12_crash_recovery.py expected=8a7ca81ffa24368d0cde2124babc56f08d466778e2773b8637b4d3bbe48fbf02 actual=8a7ca81ffa24368d0cde2124babc56f08d466778e2773b8637b4d3bbe48fbf02 result=OK
+check#12 manifest=MANIFEST_PG_RERUN ref=12fa767674c51c8eecbc2573c0e1346288072d06 path=impl-snapshot/tests/test_integration_validation.py expected=cd10a52f1ba4a766dff6819caaa2d68079a6caad1fbb15db6a00ca5ea4d1c61a actual=cd10a52f1ba4a766dff6819caaa2d68079a6caad1fbb15db6a00ca5ea4d1c61a result=OK
+check#13 manifest=MANIFEST_PLATFORM_CONNECTIVITY ref=04e77f4a84b672391839d87c50db3c44e170f904 path=evidence/platform_connectivity_tests.txt expected=445f55733299785e81e634ab22f613b9f1e637588756779cc3a225b1ccc97b9c actual=445f55733299785e81e634ab22f613b9f1e637588756779cc3a225b1ccc97b9c result=OK
+check#14 manifest=MANIFEST_PLATFORM_CONNECTIVITY ref=04e77f4a84b672391839d87c50db3c44e170f904 path=evidence/platform_connectivity_regression.txt expected=aaff71969ae5c2de6a9e05a61158432c185d4db2e9b7562c7b4628cbfb60a2bb actual=aaff71969ae5c2de6a9e05a61158432c185d4db2e9b7562c7b4628cbfb60a2bb result=OK
+check#15 manifest=MANIFEST_PLATFORM_CONNECTIVITY ref=04e77f4a84b672391839d87c50db3c44e170f904 path=parallel/PLATFORM_CONNECTIVITY_REPORT.md expected=df6fb4aabb126eaf182ecd54731f2cab1c01097b9656ecf6a34be405b32bbb78 actual=df6fb4aabb126eaf182ecd54731f2cab1c01097b9656ecf6a34be405b32bbb78 result=OK
+check#16 manifest=MANIFEST_PLATFORM_CONNECTIVITY ref=04e77f4a84b672391839d87c50db3c44e170f904 path=impl-snapshot/app/gateway.py expected=52c56e6b5f4723d5f0c1a46f4fc05eb86e454789122eb20d62e46da5087ab947 actual=52c56e6b5f4723d5f0c1a46f4fc05eb86e454789122eb20d62e46da5087ab947 result=OK
+check#17 manifest=MANIFEST_PLATFORM_CONNECTIVITY ref=04e77f4a84b672391839d87c50db3c44e170f904 path=impl-snapshot/tests/test_platform_connectivity.py expected=88f9284733ded4aea2351271534b6674bcdc19ba7c0e3755b4f218b6daaf5296 actual=88f9284733ded4aea2351271534b6674bcdc19ba7c0e3755b4f218b6daaf5296 result=OK
+check#18 manifest=MANIFEST_CUE_READINESS ref=87873ada98d065ddac914bdc442832e1e88eeca4 path=parallel/CUE_READINESS_REPORT.md expected=cb5dfb4e6d557de0fb371dc8e6b0d5e2dd716513f9b17ce271f0a18611f97bcf actual=cb5dfb4e6d557de0fb371dc8e6b0d5e2dd716513f9b17ce271f0a18611f97bcf result=OK
+check#19 manifest=MANIFEST_CUE_READINESS ref=87873ada98d065ddac914bdc442832e1e88eeca4 path=evidence/cue_readiness_tests.txt expected=4792d3019799f792e610e006dabb975160f755088f844d3319b150a11f7f6318 actual=4792d3019799f792e610e006dabb975160f755088f844d3319b150a11f7f6318 result=OK
+check#20 manifest=MANIFEST_CUE_READINESS ref=87873ada98d065ddac914bdc442832e1e88eeca4 path=lane-d/amos-cue-inject.sh expected=5d2253140cf5d84c88119332aa6c3d14e51146a8418b5f0f34d8ea778a271043 actual=5d2253140cf5d84c88119332aa6c3d14e51146a8418b5f0f34d8ea778a271043 result=OK
+check#21 manifest=MANIFEST_CUE_READINESS ref=87873ada98d065ddac914bdc442832e1e88eeca4 path=lane-d/amos-cue-verify.py expected=c8e347eb2ff2fd26a6243df87617549e91bdf9cf416dc4c0d3e216bcad8b879c actual=c8e347eb2ff2fd26a6243df87617549e91bdf9cf416dc4c0d3e216bcad8b879c result=OK
+check#22 manifest=MANIFEST_CUE_READINESS ref=87873ada98d065ddac914bdc442832e1e88eeca4 path=impl-snapshot/app/adapters/manus_cue.py expected=f28a2366a69a53f9e6eaaa89bf1d6616a74b903a5acb2bf18d7e70065544e974 actual=f28a2366a69a53f9e6eaaa89bf1d6616a74b903a5acb2bf18d7e70065544e974 result=OK
+check#23 manifest=MANIFEST_CI_VERIFICATION ref=261921c6a025f99374624ebe0736bbb4ba7d44d2 path=parallel/CI_VERIFICATION_REPORT.md expected=267cd68e7f4d2a266310817e6cbefbe0327fc09ddc8093945e8b3ca775552f3f actual=267cd68e7f4d2a266310817e6cbefbe0327fc09ddc8093945e8b3ca775552f3f result=OK
+check#24 manifest=MANIFEST_CI_VERIFICATION ref=261921c6a025f99374624ebe0736bbb4ba7d44d2 path=parallel/ci_verify.py expected=cfd51348647d6904215cbbee7eb6743721937e9fea2ee1c88abef78fd76ed6ba actual=cfd51348647d6904215cbbee7eb6743721937e9fea2ee1c88abef78fd76ed6ba result=OK
+check#25 manifest=MANIFEST_CI_VERIFICATION ref=261921c6a025f99374624ebe0736bbb4ba7d44d2 path=parallel/test_ci_verify.py expected=a0090fd6f5bab8f79cd002ae184a18e2b56b3c756ec72a2842282415bd712e74 actual=a0090fd6f5bab8f79cd002ae184a18e2b56b3c756ec72a2842282415bd712e74 result=OK
+check#26 manifest=MANIFEST_CI_VERIFICATION ref=261921c6a025f99374624ebe0736bbb4ba7d44d2 path=evidence/ci_verify_tests.txt expected=c656078973a2a1772830ad5efe393f05d29faefb4e35fc03843fe3d69b9d0a8f actual=c656078973a2a1772830ad5efe393f05d29faefb4e35fc03843fe3d69b9d0a8f result=OK
+check#27 manifest=MANIFEST_AGENT_ACCESS_RECHECK ref=4816a496eaf0d2dcefee41d7a2aa7b1d5834707f path=parallel/AGENT_ACCESS_RECHECK_REPORT.md expected=2ec42bedb41ce4daeb868f2fe306d41f9cf64761c7edb72efb6d16c1d314762c actual=2ec42bedb41ce4daeb868f2fe306d41f9cf64761c7edb72efb6d16c1d314762c result=OK
+check#28 manifest=MANIFEST_AGENT_ACCESS_RECHECK ref=4816a496eaf0d2dcefee41d7a2aa7b1d5834707f path=evidence/agent_access_recheck_tests.txt expected=0b3849a8c1bee10b4917f3f66e787255147f14d528a90cc88fee8b894f97e560 actual=0b3849a8c1bee10b4917f3f66e787255147f14d528a90cc88fee8b894f97e560 result=OK
+check#29 manifest=MANIFEST_AGENT_ACCESS_RECHECK ref=4816a496eaf0d2dcefee41d7a2aa7b1d5834707f path=impl-snapshot/app/coordinator.py expected=5ac683e23154e5c45552f9a8657a711bbe1a8c37d6adbc589646f7e577b40e4e actual=5ac683e23154e5c45552f9a8657a711bbe1a8c37d6adbc589646f7e577b40e4e result=OK
+check#30 manifest=MANIFEST_AGENT_ACCESS_RECHECK ref=4816a496eaf0d2dcefee41d7a2aa7b1d5834707f path=impl-snapshot/app/cards/xiaodou.json expected=858ee8dae020e6a736fa065d9555d3b0eb187df03075ed8ae96bdfcf82805fc9 actual=858ee8dae020e6a736fa065d9555d3b0eb187df03075ed8ae96bdfcf82805fc9 result=OK
+check#31 manifest=MANIFEST_AGENT_ACCESS_RECHECK ref=4816a496eaf0d2dcefee41d7a2aa7b1d5834707f path=impl-snapshot/app/cards/today.json expected=9ffde35f1db6a85f9c866ef762c4e3a35b736c884d3d69706a3d96ae7c324b27 actual=9ffde35f1db6a85f9c866ef762c4e3a35b736c884d3d69706a3d96ae7c324b27 result=OK
+check#32 manifest=MANIFEST_AGENT_ACCESS_RECHECK ref=4816a496eaf0d2dcefee41d7a2aa7b1d5834707f path=impl-snapshot/app/cards/hark.json expected=29780cac58e40579ee2861486418ecf8bbb955904e27a47ef61a9997d7a6d2c5 actual=29780cac58e40579ee2861486418ecf8bbb955904e27a47ef61a9997d7a6d2c5 result=OK
+check#33 manifest=MANIFEST_AGENT_ACCESS_RECHECK ref=4816a496eaf0d2dcefee41d7a2aa7b1d5834707f path=impl-snapshot/tests/test_coordinator.py expected=9368729ea9b261eba76fba63d509a9450cd40e71d211ec785a5efa58c83474ef actual=9368729ea9b261eba76fba63d509a9450cd40e71d211ec785a5efa58c83474ef result=OK
+check#34 manifest=MANIFEST_MULTI_REPLICA_REV2 ref=ae06705a708205bd0ebdc015383f489f54429372 path=parallel/MULTI_REPLICA_REPORT.md expected=e5453cf0752aeee059f89adafb0fd536c926954fc0498369916c3b6af30d7105 actual=e5453cf0752aeee059f89adafb0fd536c926954fc0498369916c3b6af30d7105 result=OK
+check#35 manifest=MANIFEST_MULTI_REPLICA_REV2 ref=ae06705a708205bd0ebdc015383f489f54429372 path=evidence/multi_replica_rev2_tests.txt expected=5d2766e5a46cccfdb07a028e577d2f49ddf53c216d0a0ac3e111f4090bf59b22 actual=5d2766e5a46cccfdb07a028e577d2f49ddf53c216d0a0ac3e111f4090bf59b22 result=OK
+check#36 manifest=MANIFEST_MULTI_REPLICA_REV2 ref=ae06705a708205bd0ebdc015383f489f54429372 path=impl-snapshot/app/gateway_shared.py expected=78a5808b28cb5bd2a9762382a9e13b0957c11f85c1dce98d47a8d843da251065 actual=78a5808b28cb5bd2a9762382a9e13b0957c11f85c1dce98d47a8d843da251065 result=OK
+check#37 manifest=MANIFEST_MULTI_REPLICA_REV2 ref=ae06705a708205bd0ebdc015383f489f54429372 path=impl-snapshot/tests/test_multi_replica.py expected=5624641b66743da94bcf06379bc1230634f81628b72c60aa9c9d5785d2acb499 actual=5624641b66743da94bcf06379bc1230634f81628b72c60aa9c9d5785d2acb499 result=OK
+check#38 manifest=MANIFEST_FULL_REGRESSION_RERUN_REV3 ref=23f930bfb79d943f59264de5ae69314b8ad381eb path=evidence/full_regression_rerun_rev3.txt expected=cce9a467d120bfb6bbf730b0eb30dfcf4944672037f87da9097847f8d6d640af actual=cce9a467d120bfb6bbf730b0eb30dfcf4944672037f87da9097847f8d6d640af result=OK
+check#39 manifest=MANIFEST_FULL_REGRESSION_RERUN_REV3 ref=23f930bfb79d943f59264de5ae69314b8ad381eb path=evidence/frr_r1_1_rev3_pressure.txt expected=5991932839bb85242d2aac45d78bba8f2bad0325809eae0c4a27c060434e2a49 actual=5991932839bb85242d2aac45d78bba8f2bad0325809eae0c4a27c060434e2a49 result=OK
+check#40 manifest=MANIFEST_FULL_REGRESSION_RERUN_REV3 ref=23f930bfb79d943f59264de5ae69314b8ad381eb path=impl-snapshot/app/p0c_artifacts.py expected=4b7fd24bfa1c17a4147d6f6c989931565242fda2b5b7f594755e8f9d168b4206 actual=4b7fd24bfa1c17a4147d6f6c989931565242fda2b5b7f594755e8f9d168b4206 result=OK
+check#41 manifest=MANIFEST_FULL_REGRESSION_RERUN_REV3 ref=23f930bfb79d943f59264de5ae69314b8ad381eb path=impl-snapshot/tests/test_frr_r1_1.py expected=71aba5da58673864358e79c38744c98fc81d1c9c09ddec1ad7b877900ae1a0e3 actual=71aba5da58673864358e79c38744c98fc81d1c9c09ddec1ad7b877900ae1a0e3 result=OK
+check#42 manifest=MANIFEST_FULL_REGRESSION_RERUN_REV3 ref=23f930bfb79d943f59264de5ae69314b8ad381eb path=parallel/FULL_REGRESSION_RERUN_REPORT.md expected=4a3e0b35d33bbb91fda2cab4727e589086d5dcd8e8be7bd8999137f7f66a4780 actual=4a3e0b35d33bbb91fda2cab4727e589086d5dcd8e8be7bd8999137f7f66a4780 result=OK
+check#43 manifest=MANIFEST_INTEGRATION_VALIDATION ref=07121df9e81a87d4991aecf7859e85aca46ac270 path=impl-snapshot/tests/test_integration_validation.py expected=cd10a52f1ba4a766dff6819caaa2d68079a6caad1fbb15db6a00ca5ea4d1c61a actual=cd10a52f1ba4a766dff6819caaa2d68079a6caad1fbb15db6a00ca5ea4d1c61a result=OK
+check#44 manifest=MANIFEST_INTEGRATION_VALIDATION ref=07121df9e81a87d4991aecf7859e85aca46ac270 path=evidence/integration_validation_tests.txt expected=42a5981c509dc6f4a14e28e9ec9581cce4453435d1da748cfec0011a485d3282 actual=42a5981c509dc6f4a14e28e9ec9581cce4453435d1da748cfec0011a485d3282 result=OK
+check#45 manifest=MANIFEST_ZERO_COST_E2E_FINAL5 ref=81564de2fb65e3555abb4a92e558e3dfc2f4d968 path=evidence/ZERO_COST_E2E_FINAL5_RUNNER_RAW.json expected=9905a3e780a6f02a9e443ef2158a1a6ab03d02ca19d7291feabc3f78af57f20e actual=9905a3e780a6f02a9e443ef2158a1a6ab03d02ca19d7291feabc3f78af57f20e result=OK
+check#46 manifest=MANIFEST_ZERO_COST_E2E_FINAL5 ref=81564de2fb65e3555abb4a92e558e3dfc2f4d968 path=evidence/ZERO_COST_E2E_FINAL5_READBACK_RAW.json expected=cd81cf08f61038c55a2cfdda34408d262389a20ec931175ca8f4d4ec14a42c0f actual=cd81cf08f61038c55a2cfdda34408d262389a20ec931175ca8f4d4ec14a42c0f result=OK
+check#47 manifest=MANIFEST_P1_DIEHAO_REV6 ref=119d22d5e68d943fc35c6ef2f013dc6ce3535f27 path=orchestration/context_fingerprint.py expected=770d74792eecdc42aaaed162faf633abc75220a7ce48df618be63408351d1c0a actual=770d74792eecdc42aaaed162faf633abc75220a7ce48df618be63408351d1c0a result=OK
+check#48 manifest=MANIFEST_P1_DIEHAO_REV6 ref=119d22d5e68d943fc35c6ef2f013dc6ce3535f27 path=orchestration/test_context_fingerprint.py expected=c0c8924e7bcef6e9beab7dc4b8f718f693ca5292d1e38437b8e3233e14e20c14 actual=c0c8924e7bcef6e9beab7dc4b8f718f693ca5292d1e38437b8e3233e14e20c14 result=OK
+check#49 manifest=MANIFEST_P1_DIEHAO_REV6 ref=119d22d5e68d943fc35c6ef2f013dc6ce3535f27 path=orchestration/quota_selector.py expected=07b0ba49971471b2199b1753df27f28ec4a18029300b14f02c7a5b7d58b38ab0 actual=07b0ba49971471b2199b1753df27f28ec4a18029300b14f02c7a5b7d58b38ab0 result=OK
+check#50 manifest=MANIFEST_P1_DIEHAO_REV6 ref=119d22d5e68d943fc35c6ef2f013dc6ce3535f27 path=orchestration/test_quota_selector.py expected=b04686743627a0e3f0bb00298ab0a8df13a27248a5c5eea1e32456d3554f74e0 actual=b04686743627a0e3f0bb00298ab0a8df13a27248a5c5eea1e32456d3554f74e0 result=OK
+check#51 manifest=MANIFEST_P1_DIEHAO_REV6 ref=119d22d5e68d943fc35c6ef2f013dc6ce3535f27 path=parallel/P1_DIEHAO_MECHANISMS_REPORT.md expected=46d402a3a0beb508b61676a8fb7c8722be5b4344af7e8698d712d0bcca64866c actual=46d402a3a0beb508b61676a8fb7c8722be5b4344af7e8698d712d0bcca64866c result=OK
+check#52 manifest=MANIFEST_P1_DIEHAO_REV6 ref=119d22d5e68d943fc35c6ef2f013dc6ce3535f27 path=evidence/p1_diehao_rev6_orchestration_tests.txt expected=e00e0272ec1244da735d473a7ea0544fd6996b1563c4316fc085b35f23ec3702 actual=e00e0272ec1244da735d473a7ea0544fd6996b1563c4316fc085b35f23ec3702 result=OK
+check#53 manifest=MANIFEST_P1_DIEHAO_REV6 ref=119d22d5e68d943fc35c6ef2f013dc6ce3535f27 path=evidence/p1_diehao_rev6_full_tests.txt expected=30bbdd759fc621c7b363af57c22a41befbdb6f6ae6aae79465272ebc278b77d9 actual=30bbdd759fc621c7b363af57c22a41befbdb6f6ae6aae79465272ebc278b77d9 result=OK
+check#54 manifest=MANIFEST_DIEHAO_AUDIT ref=3c333c05416ac9e12e361b3c0526ad3d830c51ae path=parallel/DIEHAO_AUDIT_REPORT.md expected=512b5350d49d0a56a61f7a009d50b6e0da14df778c7ccbf7aac9d97569caebbe actual=512b5350d49d0a56a61f7a009d50b6e0da14df778c7ccbf7aac9d97569caebbe result=OK
+check#55 manifest=MANIFEST_DIEHAO_AUDIT ref=3c333c05416ac9e12e361b3c0526ad3d830c51ae path=evidence/diehao_audit_inventory.txt expected=42e1ab39a6cce5468a09f5b2513cd7649f4fc2a5891a51f0d9a0e064268a4c5b actual=42e1ab39a6cce5468a09f5b2513cd7649f4fc2a5891a51f0d9a0e064268a4c5b result=OK
+check#56 manifest=MANIFEST_P2_BOUNDED_REV2 ref=7516162b8c097b0b5239955ec8e1eb3aaf93d4e8 path=orchestration/bounded.py expected=7695bc3e66d11c1d83ae44ca5d2336f844d3d2f4c4829a38d556319e64f3157b actual=7695bc3e66d11c1d83ae44ca5d2336f844d3d2f4c4829a38d556319e64f3157b result=OK
+check#57 manifest=MANIFEST_P2_BOUNDED_REV2 ref=7516162b8c097b0b5239955ec8e1eb3aaf93d4e8 path=orchestration/test_bounded.py expected=6e9b3065c1c2aaaecacd04d433a5bdb5621521e3696d4e092dafa518029dd66f actual=6e9b3065c1c2aaaecacd04d433a5bdb5621521e3696d4e092dafa518029dd66f result=OK
+check#58 manifest=MANIFEST_P2_BOUNDED_REV2 ref=7516162b8c097b0b5239955ec8e1eb3aaf93d4e8 path=orchestration/adapter_contract.py expected=fbdbc64a23435ab12b76188fa72362f42f412992cab19bb5c9872c37e3a6726a actual=fbdbc64a23435ab12b76188fa72362f42f412992cab19bb5c9872c37e3a6726a result=OK
+check#59 manifest=MANIFEST_P2_BOUNDED_REV2 ref=7516162b8c097b0b5239955ec8e1eb3aaf93d4e8 path=orchestration/test_adapter_contract.py expected=29a789a941e619eb50ab5b3b5d8f2433311c3bf19767eff0661e77face0863ca actual=29a789a941e619eb50ab5b3b5d8f2433311c3bf19767eff0661e77face0863ca result=OK
+check#60 manifest=MANIFEST_P2_BOUNDED_REV2 ref=7516162b8c097b0b5239955ec8e1eb3aaf93d4e8 path=parallel/P2_BOUNDED_ORCHESTRATION_REPORT.md expected=58201f793d9a2422df5581d790f41b0bd27a3f5b08d23aabf1e9fba794eadf40 actual=58201f793d9a2422df5581d790f41b0bd27a3f5b08d23aabf1e9fba794eadf40 result=OK
+check#61 manifest=MANIFEST_P2_BOUNDED_REV2 ref=7516162b8c097b0b5239955ec8e1eb3aaf93d4e8 path=evidence/p2_rev2_tests.txt expected=06dbdf2385fff4aafcc23a96b4e38a8d549b0c43aa65567443b5f6d38e3e4383 actual=06dbdf2385fff4aafcc23a96b4e38a8d549b0c43aa65567443b5f6d38e3e4383 result=OK
+check#62 manifest=MANIFEST_P2_BOUNDED_REV2 ref=7516162b8c097b0b5239955ec8e1eb3aaf93d4e8 path=evidence/p2_rev2_red_on_old.txt expected=ea032f6374366cbf58bd322f99573b40f670881cb48c150a9622c882b19cb60f actual=ea032f6374366cbf58bd322f99573b40f670881cb48c150a9622c882b19cb60f result=OK
+HEAD drift diagnostics (separate, from Rev3 log): PG db.py FAILED, platform gateway.py FAILED, multi-replica report FAILED at HEAD; fixed-ref results above govern
+reconcile: 62 passed, 0 failed (fixed-ref manifest entry checks, n=62); historical counts deliverer-reported, not rerun
