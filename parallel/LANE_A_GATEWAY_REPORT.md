@@ -1,0 +1,15 @@
+# Lane A WP-G1/G2 Gateway+OAuth 隔离交付
+日期 2026-12-11。基线：交付 2644185，实现 694d8e0。实现 SHA c985a1d5f89cd5691dd97a466e8771a454ac8c50。
+
+## 交付
+- `app/gateway.py`：独立 FastAPI Gateway。MCP JSON-RPC over HTTP（initialize/tools/list/tools/call），七工具白名单（create/get/events/result/list_artifacts/download/cancel）映射 Hub `/chatgpt/v1/*`，逐工具超时 10/15/30s、限流、correlation_id、错误透传、下载 base64+sha256、超时 504 gateway_timeout。
+- OAuth 2.1 骨架：Protected Resource + AS discovery、authorization_code+PKCE S256、resource 参数校验/回显、token→ChatGPT principal、撤销/过期/错误 audience 拒绝、401 带 WWW-Authenticate resource_metadata。
+- 安全：ADMIN token 经 Gateway 403（ST-09）；白名单外工具 404 且不转发（ST-41）；Gateway→Hub 只用最小 ChatGPT service identity（部署时 secret_ref 注入，仓内无秘密）。
+
+## 测试
+`pytest tests/test_gateway_lane_a.py -q` → 3 passed（discovery+PKCE+撤销+错误 resource；七工具清单+ADMIN 拒绝+未认证 401；七工具全转发 mock Hub 且无 /admin 路径）。
+
+## 状态与未做
+- PARTIAL：骨架级。OAuth code/token 为内存存储，生产须持久化+refresh 策略+真实 authorize 同意页；未做 streaming SSE 长连接、MCP Inspector 实测、真实 ChatGPT 平台连通（G0 资格未实测，Free BLOCKED_BY_PLAN_FREE）。
+- 未注册平台、未创建 Tunnel、未改生产、未发放真实身份。CI BLOCKED、PG PARTIAL 不变。
+- 回滚：删除 app/gateway.py 与测试即完全回退，Hub 既有路径未改。
