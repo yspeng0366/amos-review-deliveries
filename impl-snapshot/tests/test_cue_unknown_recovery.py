@@ -218,3 +218,45 @@ def test_provisional_marker_gate_rejects_non_cue_agent(db):
              for a in db.query(Agent).all()}
     assert facts["cue"]["provisional_dispatchable"] is True
     assert facts["other-agent"]["provisional_dispatchable"] is False
+
+
+# --- 3. Parent auto-synthesis: zero-manual close-out -------------------------
+
+def test_parent_auto_synthesized_when_child_terminal(db):
+    """Child succeeded via worker -> parent must aggregate to succeeded
+    WITHOUT any manual coordinator/run (batch3 prod observation:
+    child auto-recovered unknown->running->succeeded in 16s but the
+    parent stranded in planned)."""
+    from app.models import Task
+    shared = UnknownThenDoneAdapter(script=["unknown"])
+    svc = TaskService(db, adapter_factory=lambda aid: shared)
+    parent = svc.create(objective="parent job", agent_id=None)
+    parent.status = "planned"
+    child = svc.create(objective="child job", agent_id="mock-agent")
+    child.parent_task_id = parent.task_id
+    db.commit()
+    q = InMemoryQueue(reschedule_delay=0.01)
+    q.enqueue(child.task_id)
+    drive_queue(SessionLocal, q, "worker-parent",
+                adapter_factory=lambda aid: shared,
+                max_cycles=60)
+    db2 = SessionLocal()
+    assert db2.get(Task, child.task_id).status == "succeeded"
+    assert db2.get(Task, parent.task_id).status == "succeeded"
+    db2.close()
+
+
+def test_startup_sweep_synthesizes_stranded_parent(db):
+    """Parent planned + all children already terminal (pre-fix prod
+    state) is aggregated by the startup sweep, no dispatch."""
+    from app.models import Task
+    from app.worker import synthesize_ready_parents
+    svc = TaskService(db)
+    parent = svc.create(objective="stranded parent", agent_id=None)
+    parent.status = "planned"
+    child = svc.create(objective="done child", agent_id="mock-agent")
+    child.parent_task_id = parent.task_id
+    child.status = "succeeded"
+    db.commit()
+    assert synthesize_ready_parents(db) >= 1
+    assert db.get(Task, parent.task_id).status == "succeeded"

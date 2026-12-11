@@ -41,6 +41,44 @@ def is_provisional_marker_task(db, task) -> bool:
               .filter_by(agent_id=task.agent_id, name="submit").first())
     return submit is not None and not submit.verified
 
+def synthesize_ready_parent(db, task) -> None:
+    """Zero-manual parent close-out: when a child reaches a terminal
+    state, aggregate its parent via Coordinator.synthesize so the
+    parent does not strand in `planned` waiting for a manual
+    coordinator/run. Synthesis is read-only w.r.t. providers (no
+    dispatch, no poll) and idempotent; failures never mask the
+    child's own terminal outcome."""
+    parent_id = getattr(task, "parent_task_id", None)
+    if not parent_id or not is_terminal(task.status):
+        return
+    try:
+        from .coordinator import Coordinator
+        Coordinator(db).synthesize(parent_id)
+    except Exception:
+        db.rollback()
+
+def synthesize_ready_parents(db) -> int:
+    """Startup sweep: parents whose children are ALL terminal but that
+    never got synthesized (e.g. child finished before this fix was
+    deployed) are aggregated now. Returns parents synthesized."""
+    from .models import Task
+    parents = (db.query(Task)
+               .filter(Task.parent_task_id.is_(None),
+                       Task.status.in_(["planned", "queued", "dispatched", "running"]))
+               .all())
+    done = 0
+    for parent in parents:
+        children = db.query(Task).filter_by(parent_task_id=parent.task_id).all()
+        if children and all(is_terminal(c.status) for c in children):
+            try:
+                from .coordinator import Coordinator
+                Coordinator(db).synthesize(parent.task_id)
+                done += 1
+            except Exception:
+                db.rollback()
+    return done
+
+
 def process_task(db, task_id: str, owner: str, adapter_factory=None) -> str:
     svc = TaskService(db, adapter_factory=adapter_factory)
     try:
@@ -48,6 +86,7 @@ def process_task(db, task_id: str, owner: str, adapter_factory=None) -> str:
     except TaskNotFound:
         return "missing"
     if is_terminal(task.status):
+        synthesize_ready_parent(db, task)
         return task.status
     provisional_marker = is_provisional_marker_task(db, task)
     token = svc.acquire_lease(task_id, owner)
@@ -73,6 +112,7 @@ def process_task(db, task_id: str, owner: str, adapter_factory=None) -> str:
             if task.status in ("waiting_user", "waiting_external"):
                 break  # still waiting after a fresh poll; redelivery retries later
             time.sleep(POLL_INTERVAL)
+        synthesize_ready_parent(db, task)
         return task.status
     finally:
         try:
@@ -154,6 +194,7 @@ def requeue_dispatchable(db) -> int:
                     if t.task_id in recoverable_ids
                     and (t.status not in ("waiting_user", "waiting_external")
                          or is_provisional_marker_task(db, t))]
+    synthesize_ready_parents(db)
     q = get_queue()
     for t in rows:
         q.enqueue(t.task_id)

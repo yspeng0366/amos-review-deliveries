@@ -1,0 +1,444 @@
+{
+ "batch": "cue-deploy-fix-batch3-20261212",
+ "started_cst": "2026-12-12T00:56:37+08:00",
+ "authorization": "user 2026-12-12 00:51 deploy fix to prod + small batch zero-manual verification",
+ "fix_status": "unknown-recovery fix impl 3c53e1b deployed to prod 2026-12-12 (3 files only, alembic stays 005); zero-manual verification, manual coordinator/run FORBIDDEN",
+ "tasks": [
+  {
+   "index": 1,
+   "title": "零人工收口验收说明",
+   "ticket": "AMOS-OPS-20261212-0c963e9d",
+   "confirmation": {
+    "task_index": 1,
+    "title": "零人工收口验收说明",
+    "ticket": "AMOS-OPS-20261212-0c963e9d",
+    "confirmed_by": "operator (MM subagent) under user authorization 2026-12-12 00:51 CST deploy-fix + zero-manual batch",
+    "confirmed_at_cst": "2026-12-12T00:56:45+08:00",
+    "summary": "请写一段说明：什么是任务的零人工自动收口，验收时应核对哪 4 类证据（终局状态、派发记录、结果回收、重复派发检查），每类一句话。只输出说明本身，不要执行任何操作。",
+    "required_agents": [
+     "cue"
+    ],
+    "requester": "cue-deploy-fix-batch3"
+   },
+   "counts_before": {
+    "tasks": 26,
+    "dispatches": 11,
+    "turns": 17,
+    "delivered": 8,
+    "succeeded": 20,
+    "unknown": 0,
+    "in_flight": 0,
+    "alembic": "005"
+   },
+   "credits_before": 1300,
+   "manual_run_calls": [],
+   "plan": {
+    "http": 201,
+    "payload": {
+     "parent_task_id": "1ff5ab3393824900a9dab921b51c388d",
+     "status": "planned",
+     "selected": [
+      "cue"
+     ],
+     "children": [
+      "c016ab83013a42b09ec45598b0de180f"
+     ],
+     "problems": []
+    },
+    "excluded_count": 14,
+    "at_utc": "2026-12-11T16:56:47.569066+00:00"
+   },
+   "parent": "1ff5ab3393824900a9dab921b51c388d",
+   "child": "c016ab83013a42b09ec45598b0de180f",
+   "detail_final": {
+    "parent_http": 200,
+    "parent": {
+     "task_id": null,
+     "status": "succeeded",
+     "requester": "cue-deploy-fix-batch3",
+     "completed_at": "2026-12-11T16:56:58.360526+00:00",
+     "error": null
+    },
+    "children": [
+     {
+      "child": "c016ab83013a42b09ec45598b0de180f",
+      "status": "succeeded",
+      "agent_id": "cue",
+      "provider_ref_db": "dTxmctzOmfzDs4dmjLqQ1N",
+      "requester": "cue-deploy-fix-batch3",
+      "completed_at": "2026-12-11 16:56:58.311445+00",
+      "error": "",
+      "dispatches": [
+       "cue|dTxmctzOmfzDs4dmjLqQ1N|completed"
+      ],
+      "turns": [
+       "cue|dTxmctzOmfzDs4dmjLqQ1N|delivered"
+      ],
+      "events": [
+       "created|2026-12-11 16:56:47.524714+00",
+       "enqueued|2026-12-11 16:56:47.549332+00",
+       "lease_acquired|2026-12-11 16:56:47.577904+00",
+       "queued|2026-12-11 16:56:47.60213+00",
+       "submitted|2026-12-11 16:56:48.166943+00",
+       "dispatched|2026-12-11 16:56:48.166963+00",
+       "running|2026-12-11 16:56:48.185938+00",
+       "polled|2026-12-11 16:56:50.729399+00",
+       "adapter_unknown|2026-12-11 16:56:50.729419+00",
+       "polled|2026-12-11 16:56:53.074384+00",
+       "adapter_running|2026-12-11 16:56:53.074416+00",
+       "polled|2026-12-11 16:56:55.69929+00",
+       "adapter_succeeded|2026-12-11 16:56:55.699311+00",
+       "result_collected|2026-12-11 16:56:58.316587+00",
+       "result_applied|2026-12-11 16:56:58.316617+00",
+       "lease_released|2026-12-11 16:56:58.379498+00"
+      ],
+      "result_text": "任务的零人工自动收口，是指任务从接收、派发、执行到结果回收和最终状态记录都由系统自动完成，无需人工介入，异常也能进入明确终态而不是无限等待。\n\n1. 终局状态：核对每项任务都有明确的成功、失败或取消状态、完成时间与原因，且没有遗留的 `unknown` 或处理中任务。\n2. 派发记录：核对任务 ID、目标、派发时间、尝试次数及幂等标识能对应到实际派发事件。\n3. 结果回收：核对执行结果或产物已被系统取回、关联到原任务并持久化，状态与结果内容一致。\n4. 重复派发检查：核对每项预期任务只产生一次有效执行及副作用，重复请求被幂等机制拦截或安全合并。\n\nAMOS-OPS-20261212-0c963e9d",
+      "result_keys": [
+       "agent_id",
+       "artifacts",
+       "completed_at",
+       "evidence",
+       "protocol_version",
+       "provider_ref",
+       "status",
+       "summary",
+       "task_id",
+       "usage",
+       "warnings"
+      ]
+     }
+    ],
+    "counts": {
+     "tasks": 28,
+     "dispatches": 12,
+     "turns": 18,
+     "delivered": 9,
+     "succeeded": 22,
+     "unknown": 0,
+     "in_flight": 0,
+     "alembic": "005"
+    },
+    "at_utc": "2026-12-11T16:57:03.720607+00:00"
+   },
+   "elapsed_s": 16.1,
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "credits_after": {
+    "http": 200,
+    "total": 1300,
+    "free": 1000,
+    "refresh": 300,
+    "raw_keys": [
+     "free_credits",
+     "max_refresh_credits",
+     "next_refresh_time",
+     "ok",
+     "refresh_credits",
+     "refresh_interval",
+     "request_id",
+     "total_credits"
+    ],
+    "at_cst": "2026-12-12T00:57:03+08:00"
+   },
+   "provider_scan_final": {
+    "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+    "ticket": "AMOS-OPS-20261212-0c963e9d",
+    "pages": 13,
+    "total_events": 642,
+    "unique_event_ids": 642,
+    "last_has_more": false,
+    "marker_events": [
+     {
+      "id": "ZfeBANTVHieZazdwzMuVVj",
+      "type": "assistant_message",
+      "sha256": "000eff5ef2a8f90f2a23ce5ace32b009fb4b9b600e3aeaa33d2180ce42fb3155"
+     },
+     {
+      "id": "pvK8Ym7NGjYoKHcdeaUTEp",
+      "type": "user_message",
+      "sha256": "4b20b0f239c18a79484385bb9a786881aa35f3cb047726728770bf8bc1dbf858"
+     }
+    ],
+    "user_count": 1,
+    "assistant_count": 1,
+    "task_detail_http": 200,
+    "task_status": "stopped",
+    "at_cst": "2026-12-12T00:57:33+08:00"
+   },
+   "baseline_after": {
+    "at_utc": "2026-12-11T16:57:36.489633+00:00",
+    "health": [
+     200,
+     "ok"
+    ],
+    "ready": [
+     200,
+     "ready"
+    ],
+    "cue_http": 200,
+    "cue": {
+     "agent_id": "cue",
+     "adapter_type": "rest",
+     "status": "healthy",
+     "revision": 6,
+     "verified_at": "2026-12-11T12:39:39.822323+00:00"
+    },
+    "cue_capabilities_db": [
+     "manual_handoff|t",
+     "submit|t"
+    ],
+    "registry_by_status": [
+     "healthy|1",
+     "revoked|5",
+     "unverified|9"
+    ],
+    "tasks_by_status": [
+     "approval_required|1",
+     "cancelled|5",
+     "succeeded|22"
+    ],
+    "counts": {
+     "tasks": 28,
+     "dispatches": 12,
+     "turns": 18,
+     "delivered": 9,
+     "succeeded": 22,
+     "unknown": 0,
+     "in_flight": 0,
+     "alembic": "005"
+    },
+    "containers": {
+     "amos-amos-api-1": {
+      "restart_count": 0,
+      "state": "running",
+      "image": "sha256:cf4d16b7bad6"
+     },
+     "amos-caddy-1": {
+      "restart_count": 0,
+      "state": "running",
+      "image": "sha256:05d7be1eb161"
+     },
+     "amos-minio-1": {
+      "restart_count": 0,
+      "state": "running",
+      "image": "sha256:03a0c8c46c8d"
+     },
+     "amos-postgres-1": {
+      "restart_count": 0,
+      "state": "running",
+      "image": "sha256:ce8115080264"
+     },
+     "amos-redis-1": {
+      "restart_count": 0,
+      "state": "running",
+      "image": "sha256:7f7d30b7fdd0"
+     },
+     "amos-worker-1": {
+      "restart_count": 0,
+      "state": "running",
+      "image": "sha256:de65473299e4"
+     }
+    }
+   },
+   "global_delta": {
+    "tasks": 2,
+    "dispatches": 1,
+    "turns": 1,
+    "delivered": 1,
+    "succeeded": 2,
+    "unknown": 0,
+    "in_flight": 0
+   },
+   "reconciliation_problems": [],
+   "reconciliation_pass": true
+  }
+ ],
+ "stop": null,
+ "baseline": {
+  "at_utc": "2026-12-11T16:56:39.425684+00:00",
+  "health": [
+   200,
+   "ok"
+  ],
+  "ready": [
+   200,
+   "ready"
+  ],
+  "cue_http": 200,
+  "cue": {
+   "agent_id": "cue",
+   "adapter_type": "rest",
+   "status": "healthy",
+   "revision": 6,
+   "verified_at": "2026-12-11T12:39:39.822323+00:00"
+  },
+  "cue_capabilities_db": [
+   "manual_handoff|t",
+   "submit|t"
+  ],
+  "registry_by_status": [
+   "healthy|1",
+   "revoked|5",
+   "unverified|9"
+  ],
+  "tasks_by_status": [
+   "approval_required|1",
+   "cancelled|5",
+   "succeeded|20"
+  ],
+  "counts": {
+   "tasks": 26,
+   "dispatches": 11,
+   "turns": 17,
+   "delivered": 8,
+   "succeeded": 20,
+   "unknown": 0,
+   "in_flight": 0,
+   "alembic": "005"
+  },
+  "containers": {
+   "amos-amos-api-1": {
+    "restart_count": 0,
+    "state": "running",
+    "image": "sha256:cf4d16b7bad6"
+   },
+   "amos-caddy-1": {
+    "restart_count": 0,
+    "state": "running",
+    "image": "sha256:05d7be1eb161"
+   },
+   "amos-minio-1": {
+    "restart_count": 0,
+    "state": "running",
+    "image": "sha256:03a0c8c46c8d"
+   },
+   "amos-postgres-1": {
+    "restart_count": 0,
+    "state": "running",
+    "image": "sha256:ce8115080264"
+   },
+   "amos-redis-1": {
+    "restart_count": 0,
+    "state": "running",
+    "image": "sha256:7f7d30b7fdd0"
+   },
+   "amos-worker-1": {
+    "restart_count": 0,
+    "state": "running",
+    "image": "sha256:de65473299e4"
+   }
+  }
+ },
+ "credits_baseline": {
+  "http": 200,
+  "total": 1300,
+  "free": 1000,
+  "refresh": 300,
+  "raw_keys": [
+   "free_credits",
+   "max_refresh_credits",
+   "next_refresh_time",
+   "ok",
+   "refresh_credits",
+   "refresh_interval",
+   "request_id",
+   "total_credits"
+  ],
+  "at_cst": "2026-12-12T00:56:40+08:00"
+ },
+ "backup": {
+  "path": "/root/amos-backups/amos-db-cue-deploy-fix-20261211T165642Z.dump",
+  "bytes": 57210,
+  "mode": "0o600",
+  "sha256": "ea15efee4ef621e534ddbc0a3d8d163bc8d078c62f5270aaa280f4a60732a26a",
+  "pg_restore_list_exit": 0,
+  "toc_entries_line": ";     TOC Entries: 45",
+  "table_data_entries": 11,
+  "at_utc": "2026-12-11T16:56:43.606876+00:00"
+ },
+ "baseline_after_backup": {
+  "at_utc": "2026-12-11T16:56:45.708515+00:00",
+  "health": [
+   200,
+   "ok"
+  ],
+  "ready": [
+   200,
+   "ready"
+  ],
+  "cue_http": 200,
+  "cue": {
+   "agent_id": "cue",
+   "adapter_type": "rest",
+   "status": "healthy",
+   "revision": 6,
+   "verified_at": "2026-12-11T12:39:39.822323+00:00"
+  },
+  "cue_capabilities_db": [
+   "manual_handoff|t",
+   "submit|t"
+  ],
+  "registry_by_status": [
+   "healthy|1",
+   "revoked|5",
+   "unverified|9"
+  ],
+  "tasks_by_status": [
+   "approval_required|1",
+   "cancelled|5",
+   "succeeded|20"
+  ],
+  "counts": {
+   "tasks": 26,
+   "dispatches": 11,
+   "turns": 17,
+   "delivered": 8,
+   "succeeded": 20,
+   "unknown": 0,
+   "in_flight": 0,
+   "alembic": "005"
+  },
+  "containers": {
+   "amos-amos-api-1": {
+    "restart_count": 0,
+    "state": "running",
+    "image": "sha256:cf4d16b7bad6"
+   },
+   "amos-caddy-1": {
+    "restart_count": 0,
+    "state": "running",
+    "image": "sha256:05d7be1eb161"
+   },
+   "amos-minio-1": {
+    "restart_count": 0,
+    "state": "running",
+    "image": "sha256:03a0c8c46c8d"
+   },
+   "amos-postgres-1": {
+    "restart_count": 0,
+    "state": "running",
+    "image": "sha256:ce8115080264"
+   },
+   "amos-redis-1": {
+    "restart_count": 0,
+    "state": "running",
+    "image": "sha256:7f7d30b7fdd0"
+   },
+   "amos-worker-1": {
+    "restart_count": 0,
+    "state": "running",
+    "image": "sha256:de65473299e4"
+   }
+  }
+ },
+ "finished_cst": "2026-12-12T00:57:36+08:00",
+ "final_counts": {
+  "tasks": 28,
+  "dispatches": 12,
+  "turns": 18,
+  "delivered": 9,
+  "succeeded": 22,
+  "unknown": 0,
+  "in_flight": 0,
+  "alembic": "005"
+ }
+}
