@@ -1,0 +1,11 @@
+{"run_id":"hark-stageA-20261212-dee781","marker":"78fc33a2bb4f",
+"marker_generated_at":"2026-12-12T04:02:05+08:00",
+"browser_task_id":"browser-task:3e779915-4649-599a-bcf8-1c820474371b",
+"browser":"device (Muse in-app, Android)",
+"identity_check":{"domain":"hark.com","path":"/chat","display_name":"yuyin","checked_at":"2026-12-12T04:04:00+08:00"},
+"baseline":{"checked_at":"2026-12-12T04:04:00+08:00","marker_absent":true,"history_scope":"visible thread history at submit time","screenshot":null},
+"submitted_at":"2026-12-12T04:05:00+08:00","submit_state":"visible_in_thread",
+"poll_timeline":[{"at":"2026-12-12T04:05:03+08:00","result":"reply_seen"}],
+"reply_text":"78fc33a2bb4f","reply_at":"2026-12-12T04:05:03+08:00",
+"screenshots":[],"verdict":"succeeded",
+"limitations":"platform does not export screenshot files or tab/thread ids; times minute-precision from task receipt, reply offset ~3s as reported"}
