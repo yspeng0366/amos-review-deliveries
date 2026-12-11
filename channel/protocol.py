@@ -3,7 +3,7 @@ CH-1 HMAC-SHA256 signature binds actor to per-actor key.
 CH-2 BEGIN IMMEDIATE atomic ledger append.
 CH-4 signed checkpoint anchor (separate checkpoint key).
 """
-import datetime,hashlib,hmac,json,re,sqlite3
+import datetime,hashlib,hmac,json,re,sqlite3,time
 SHA_RE=re.compile(r"^[0-9a-f]{40}$")
 VERDICTS={"PASS","REVISE","NEEDS REVISION","FAIL","BLOCKED"}
 KINDS={"task","delivery","review","cancel","result"}
@@ -71,15 +71,45 @@ class Channel:
     def __init__(self,db=":memory:",keys=None,checkpoint_key=None):
         self.keys=keys or {}; self.checkpoint_key=checkpoint_key
         self.db=sqlite3.connect(db,timeout=30,isolation_level=None)
-        self.db.execute("PRAGMA journal_mode=WAL"); self.db.execute("PRAGMA busy_timeout=30000")
-        self.db.execute("CREATE TABLE IF NOT EXISTS ledger(seq INTEGER PRIMARY KEY,hash TEXT,prev TEXT,nonce TEXT UNIQUE,idem TEXT UNIQUE,body TEXT)")
-        cols=[r[1] for r in self.db.execute("PRAGMA table_info(ledger)")]
-        if "env_id" not in cols:
-            self.db.execute("ALTER TABLE ledger ADD COLUMN env_id TEXT")
-            for seq,body in self.db.execute("SELECT seq,body FROM ledger").fetchall():
+        try:
+            self.db.execute("PRAGMA busy_timeout=30000")
+            self._set_wal()
+            self._migrate()
+        except BaseException:
+            self.db.close(); raise
+    def _set_wal(self):
+        # Concurrent first start on a fresh DB: switching journal mode can
+        # return SQLITE_BUSY without invoking the busy handler while a peer
+        # holds the file, so retry briefly instead of failing startup.
+        deadline=time.monotonic()+30
+        while True:
+            try:
+                self.db.execute("PRAGMA journal_mode=WAL"); return
+            except sqlite3.OperationalError as e:
+                if "locked" not in str(e) or time.monotonic()>=deadline: raise
+                time.sleep(0.05)
+    def _migrate(self):
+        # C-1: transactional, re-entrant schema migration. BEGIN IMMEDIATE
+        # takes the write lock up front (waiting up to busy_timeout), so
+        # concurrent first upgrades serialize; the schema is re-read inside
+        # the transaction, hence a peer that already added env_id makes this
+        # a no-op instead of a duplicate-column error. Backfill of NULL
+        # env_id also heals a crash-partial legacy migration (column added,
+        # backfill never finished). All-or-nothing: any failure rolls back.
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            self.db.execute("CREATE TABLE IF NOT EXISTS ledger(seq INTEGER PRIMARY KEY,hash TEXT,prev TEXT,nonce TEXT UNIQUE,idem TEXT UNIQUE,body TEXT)")
+            cols=[r[1] for r in self.db.execute("PRAGMA table_info(ledger)")]
+            if "env_id" not in cols:
+                self.db.execute("ALTER TABLE ledger ADD COLUMN env_id TEXT")
+            for seq,body in self.db.execute(
+                    "SELECT seq,body FROM ledger WHERE env_id IS NULL").fetchall():
                 self.db.execute("UPDATE ledger SET env_id=? WHERE seq=?",
                                 (json.loads(body).get("id"),seq))
-        self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS ledger_env_id ON ledger(env_id)")
+            self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS ledger_env_id ON ledger(env_id)")
+            self.db.execute("COMMIT")
+        except BaseException:
+            self.db.execute("ROLLBACK"); raise
     def _authenticate(self,env):
         key=self.keys.get(env["actor"])
         if not key: raise ProtocolError("unauthenticated actor: no key")
