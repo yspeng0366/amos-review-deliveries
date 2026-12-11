@@ -1,0 +1,20 @@
+{
+  "artifact_refs": [
+    "parallel/STAGE2_PG_MULTI_INSTANCE_REPORT.md",
+    "evidence/stage2_pg_matrix.txt",
+    "evidence/stage2_multi_instance.txt",
+    "evidence/MANIFEST_STAGE2.sha256"
+  ],
+  "attempt": 0,
+  "delivery_sha": "b4561b3a4799bddaedd8c683d728de8c3382fdf4",
+  "last_error": null,
+  "requested_at": "2026-12-11T12:50:29Z",
+  "result_ref": "REVIEWS/stage2-pg-multi-instance-20261211-r1-run-stage2-pg-multi-instance-20261211-r1-1.md",
+  "review_round": 1,
+  "run_id": "run-stage2-pg-multi-instance-20261211-r1-1",
+  "schema_version": "1.1",
+  "status": "pending",
+  "submission": null,
+  "task_id": "stage2-pg-multi-instance-20261211",
+  "updated_at": "2026-12-11T12:50:29Z"
+}
