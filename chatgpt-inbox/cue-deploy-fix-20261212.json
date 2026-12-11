@@ -7,17 +7,25 @@
     "evidence/cue_deploy_fix_tests.txt",
     "evidence/cue_deploy_fix_hashcheck.txt"
   ],
-  "attempt": 0,
+  "attempt": 1,
   "delivery_sha": "2e45bd8934c63d31216c7fc61521498257261660",
   "last_error": null,
   "requested_at": "2026-12-11T16:58:34Z",
-  "result_ref": null,
-  "review_commit_sha": null,
+  "result_ref": "REVIEWS/cue-deploy-fix-20261212-r1-run-cue-deploy-fix-20261212-r1-1.md",
+  "review_commit_sha": "6405ee81a3902429e5d0c965f31ea618a4050382",
   "review_round": 1,
-  "run_id": null,
+  "run_id": "run-cue-deploy-fix-20261212-r1-1",
   "schema_version": "1.1",
-  "status": "pending",
-  "submission": null,
+  "status": "replied",
+  "submission": {
+    "phase": "submitted",
+    "attempt_id": "run-cue-deploy-fix-20261212-r1-1",
+    "evidence": {
+      "kind": "ui_confirmed",
+      "at": "2026-12-11T16:59:51.122Z",
+      "detail": "The resident AMOS runner submitted this run_id pointer text into this ChatGPT UI conversation; the composer cleared confirming submission, generation completed with a stable reply, and this review is that reply."
+    }
+  },
   "task_id": "cue-deploy-fix-20261212",
-  "updated_at": "2026-12-11T16:58:34Z"
+  "updated_at": "2026-12-11T16:59:51.122Z"
 }
