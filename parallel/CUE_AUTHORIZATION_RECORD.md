@@ -7,3 +7,10 @@
 - 明确排除：生产接线（Gateway 多副本部署等）未授权；不重复注入；后续凭据处理/生产写/部署仍须单独明确授权。
 - 执行结果引用：marker `AMOS-CUE-VERIFY-d92cc3f9e442`，registry healthy/submit_verified，见 `parallel/CUE_REAL_CLOSED_LOOP_REPORT.md` 与 `evidence/cue_provider_evidence.json`。
 - 钥匙明文未进聊天、报告与日志；本记录不含任何凭据。
+
+## 来源引用（Rev6 补）
+
+- 来源对话：Muse 旁聊 `a537a962-9b95-4826-b46f-d668cc0a5956`（AMOS 双向集成接续对话）。
+- 2026-12-11 18:55 CST 用户原话选项：「先 Cue 注入做真实闭环」（生产接线未选）。
+- 2026-12-11 21:02 CST 用户原话：「确认授权记录并补证据」。
+- 以上为用户本人消息原文引用；复审通道仅传指针、无法直接读取该对话，此限制在此明示。

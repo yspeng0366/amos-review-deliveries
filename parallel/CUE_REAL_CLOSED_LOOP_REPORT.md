@@ -68,3 +68,10 @@
 
 - provider 原始响应：`evidence/cue_provider_raw_redacted.json`，含 agent.list/task.list/task.detail/task.listMessages 四调用脱敏原始响应体、HTTP 状态、抓取时间、原始与脱敏后双 sha256/字节数；脱敏字段 email/about/owner/task_url/agent_profile/share_visibility 及 task.list 标题。listMessages 原始体可独立复算：marker user_message 恰 1 条、assistant_message 恰 1 条。
 - 授权：用户原始授权与 21:02 确认均发生在 Muse 对话（用户本人消息），记录见 `parallel/CUE_AUTHORIZATION_RECORD.md`；复审对话仅收到指针、看不到用户原话，此为通道可见性限制，非授权缺失。请求按 scoped 记录作限定验收；生产不变、不重复注入。
+
+## Revision 6（复审 Rev5-r1 BLOCKED 补齐）
+
+- 全分页 exactly-once：`evidence/cue_provider_paginated_minimal.json`，task.listMessages 跟随 next_cursor 共 13 页（50×12+14=614 条，去重 614），marker 事件全史恰 2 条（user 1 + assistant 1）；每页 request_id/状态/原始 sha256 入档。
+- 最小化脱敏：删除 Rev5 宽导出 `cue_provider_raw_redacted.json`（含无关历史与签名 URL，已从仓内移除并在此披露）；新导出仅事件索引（id/type/时间/指纹）与 marker 事件，无消息正文、无 URL、无无关历史。
+- 授权来源引用补入 `parallel/CUE_AUTHORIZATION_RECORD.md`（对话 ID、用户原话、时间戳）；复审通道可见性限制明示。
+- 生产不变、不重复注入。
