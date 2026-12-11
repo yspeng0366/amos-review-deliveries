@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0",
+  "task_id": "ZERO-COST-CONTRACT-20261211",
+  "delivery_sha": "78f4b3c647142db9c82b7a1cd6057a6d926dd623",
+  "review_round": 1,
+  "artifact_refs": [
+    "REVIEWS/ZERO_COST_FORMAL_CHANNEL_TASKBOOK_20261211.md"
+  ],
+  "requested_at": "2026-12-11T07:40:00Z",
+  "status": "pending",
+  "run_id": null,
+  "result_ref": null,
+  "review_commit_sha": null,
+  "attempt": 0,
+  "last_error": null,
+  "updated_at": "2026-12-11T07:40:00Z",
+  "surprise": true
+}
