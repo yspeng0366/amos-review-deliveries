@@ -1,0 +1,22 @@
+{
+  "schema_version": "1.1",
+  "task_id": "zero-cost-e2e-drill-20261211",
+  "delivery_sha": "d36417639ff6ce289407c8115af11f4ed22dfb07",
+  "review_round": 1,
+  "artifact_refs": [
+    "REVIEWS/ZERO_COST_P2_REVIEW_20261211.md",
+    "watcher/watcher_auto.py",
+    "watcher/readback_auto.py",
+    "watcher/commit_pointer.py",
+    "watcher/runner_p2.py"
+  ],
+  "requested_at": "2026-12-11T08:44:19Z",
+  "updated_at": "2026-12-11T08:44:19Z",
+  "status": "pending",
+  "run_id": null,
+  "result_ref": null,
+  "review_commit_sha": null,
+  "attempt": 0,
+  "submission": null,
+  "last_error": null
+}
