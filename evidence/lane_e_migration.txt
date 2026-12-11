@@ -1,0 +1,21 @@
+ephemeral: amos_test_59904f276ec3 ('amos_test_59904f276ec3', 'postgres', 16)
+['upgrade', '005'] 0
+['-c', "from sqlalchemy import text;from app.db import engine\nwith engine.connect() as c: print(c.execute(text('SELECT version_num FROM alembic_version')).scalar())"] 0
+pg_dump 0 17744
+['upgrade', '006'] 0
+['-c', "from sqlalchemy import text;from app.db import engine\nwith engine.connect() as c: print(c.execute(text('SELECT version_num FROM alembic_version')).scalar())"] 0
+upgrade 006: PASS
+['upgrade', '007'] 0
+['-c', "from sqlalchemy import text;from app.db import engine\nwith engine.connect() as c: print(c.execute(text('SELECT version_num FROM alembic_version')).scalar())"] 0
+upgrade 007: PASS
+['upgrade', '008'] 0
+['-c', "from sqlalchemy import text;from app.db import engine\nwith engine.connect() as c: print(c.execute(text('SELECT version_num FROM alembic_version')).scalar())"] 0
+upgrade 008: PASS
+['-c', "from sqlalchemy import text;from app.db import engine\nwith engine.connect() as c: print(c.execute(text('SELECT count(*) FROM artifact_reclaim_ops')).scalar())"] 0
+['downgrade', '007'] 0
+['upgrade', '008'] 0
+downgrade 008->007->008: PASS
+pg_restore 0 
+['-c', "from sqlalchemy import text;from app.db import engine\nwith engine.connect() as c: print(c.execute(text('SELECT version_num FROM alembic_version')).scalar())"] 0
+restore-to-005 rehearsal: PASS
+LANE-E MIGRATION REHEARSAL: PASS

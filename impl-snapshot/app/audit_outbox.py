@@ -13,6 +13,9 @@ MAX_ATTEMPTS = 20
 _stop = threading.Event()
 _health = {"delivered_total": 0, "last_success_at": None, "last_error_at": None, "last_error_class": None}
 
+class AuditUnavailable(Exception):
+    """Audit persistence failed; caller transaction is rolled back (fail closed)."""
+
 def enqueue(db: Session, ctx, action, resource_type, resource_id, outcome="success",
             failure_reason=None, execution_id=None, dedupe_key=None, reason=None):
     payload = {"principal_id": getattr(ctx, "principal_id", None),
@@ -21,7 +24,14 @@ def enqueue(db: Session, ctx, action, resource_type, resource_id, outcome="succe
                "correlation_id": getattr(ctx, "correlation_id", None),
                "execution_id": execution_id, "outcome": outcome, "failure_reason": failure_reason, "reason": reason}
     row = AuditOutbox(dedupe_key=dedupe_key or uuid.uuid4().hex, payload=payload)
-    db.add(row); db.flush()
+    db.add(row)
+    try:
+        db.flush()
+    except Exception as e:
+        # Fail closed: undo the caller's uncommitted side effect too, so a
+        # sensitive operation never succeeds without its audit record.
+        db.rollback()
+        raise AuditUnavailable("audit_unavailable") from e
     return row
 
 def audit_event_fingerprint(payload: dict) -> str:
