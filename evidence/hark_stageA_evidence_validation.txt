@@ -1,6 +1,6 @@
-runner_command: python3 evidence/hark_stageA_evidence_test_runner.py
+invoked_command: python3 evidence/hark_stageA_evidence_test_runner.py
 working_directory: repository root (amos-review-deliveries)
---- runner stdout/stderr ---
+--- stdout ---
 python: 3.12.3  jsonschema: 4.10.3
 validator command: python3 evidence/hark_stageA_evidence_validator.py <record.json> evidence/hark_stageA_evidence_schema.json evidence/sample_artifacts
 positive_sample: exit=0 expected=0 OK -> PASS
@@ -21,7 +21,11 @@ neg_baseline_after_submit: exit=1 expected=1 OK -> FAIL: baseline/identity not b
 neg_succeeded_unknown_submit: exit=1 expected=1 OK -> FAIL: succeeded with submit_state != visible_in_thread
 neg_duplicate_role: exit=1 expected=1 OK -> FAIL: screenshots must be exactly one baseline/submit/end
 neg_baseline_metadata_mismatch: exit=1 expected=1 OK -> FAIL: baseline screenshot/hash mismatch
+neg_identity_after_submit: exit=1 expected=1 OK -> FAIL: baseline/identity not between marker generation and submission
 neg_missing_field: exit=1 expected=1 OK -> FAIL: ValidationError: 'marker' is a required property
 neg_naive_timestamp: exit=1 expected=1 OK -> FAIL: submitted_at timezone-naive
-aggregate: 20/20 as expected
-runner_exit=0
+aggregate: 21/21 as expected
+--- stderr ---
+(empty)
+--- process_exit_code ---
+0

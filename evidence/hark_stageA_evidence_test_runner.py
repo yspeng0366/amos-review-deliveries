@@ -44,6 +44,8 @@ neg("neg_baseline_after_submit", lambda c: c["baseline"].update(
 neg("neg_succeeded_unknown_submit", lambda c: c.update(submit_state="unknown"))
 neg("neg_duplicate_role", lambda c: c["screenshots"][2].update(role="submit"))
 neg("neg_baseline_metadata_mismatch", lambda c: c["baseline"].update(sha256="f" * 64))
+neg("neg_identity_after_submit", lambda c: c["identity_check"].update(
+    checked_at="2026-12-12T04:00:30+08:00"))
 neg("neg_missing_field", lambda c: c.pop("marker"))
 neg("neg_naive_timestamp", lambda c: c.update(submitted_at="2026-12-12T04:00:20"))
 
