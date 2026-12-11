@@ -26,6 +26,25 @@ r1 基线 HEAD `2bd5be7dbfaffaf3f213c4d93d4a508777bd68e7`；Rev2 基线 HEAD（r
 状态口径：灰度三步实测完成（下文逐项证据）；观察项 1 条（§3 unknown 需人工 coordinator/run
 收尾）如实保留，未声称生产常态接线就绪，整体仍 PARTIAL（见 §6）。
 
+**r3 处置（Rev4 新增）**：r3 delivery `88ccd4854d6e9705493a4e78d89b0994fabe85a2` verdict
+REVISE（review commit `e9cde07`，Rev4 基线 `bcb898581b3a2089fbe1910cddd1531dcd777aa2`）；
+R2-1/R2-4 已接受（回滚 host-local 限制保留），余影子配对与首批确认两项。Rev4 处置：
+- 影子配对（新候选代码 × 生产 DB 副本）：新增
+  `evidence/prod_wiring_grayscale_candidate_shadow.txt`。候选源 = amos-frr-wt HEAD
+  `766a598cc3c3027ad414552d191ba9decf5f680e` 干净 worktree（关键文件 sha256 入证据）；
+  生产 DB 备份副本恢复进隔离 PG（alembic 005、cue healthy rev6、计数 15|14）；
+  候选代码以 `default_transaction_read_only=on` 原生 SQL + ORM 读取生产副本成功
+  （cue healthy rev6、tasks=14）；候选完整 Stage2 矩阵（含 pg_bound）**27 passed EXIT=0**
+  （候选代码×候选 schema，隔离 PG）。分类映射：候选迁移 006_p0b_identity /
+  007_p0c_claim / 008_p0c2_artifacts 与 audit_outbox 为候选独有功能，不在生产（005）、
+  不在本灰度接受范围内；r3 的 4 项矩阵失败即此映射（生产代码缺候选功能），不重标为通过。
+  生产副本只读、未写生产、副本用完删除。
+- 首批人工确认：无同期逐任务确认 artifact 存在（已核查），不补造、不重派；
+  该控制记为**未 evidenced**，Stage4 §5 步3 接受范围据此限定：单任务派发事实与
+  恰好一次对账成立，但「首批人工确认」控制不声称已满足。限额已用满。
+- 回滚限制保留：api/worker 镜像仅本机保留、无仓外导出，非 PostgreSQL 卷无独立快照，
+  不声称可移植灾备。
+
 **r2 处置（Rev3 新增）**：r2 delivery `22f3a53da12cc233c6dc3ec0a0bd47191a7367a8` verdict
 REVISE（review commit `660ec05`，inbox 回写 `d04da7dfe749a312ab62fb720b54a87ebf01f1af` 为
 Rev3 基线），授权阻塞已关闭，余 R2-1~R2-4 证据补齐项。Rev3 逐项处置（全程只读/影子，
@@ -165,17 +184,18 @@ Rev3 基线），授权阻塞已关闭，余 R2-1~R2-4 证据补齐项。Rev3 �
 
 ## 7. 证据与 manifest
 
-- `evidence/MANIFEST_PROD_WIRING_GRAYSCALE.sha256`：7 条，含本报告、step12/step3 证据、
+- `evidence/MANIFEST_PROD_WIRING_GRAYSCALE.sha256`：8 条，含本报告、step12/step3 证据、
   引用的 stage4 回归原始输出、Rev3 新增回滚点/影子验证/游标链证据；
   `evidence/prod_wiring_grayscale_hashcheck.txt` 记录 `sha256sum -c` 全 OK + EXIT=0。
 - `evidence/prod_wiring_grayscale_log_binding.txt`：各证据文件哈希与本轮 run
-  （prod-wiring-grayscale-cue-20261211-r3）/基线 commit 绑定（含 manifest 自身哈希），
+  （prod-wiring-grayscale-cue-20261211-r4）/基线 commit 绑定（含 manifest 自身哈希），
   防证据滞后循环。
 - 原始证据文件：`evidence/prod_wiring_grayscale_step12.md`、
   `evidence/prod_wiring_grayscale_step3.md`、`evidence/stage4_regression.txt`（引用基线）、
   `evidence/prod_wiring_grayscale_rollback_point.txt`、
   `evidence/prod_wiring_grayscale_shadow.txt`、
-  `evidence/prod_wiring_grayscale_cursor_chain.json`。
+  `evidence/prod_wiring_grayscale_cursor_chain.json`、
+  `evidence/prod_wiring_grayscale_candidate_shadow.txt`。
   凭据/原文密钥不入仓，.env 只记指纹。
 - delivery-gate：本轮无代码变更，gate 的 source/test 槽位以本报告与 step3 证据文件声明
   （交付物本身），evidence 槽位为 step12 证据（含引用回归行 305 passed）；

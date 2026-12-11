@@ -1,0 +1,55 @@
+/tmp/pylibs/platformdirs/api.py:441: RuntimeDirWarning: XDG_RUNTIME_DIR is not set, falling back to /tmp/runtime-0
+  return Path(self.user_runtime_dir)
+date= 2026-12-11T15:43:34.054077+00:00
+candidate: clean worktree of amos-frr-wt HEAD 766a598cc3c3027ad414552d191ba9decf5f680e at /tmp/candidate-shadow
+app/api.py ef349d3951aacb973df2028c93004a7ab51e5569bb4f719a5b0c65e4c1d8e342
+app/models.py e5e68cefd68f2a4b65b0b38b46622730be99afac627003d43121a1fff637abf0
+app/coordinator.py 5ac683e23154e5c45552f9a8657a711bbe1a8c37d6adbc589646f7e577b40e4e
+app/worker.py 87eded5902b12747619ab722a54d258deaa178b6abd24e96d52434cdf05f32cf
+app/registry.py b8f1ab67dbcd221d2666797cd70a8e234a5bf07669242ea0751f9f663640845f
+app/task_state.py 432a057e2662f585d90d27f153370763089f9ee9434deeededd659ea1c06b9d6
+candidate migrations: ['001_initial.py', '002_tasks.py', '003_turns_dispatches.py', '004_conversation_locks.py', '005_submitted_ms_bigint.py', '006_p0b_identity.py', '007_p0c_claim.py', '008_p0c2_artifacts.py']
+prod DB copy: amos-db-prod-wiring-step12-20261211T151749Z.dump sha256 ae74f9c6ef13847d5023d07e4719e278afa471766195b47eec859d3f36b0c266 38094B, schema alembic 005
+('CREATE DATABASE', '', 0)
+pg_restore exit 0 
+alembic = 005
+cue = cue|healthy|rev6
+counts = 15|14
+candidate raw read cue: ('healthy', 6)
+candidate raw read tasks count: 14
+candidate ORM Agent read: cue healthy 6
+
+
+PROBE_EXIT 0
+('CREATE DATABASE', '', 0)
+CMD candidate stage2-matrix (complete, incl pg_bound): /home/hatch/workspace/amos-frr-wt/.venv/bin/python -m pytest -q tests/test_postgres_integration.py tests/test_p0b_postgres.py tests/test_p0c_postgres.py tests/test_p0c2_postgres.py tests/test_p0c2_pg_bound.py tests/test_pg12_crash_recovery.py
+...........................                                              [100%]
+=============================== warnings summary ===============================
+../../home/hatch/workspace/amos-frr-wt/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /home/hatch/workspace/amos-frr-wt/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+app/api.py:39
+  /tmp/candidate-shadow/tests/../app/api.py:39: DeprecationWarning: 
+          on_event is deprecated, use lifespan dependencies instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Dependencies](https://fastapi.tiangolo.com/advanced/lifespan/).
+          
+    @app.on_event("startup")
+
+../../home/hatch/workspace/amos-frr-wt/.venv/lib/python3.12/site-packages/fastapi/applications.py:5036
+  /home/hatch/workspace/amos-frr-wt/.venv/lib/python3.12/site-packages/fastapi/applications.py:5036: DeprecationWarning: 
+          on_event is deprecated, use lifespan dependencies instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Dependencies](https://fastapi.tiangolo.com/advanced/lifespan/).
+          
+    return self.router.on_event(event_type)  # ty: ignore[deprecated]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+27 passed, 3 warnings in 158.20s (0:02:38)
+
+
+CANDIDATE_MATRIX_EXIT 0
+classification: candidate migrations 006_p0b_identity/007_p0c_claim/008_p0c2_artifacts + audit_outbox are candidate-only, NOT in production (005) and NOT in accepted grayscale scope; matrix above runs candidate code on candidate schema in isolated PG. Production DB copy was only read (default_transaction_read_only=on), never written; no production connection made.
