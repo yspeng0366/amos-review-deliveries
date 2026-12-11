@@ -115,6 +115,14 @@ PAYLOAD_RISK = {
     "活通道词": r"(?i)\b(?:inject|tunnel|receiver|oneshot)\b",
 }
 
+CODE_RISK = {
+    "凭据处理": r"(?i)(?:api[_-]?key|secret|token|password)",
+    "网络通道": r"(?i)(?:tunnel|websocket|reverse.proxy|port.forward)",
+    "子进程执行": r"(?:subprocess|Popen|os\.system|shell=True)",
+    "监听服务": r"(?i)(?:HTTPServer|listen\(|bind\()",
+}
+
+
 def check_payload(text):
     """载荷风险预判: 草稿脱敏不等于载荷脱敏。
 
@@ -124,6 +132,10 @@ def check_payload(text):
     设计/模拟与真实登记分开载体, 或交另一执行方。
     """
     hit = [name for name, pat in PAYLOAD_RISK.items() if re.search(pat, text)]
+    code_hit = [name for name, pat in CODE_RISK.items() if re.search(pat, text)]
+    if len(code_hit) >= 3:
+        return [f"载荷含高风险实现组合（{'/'.join(code_hit)}）——此类实现不在本执行方落地, "
+                "先拆分: 设计/文档/模拟测试可做, 实现交另一执行方或人工"]
     if "真实主机名" in hit and len(hit) >= 3:
         return [f"载荷含真实目的地组合（{'/'.join(hit)}）——草稿脱敏不等于载荷脱敏, "
                 "先拆分: 设计/模拟与真实登记分开, 或交另一执行方"]

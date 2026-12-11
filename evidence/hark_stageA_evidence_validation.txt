@@ -1,3 +1,6 @@
+runner_command: python3 evidence/hark_stageA_evidence_test_runner.py
+working_directory: repository root (amos-review-deliveries)
+--- runner stdout/stderr ---
 python: 3.12.3  jsonschema: 4.10.3
 validator command: python3 evidence/hark_stageA_evidence_validator.py <record.json> evidence/hark_stageA_evidence_schema.json evidence/sample_artifacts
 positive_sample: exit=0 expected=0 OK -> PASS
@@ -11,7 +14,14 @@ neg_unknown_nested_baseline: exit=1 expected=1 OK -> FAIL: ValidationError: Addi
 neg_unknown_nested_identity: exit=1 expected=1 OK -> FAIL: ValidationError: Additional properties are not allowed ('extra' was unexpected)
 neg_unknown_nested_poll: exit=1 expected=1 OK -> FAIL: ValidationError: Additional properties are not allowed ('extra' was unexpected)
 neg_unknown_nested_screenshot: exit=1 expected=1 OK -> FAIL: ValidationError: Additional properties are not allowed ('extra' was unexpected)
+neg_poll_interval: exit=1 expected=1 OK -> FAIL: poll interval not in (0,15]s; poll event after reply_at; reply_seen poll time != reply_at (observation contract)
+neg_poll_after_reply: exit=1 expected=1 OK -> FAIL: poll event after reply_at
+neg_reply_seen_time_mismatch: exit=1 expected=1 OK -> FAIL: reply_seen poll time != reply_at (observation contract)
+neg_baseline_after_submit: exit=1 expected=1 OK -> FAIL: baseline/identity not between marker generation and submission
+neg_succeeded_unknown_submit: exit=1 expected=1 OK -> FAIL: succeeded with submit_state != visible_in_thread
+neg_duplicate_role: exit=1 expected=1 OK -> FAIL: screenshots must be exactly one baseline/submit/end
+neg_baseline_metadata_mismatch: exit=1 expected=1 OK -> FAIL: baseline screenshot/hash mismatch
 neg_missing_field: exit=1 expected=1 OK -> FAIL: ValidationError: 'marker' is a required property
 neg_naive_timestamp: exit=1 expected=1 OK -> FAIL: submitted_at timezone-naive
-aggregate: 13/13 as expected
+aggregate: 20/20 as expected
 runner_exit=0
