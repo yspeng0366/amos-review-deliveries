@@ -134,6 +134,24 @@ def _audit_reasons(srv):
     import json
     return [json.loads(r[0]).get("failure_reason") for r in rows]
 
+def _assert_server_budget(resp, budget, label=""):
+    """R18-R1: strict server-side stage timing (Lane B Rev4 pattern).
+    detail.timing segments are measured inside the handler, so they
+    prove the processing budget itself is enforced; client elapsed
+    (receive/auth/scheduling outside the budget) stays only a broad
+    outer bound at the call sites. Tolerances mirror Lane B:
+    to_exceeded <= budget + 0.5 put-join grace + 0.25 scheduling eps;
+    cleanup_audit <= 0.75; server_process <= budget + 1.0 + 0.25."""
+    detail = resp.json()["detail"]
+    assert detail["code"] == "process_budget_exceeded", detail
+    t = detail["timing"]
+    print(f"{label} server timing: {t}")
+    assert t["budget_s"] == budget, t
+    assert t["to_exceeded_s"] <= budget + 0.75, t
+    assert t["cleanup_audit_s"] <= 0.75, t
+    assert t["server_process_s"] <= budget + 1.25, t
+    return t
+
 def _wait_aborted(s3, timeout=10.0):
     """Abort runs under a 0.5s storage deadline; under load the DELETE
     may land after the 503 response. Poll instead of asserting instant
@@ -162,6 +180,7 @@ def test_storage_write_stall_hard_deadline(fault):
     elapsed = time.monotonic() - t0
     assert r.status_code == 503, r.text
     assert "process_budget_exceeded" in r.text
+    _assert_server_budget(r, 1, "write stall")
     assert elapsed < 4.5, f"write stall not bounded: {elapsed:.2f}s (budget 1s)"
     assert _wait_spool_empty(srv)
     assert srv.artifact_rows() == 0
@@ -186,6 +205,7 @@ def test_multipart_parts_share_one_deadline(tmp_path):
         # allowance: total ~1.2s budget, well under 0.7+0.7+complete.
         assert r.status_code == 503, r.text
         assert "process_budget_exceeded" in r.text
+        _assert_server_budget(r, 1.2, "multipart shared deadline")
         assert elapsed < 3.5, f"multipart deadline not shared: {elapsed:.2f}s"
         assert _wait_spool_empty(srv) and srv.artifact_rows() == 0
         assert s3.objects == {} and _wait_aborted(s3)
@@ -208,6 +228,7 @@ def test_storage_read_stall_and_trickle_hard_deadline(fault):
         elapsed = time.monotonic() - t0
         assert d.status_code == 503, (mode, d.text)
         assert "process_budget_exceeded" in d.text
+        _assert_server_budget(d, 1, mode)
         assert elapsed < 4.5, f"{mode} not bounded: {elapsed:.2f}s (budget 1s)"
         assert _wait_spool_empty(srv)
         assert srv.artifact_rows() == 1  # metadata untouched, not half-visible

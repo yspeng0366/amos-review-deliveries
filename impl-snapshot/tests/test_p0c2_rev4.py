@@ -15,7 +15,7 @@ os.environ["no_proxy"] = "127.0.0.1,localhost"
 import httpx
 import pytest
 from test_p0c2_rev2 import Server, PNG, _wait_spool_empty
-from test_p0c2_rev3 import FaultS3, _audit_reasons, _wait_aborted
+from test_p0c2_rev3 import FaultS3, _audit_reasons, _wait_aborted, _assert_server_budget
 
 @pytest.fixture()
 def fault(tmp_path):
@@ -68,6 +68,7 @@ def test_upload_timeout_audit_bounded_under_db_lock(fault):
     detail = r.json()["detail"]
     assert detail["code"] == "process_budget_exceeded"
     assert detail["audit_written"] is False  # explicit audit failure
+    _assert_server_budget(r, 1, "upload timeout under DB lock")
     assert elapsed < 4.5, f"timeout audit not bounded: {elapsed:.2f}s (budget 1s)"
     assert _wait_spool_empty(srv)
     assert srv.artifact_rows() == 0
@@ -77,6 +78,7 @@ def test_upload_timeout_audit_bounded_under_db_lock(fault):
     th, box = _in_thread(lambda: srv.upload(tid, c, m1)); th.join(timeout=20)
     r = box["r"]
     assert r.status_code == 503 and r.json()["detail"]["audit_written"] is True
+    _assert_server_budget(r, 1, "upload timeout no lock")
     assert _audit_reasons(srv).count("process_budget_exceeded") == 1
     assert _wait_spool_empty(srv) and srv.artifact_rows() == 0
     # lease/pool still usable afterwards (busy_timeout not poisoned)
@@ -109,6 +111,7 @@ def test_download_timeout_audit_bounded_under_db_lock(fault):
     detail = d.json()["detail"]
     assert detail["code"] == "process_budget_exceeded"
     assert detail["audit_written"] is False
+    _assert_server_budget(d, 1, "download timeout under DB lock")
     assert elapsed < 4.5, f"timeout audit not bounded: {elapsed:.2f}s (budget 1s)"
     assert _wait_spool_empty(srv)
     assert srv.artifact_rows() == 1  # metadata untouched
@@ -117,6 +120,7 @@ def test_download_timeout_audit_bounded_under_db_lock(fault):
     th, box = _in_thread(download); th.join(timeout=20)
     d = box["r"]
     assert d.status_code == 503 and d.json()["detail"]["audit_written"] is True
+    _assert_server_budget(d, 1, "download timeout no lock")
     assert _audit_reasons(srv).count("process_budget_exceeded") == 1
     assert _wait_spool_empty(srv) and srv.artifact_rows() == 1
     s3.mode = "normal"
