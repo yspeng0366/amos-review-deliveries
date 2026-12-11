@@ -43,6 +43,7 @@ class ResultIn(BaseModel):
     summary: str = Field(default="", max_length=1000)
     output: dict | list | str | None = None
     error: dict | None = None
+    artifacts: list[str] = Field(default=[], max_length=100)
 
 @router.post("/muse/v1/tasks/claim")
 async def claim(request: Request, body: ClaimIn, ctx=Depends(require_principal(["muse"], ["tasks:claim"])),
@@ -152,9 +153,18 @@ def result(task_id: str, body: ResultIn, ctx=Depends(require_principal(["muse"],
     if t.cancel_requested:
         # cancel-request committed first wins; result must go through cancel-ack
         deny(db, ctx, "task.result", task_id, 409, "cancel_requested")
+    # P0-C2 §6.1: artifact references must bind this task + owner (in-lock)
+    if body.artifacts:
+        from .models import Artifact as _Art
+        rows = db.query(_Art).filter(_Art.artifact_id.in_(body.artifacts)).all()
+        by_id = {a.artifact_id: a for a in rows}
+        for aid in body.artifacts:
+            a = by_id.get(aid)
+            if a is None or a.task_id != task_id or a.owner_principal_id != t.owner_principal_id:
+                deny(db, ctx, "task.result", task_id, 422, "artifact_reference_invalid")
     t.status = body.status
     t.result = {"schema_version": "1.0", "status": body.status, "summary": body.summary,
-                "output": body.output, "error": body.error,
+                "output": body.output, "error": body.error, "artifacts": body.artifacts,
                 "execution_id": body.execution_id, "lease_owner": ctx.principal_id}
     if body.error: t.error = body.error
     t.completed_at = now_utc(); t.cancel_requested = False; t.cancel_requested_at = None

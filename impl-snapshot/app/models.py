@@ -143,7 +143,49 @@ class Artifact(Base):
     storage_key: Mapped[str | None] = mapped_column(String(500), nullable=True)
     verification_status: Mapped[str] = mapped_column(String(32), nullable=False, default="discovered_unverified")  # verified|discovered_unverified
     source: Mapped[str] = mapped_column(String(32), nullable=False, default="adapter")  # adapter|upload|coordinator
+    owner_principal_id: Mapped[str | None] = mapped_column(ForeignKey("principals.id", ondelete="SET NULL"), nullable=True, index=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    execution_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    uploaded_by_principal_id: Mapped[str | None] = mapped_column(ForeignKey("principals.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (
+        Index("uq_artifact_task_idem", "task_id", "idempotency_key", unique=True,
+              sqlite_where=text("idempotency_key IS NOT NULL"),
+              postgresql_where=text("idempotency_key IS NOT NULL")),
+        Index("ix_artifact_task_created", "task_id", "created_at"),
+    )
+
+class ArtifactReclaimOp(Base):
+    """P0-C2 orphan reclaim ledger (object_delete + multipart_abort)."""
+    __tablename__ = "artifact_reclaim_ops"
+    __table_args__ = (
+        Index("uq_reclaim_object_pending", "storage_key", unique=True,
+              sqlite_where=text("op_type='object_delete' AND status IN ('pending','retryable')"),
+              postgresql_where=text("op_type='object_delete' AND status IN ('pending','retryable')")),
+        Index("uq_reclaim_multipart_pending", "storage_key", "upload_id", unique=True,
+              sqlite_where=text("op_type='multipart_abort' AND status IN ('pending','retryable')"),
+              postgresql_where=text("op_type='multipart_abort' AND status IN ('pending','retryable')")),
+    )
+    op_id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    op_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    storage_key: Mapped[str] = mapped_column(String(500), nullable=False)
+    key_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    upload_id: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    initiated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    last_modified: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    candidate_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    next_retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    claimed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    claim_generation: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    claim_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 class AgentConversationLock(Base):
     """DB-persisted per-agent conversation mutex (M2-1D-C R2).

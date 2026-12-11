@@ -69,6 +69,9 @@ from .p0b_api import router as _p0b_router
 app.include_router(_p0b_router)
 from .p0c_api import router as _p0c_router
 app.include_router(_p0c_router)
+from .p0c_artifacts import router as _p0c_art_router, UploadAuthMiddleware
+app.include_router(_p0c_art_router)
+app.add_middleware(UploadAuthMiddleware)
 
 @app.post("/agents", status_code=201, dependencies=[AUTH_AGENTS])
 def create_agent(body: AgentCreate, db: Session = Depends(get_db)):

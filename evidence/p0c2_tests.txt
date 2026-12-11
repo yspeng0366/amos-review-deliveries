@@ -1,0 +1,33 @@
+P0-C2 implementation evidence (2026-12-11, non-production)
+Implementation HEAD: a54f701 (parent ba14132)
+Scheme: P0C2_SCHEME.md Rev5 d0b4b3a, review PASS 87c9058, user approved implementation.
+
+SQLite matrix tests/test_p0c2_artifacts.py: 13 passed
+  basic claimed+running upload/download/result-ref; seven-tuple matrix
+  (404/409/410/403/422/cancel/terminal); content magic matrix;
+  idempotency same/diff/Q2-expiry-replay; result reference 422;
+  list pagination; filename header encoding + corrupt download 503;
+  auth-before-body 401/403 no spool/no storage + denied audit;
+  storage fault 503 no metadata; transfer owner sync;
+  reclaim orphan delete/young-skip/ref-keep + R11 fencing;
+  enum failure fail-closed; streaming no legacy put/get;
+  fake-MinIO multipart put_stream/list/abort + reclaim retry;
+  50MB exact 201 / 50MB+1 413.
+SQLite full suite (excl. pre-existing test_postgres_integration):
+  289 passed, 6 skipped (PG gated)
+PostgreSQL 16.2 ephemeral (pg_guard): test_p0b_postgres +
+  test_p0c_postgres + test_p0c2_postgres: 4 passed
+  PG-33 migration 008 backfill owned=cg1 ownerless=NULL: PASS
+  PG-26 concurrent same-key same-SHA one 201/one 200 same artifact: PASS
+  PG-27 concurrent same-key diff-SHA one 201/one 409: PASS
+  PG-28 upload vs cancel both orders: PASS
+  PG-29 reclaim same-gen expiry fencing + gen+1 takeover, one audit: PASS
+  PG-30 partial unique index rejects dup, NULL keys coexist: PASS
+  PG-31 SIGKILL after put pre-commit orphan reclaimed exactly: PASS
+  PG-32 50MB HTTP upload + timeout constants 120/15/150/10: PASS
+  migration 008 up->down007->up: PASS
+CI: BLOCKED (no workflow run; token lacks workflow scope).
+PostgreSQL coverage: PARTIAL (scenarios above; real MinIO server not
+  available locally - multipart verified against in-memory S3-semantics
+  fake; real-MinIO item BLOCKED, not claimed PASS).
+Production: untouched. No deployment.

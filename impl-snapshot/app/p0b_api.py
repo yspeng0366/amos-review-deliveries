@@ -131,13 +131,38 @@ def cg_result(task_id: str, ctx=Depends(require_principal(["chatgpt"], ["tasks:r
 def _artifacts(db, task_id):
     return db.query(Artifact).filter_by(task_id=task_id).all()
 def _art_out(a):
-    return {"artifact_id": a.artifact_id, "filename": a.filename, "sha256": a.sha256, "size_bytes": a.size_bytes}
+    return {"artifact_id": a.artifact_id, "task_id": a.task_id, "filename": a.filename,
+            "content_type": a.media_type, "sha256": a.sha256, "size_bytes": a.size_bytes,
+            "created_at": a.created_at.isoformat() if a.created_at else None}
 
 @router.get("/chatgpt/v1/tasks/{task_id}/artifacts")
-def cg_artifacts(task_id: str, ctx=Depends(require_principal(["chatgpt"], ["artifacts:read-own"])), db: Session = Depends(get_db)):
+def cg_artifacts(task_id: str, limit: int = 50, cursor: str | None = None,
+                 ctx=Depends(require_principal(["chatgpt"], ["artifacts:read-own"])), db: Session = Depends(get_db)):
+    if limit < 1 or limit > 100:
+        raise HTTPException(422, detail={"code": "invalid_limit"})
     own_task(db, ctx, task_id, "artifact.list")
+    q = db.query(Artifact).filter_by(task_id=task_id)
+    if cursor:
+        import base64 as _b64
+        try:
+            ts, aid = _b64.urlsafe_b64decode(cursor.encode()).decode().rsplit("|", 1)
+            from datetime import datetime as _dt
+            cts = _dt.fromisoformat(ts)
+        except Exception:
+            raise HTTPException(422, detail={"code": "invalid_cursor"})
+        q = q.filter((Artifact.created_at > cts) |
+                     ((Artifact.created_at == cts) & (Artifact.artifact_id > aid)))
+    rows = q.order_by(Artifact.created_at, Artifact.artifact_id).limit(limit + 1).all()
+    page, has_more = rows[:limit], len(rows) > limit
+    next_cursor = None
+    if has_more and page:
+        import base64 as _b64
+        last = page[-1]
+        next_cursor = _b64.urlsafe_b64encode(
+            f"{last.created_at.isoformat()}|{last.artifact_id}".encode()).decode()
     enqueue(db, ctx, "artifact.list", "task", task_id); db.commit()
-    return {"artifacts": [_art_out(a) for a in _artifacts(db, task_id)]}
+    return {"items": [_art_out(a) for a in page], "next_cursor": next_cursor,
+            "artifacts": [_art_out(a) for a in page]}
 
 @router.get("/chatgpt/v1/tasks/{task_id}/artifacts/{artifact_id}")
 def cg_artifact(task_id: str, artifact_id: str, ctx=Depends(require_principal(["chatgpt"], ["artifacts:read-own"])), db: Session = Depends(get_db)):
@@ -373,8 +398,10 @@ def admin_transfer(task_id: str, body: TransferIn, ctx=Depends(require_principal
         if conflict is not None and conflict.task_id != task.task_id:
             enqueue(db, ctx, "admin.task.transfer", "task", task_id, "denied", "idempotency_conflict", reason=reason); db.commit()
             raise HTTPException(409, detail={"code": "idempotency_conflict"})
-    # atomic: owner + lease invalidation + fencing + event + audit, one transaction
+    # atomic: owner + artifact owner sync + lease invalidation + fencing, one txn
     task.owner_principal_id = target.id
+    db.query(Artifact).filter_by(task_id=task_id).update(
+        {"owner_principal_id": target.id}, synchronize_session=False)
     task.lease_owner = None; task.lease_id = None; task.lease_expires_at = None
     task.execution_id = None; task.fencing_token = (task.fencing_token or 0) + 1
     if external_status(task) in ("claimed", "running"):

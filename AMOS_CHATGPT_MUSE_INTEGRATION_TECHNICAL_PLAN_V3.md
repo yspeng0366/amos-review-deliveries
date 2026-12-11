@@ -318,7 +318,8 @@ ChatGPT/Muse 身份不得发起转交。
 - ID：`task_id / lease_id / execution_id / artifact_id` 为 UUID 字符串，服务端生成，客户端不得自拟。
 - 分页：列表接口 `?limit=1..100（默认50）&cursor=<opaque>`，响应 `{items:[], next_cursor:null|string}`。
 - 限流：按 principal 计，默认 120 req/min、claim 单独 60 req/min（实现可调，须在响应头给出 `Retry-After` 于 429 时）。
-- 超时：单请求服务端处理预算 10s（claim 长轮询除外，§5.6）；Gateway 侧超时见 §10。
+- 超时：单请求服务端处理预算 10s（claim 长轮询除外，§5.6；Artifact 数据面传输按下款例外）；Gateway 侧超时见 §10。
+- Artifact 数据面例外（2026-12-11 补充条款生效，方案 Rev5 复审 PASS `87c9058`+用户批准 C2 实施，仅以下两条路径）：`POST /muse/v1/tasks/{task_id}/artifacts`（上传，§5.10）与 `GET /chatgpt/v1/artifacts/{artifact_id}/download`（下载，§5.14）。10s 处理预算只约束 body 接收完成后的 Hub 处理阶段（上传：内容复核、锁等待、存储写入、元数据与审计提交；下载：完整性校验段）。上传 body 接收阶段独立截止 120s，且连续 15s 无字节到达（idle）即中止；下载字节发送阶段截止 120s。两条路径总请求上限均为 150s。超时/断开后服务端不产生半可见元数据：上传删临时 spool 且不落字节/元数据（已写字节清理或按孤儿回收协议处理），下载清理校验 spool；客户端以同一 idempotency_key 重试上传，禁止换键盲重试。反向代理（Caddy）对这两条路径的读/写超时须 ≥150s，其余路径不变。Muse 上传客户端请求超时须 ≥150s。经 MCP Gateway 的下载工具超时与内联上限仍按 §10.2/P0-E，不受本例外扩张。
 - 审计：每接口标注审计事件名，字段见 §12；失败请求同样记审计（outcome=denied/error）。
 - 错误：统一 error envelope（§9.2）；下表「错误」只列该接口特有项，通用 401/403/429/500/503 全接口适用。
 
