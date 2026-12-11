@@ -1,0 +1,37 @@
+command: ~/workspace/amos-hub-impl/.venv/bin/python -m pytest tests/test_experimental_unofficial.py tests/test_adapters.py -v
+Python 3.12.3
+pytest 9.2.0
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/hatch/workspace/amos-hub-impl/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/hatch/workspace/amos-hark-xiaodou-wt
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collecting ... collected 24 items
+
+tests/test_experimental_unofficial.py::test_main_account_rejected PASSED [  4%]
+tests/test_experimental_unofficial.py::test_unpinned_rejected PASSED     [  8%]
+tests/test_experimental_unofficial.py::test_no_transport_fails_closed PASSED [ 12%]
+tests/test_experimental_unofficial.py::test_awaiting_login_fails_closed PASSED [ 16%]
+tests/test_experimental_unofficial.py::test_marker_roundtrip_and_exact_match PASSED [ 20%]
+tests/test_experimental_unofficial.py::test_marker_not_seen_never_succeeded PASSED [ 25%]
+tests/test_experimental_unofficial.py::test_duplicate_submit_suppressed PASSED [ 29%]
+tests/test_experimental_unofficial.py::test_transport_failure_outcome_unknown_no_retry PASSED [ 33%]
+tests/test_experimental_unofficial.py::test_5xx_outcome_unknown_429_failed PASSED [ 37%]
+tests/test_experimental_unofficial.py::test_auth_rejected_and_health PASSED [ 41%]
+tests/test_experimental_unofficial.py::test_session_file_must_be_0600 PASSED [ 45%]
+tests/test_experimental_unofficial.py::test_capabilities_unverified_and_cancel_unsupported PASSED [ 50%]
+tests/test_experimental_unofficial.py::test_session_value_never_in_results PASSED [ 54%]
+tests/test_experimental_unofficial.py::test_concurrent_duplicate_submit_single_send PASSED [ 58%]
+tests/test_experimental_unofficial.py::test_outcome_unknown_recovery_poll_only_no_resend PASSED [ 62%]
+tests/test_experimental_unofficial.py::test_session_value_not_in_exception_or_health PASSED [ 66%]
+tests/test_experimental_unofficial.py::test_poll_carries_ref_and_unknown_ref_fails_closed PASSED [ 70%]
+tests/test_experimental_unofficial.py::test_two_tasks_no_cross_success PASSED [ 75%]
+tests/test_adapters.py::test_interface_complete PASSED                   [ 79%]
+tests/test_adapters.py::test_manual_flow PASSED                          [ 83%]
+tests/test_adapters.py::test_manual_authorize_stores_no_credentials PASSED [ 87%]
+tests/test_adapters.py::test_mock_flow_and_result_schema PASSED          [ 91%]
+tests/test_adapters.py::test_mock_fail_partial_cancel_continue PASSED    [ 95%]
+tests/test_adapters.py::test_unsupported_is_standard_not_faked PASSED    [100%]
+
+============================== 24 passed in 1.19s ==============================

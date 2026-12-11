@@ -83,8 +83,8 @@ class _ExperimentalBase(BaseAdapter):
                 mode = stat.S_IMODE(os.stat(path).st_mode)
             except OSError:
                 return None
-            if mode & 0o077:
-                raise ExperimentalConfigError("session_file must be 0600")
+            if mode != 0o600:
+                raise ExperimentalConfigError("session_file must be exactly 0600")
             with open(path, encoding="utf-8") as fh:
                 return fh.read().strip() or None
         return None
@@ -143,7 +143,7 @@ class _ExperimentalBase(BaseAdapter):
                                       {"message": objective, "client_task_id": task_id})
         except Exception:
             rec = {"provider_ref": f"{self.provider}:unknown:{task_id}",
-                   "status": "outcome_unknown", "objective": objective}
+                   "status": "outcome_unknown", "objective": objective, "task_id": task_id}
             self._ledger[task_id] = rec
             return SubmitResult(rec["provider_ref"], "outcome_unknown",
                                 {"reason": "transport_failure_may_have_sent"})
@@ -154,7 +154,7 @@ class _ExperimentalBase(BaseAdapter):
             return SubmitResult("", "failed", {"reason": "rate_limited_no_retry"})
         if status >= 500:
             rec = {"provider_ref": f"{self.provider}:unknown:{task_id}",
-                   "status": "outcome_unknown", "objective": objective}
+                   "status": "outcome_unknown", "objective": objective, "task_id": task_id}
             self._ledger[task_id] = rec
             return SubmitResult(rec["provider_ref"], "outcome_unknown",
                                 {"reason": f"http_{status}_may_have_sent"})
@@ -163,22 +163,30 @@ class _ExperimentalBase(BaseAdapter):
         ref = str(body.get("id") or body.get("message_id") or body.get("conversation_id") or "")
         if not ref:
             rec = {"provider_ref": f"{self.provider}:unknown:{task_id}",
-                   "status": "outcome_unknown", "objective": objective}
+                   "status": "outcome_unknown", "objective": objective, "task_id": task_id}
             self._ledger[task_id] = rec
             return SubmitResult(rec["provider_ref"], "outcome_unknown",
                                 {"reason": "accepted_without_ref"})
         rec = {"provider_ref": f"{self.provider}:{ref}", "status": "running",
-               "objective": objective}
+               "objective": objective, "task_id": task_id}
         self._ledger[task_id] = rec
         return SubmitResult(rec["provider_ref"], "running",
                             {"experimental_unofficial": True})
 
     def _poll(self, provider_ref):
+        rec = next((r for r in self._ledger.values()
+                    if r["provider_ref"] == provider_ref), None)
+        if rec is None:  # unknown/wrong ref: fail closed, no request
+            return {"status": "unknown", "reason": "unknown_provider_ref",
+                    "provider_ref": provider_ref}
         reason = self._ready()
         if reason:
             return {"status": "unknown", "reason": reason, "provider_ref": provider_ref}
+        from urllib.parse import quote
         try:
-            status, body = self._call("GET", self.poll_path)
+            status, body = self._call(
+                "GET", f"{self.poll_path}?ref={quote(provider_ref, safe='')}"
+                       f"&task_id={quote(rec.get('task_id',''), safe='')}")
         except Exception:
             return {"status": "unknown", "reason": "transport_error",
                     "provider_ref": provider_ref}
@@ -191,7 +199,10 @@ class _ExperimentalBase(BaseAdapter):
         """Conservative mapping; succeeded needs terminal + reply evidence."""
         rec = next((r for r in self._ledger.values()
                     if r["provider_ref"] == provider_ref), None)
-        marker = marker_of(rec["objective"]) if rec else None
+        if rec is None:
+            return {"status": "unknown", "provider_ref": provider_ref,
+                    "reason": "unknown_provider_ref"}
+        marker = marker_of(rec["objective"])
         messages = body.get("messages") if isinstance(body.get("messages"), list) else []
         replies = [str(m.get("content") or "") for m in messages
                    if isinstance(m, dict) and m.get("role") == "assistant"]
@@ -203,8 +214,18 @@ class _ExperimentalBase(BaseAdapter):
             return {"status": "running" if not terminal else "unknown",
                     "provider_ref": provider_ref, "reason": "marker_not_seen"}
         if terminal and replies:
+            attributable = (
+                body.get("provider_ref") == provider_ref
+                or body.get("task_id") == rec.get("task_id")
+                or any(isinstance(m, dict) and m.get("role") == "assistant"
+                       and (m.get("provider_ref") == provider_ref
+                            or m.get("task_id") == rec.get("task_id"))
+                       for m in messages))
+            if not attributable:
+                return {"status": "unknown", "provider_ref": provider_ref,
+                        "reason": "unattributable_reply"}
             return {"status": "succeeded", "provider_ref": provider_ref,
-                    "result": replies[-1], "evidence": "terminal_plus_reply"}
+                    "result": replies[-1], "evidence": "terminal_plus_attributable_reply"}
         if terminal:
             return {"status": "unknown", "provider_ref": provider_ref,
                     "reason": "terminal_without_reply"}

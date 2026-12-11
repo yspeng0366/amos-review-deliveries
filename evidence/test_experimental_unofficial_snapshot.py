@@ -159,3 +159,34 @@ def test_session_value_not_in_exception_or_health():
     r = a.submit({"task_id": "t1", "objective": "hi"})
     assert "dummy-session-value" not in str(r.detail)
     assert "dummy-session-value" not in str(a.health_check())
+
+
+def test_poll_carries_ref_and_unknown_ref_fails_closed():
+    t = FakeTransport([(200, {"id": "m1"})])
+    a = HarkExperimentalAdapter("hark", CFG, transport=t)
+    r = a.submit({"task_id": "t1", "objective": "hi"})
+    out = a.collect_result("hark:does-not-exist")
+    assert out["status"] == "unknown" and out["reason"] == "unknown_provider_ref"
+    assert len(t.calls) == 1  # no poll request for unknown ref
+    t2 = FakeTransport([(200, {"id": "m1"}),
+                        (200, {"state": "completed", "provider_ref": "hark:m1",
+                               "messages": [{"role": "assistant", "content": "done"}]})])
+    b = HarkExperimentalAdapter("hark", CFG, transport=t2)
+    rb = b.submit({"task_id": "t1", "objective": "hi"})
+    assert b.collect_result(rb.provider_ref)["status"] == "succeeded"
+    assert "ref=hark%3Am1" in t2.calls[1][1] and "task_id=t1" in t2.calls[1][1]
+
+
+def test_two_tasks_no_cross_success():
+    # A and B interleaved; B's poll body carries A's reply without attribution to B
+    t = FakeTransport([(200, {"id": "a1"}), (200, {"id": "b1"}),
+                       (200, {"state": "completed", "provider_ref": "hark:a1",
+                              "messages": [{"role": "assistant", "content": "for A"}]}),
+                       (200, {"state": "completed",
+                              "messages": [{"role": "assistant", "content": "for A"}]})])
+    a = HarkExperimentalAdapter("hark", CFG, transport=t)
+    ra = a.submit({"task_id": "ta", "objective": "task A"})
+    rb = a.submit({"task_id": "tb", "objective": "task B"})
+    assert a.collect_result(ra.provider_ref)["status"] == "succeeded"
+    out_b = a.collect_result(rb.provider_ref)
+    assert out_b["status"] == "unknown" and out_b["reason"] == "unattributable_reply"
