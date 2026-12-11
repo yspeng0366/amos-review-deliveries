@@ -1,0 +1,5 @@
+parallel/CUE_EXPANSION_BATCH2_REPORT.md: OK
+parallel/CUE_EXPANSION_BATCH2_PLAN.md: OK
+evidence/cue_expansion_batch2_ledger.json: OK
+evidence/cue_expansion_batch2_confirmations.md: OK
+evidence/cue_expansion_batch2_reconciliation.txt: OK

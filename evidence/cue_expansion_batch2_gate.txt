@@ -1,0 +1,1 @@
+GATE: PASS - pointer may be sent (delivery_gate.py, report/manifest/evidence/source/test slots, impl-sha ab31e0d; mechanical delivery-gate.sh also PASS)
