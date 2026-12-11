@@ -11,8 +11,8 @@
     "watcher/runner_p2.py"
   ],
   "requested_at": "2026-12-11T08:44:19Z",
-  "updated_at": "2026-12-11T08:48:13Z",
-  "status": "replied",
+  "updated_at": "2026-12-11T08:48:53Z",
+  "status": "committed",
   "run_id": "run-zero-cost-e2e-drill-20261211-r1-1",
   "result_ref": "REVIEWS/zero-cost-e2e-drill-20261211-r1-run-zero-cost-e2e-drill-20261211-r1-1.md",
   "review_commit_sha": "dac96a118bb6cc90bb42346d5a273ebd84879e16",
