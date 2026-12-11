@@ -1,0 +1,22 @@
+{
+  "schema_version": "1.1",
+  "task_id": "zero-cost-e2e-final4-20261211",
+  "delivery_sha": "c44fb68b678169539315d6b4e6c0da9001fd8284",
+  "review_round": 1,
+  "artifact_refs": [
+    "parallel/ZERO_COST_E2E_R3_EVIDENCE.md",
+    "evidence/ZERO_COST_E2E_FINAL4_RUNNER_RAW.json",
+    "evidence/ZERO_COST_E2E_FINAL4_READBACK_RAW.json",
+    "evidence/ZERO_COST_E2E_R3_RESET_AUDIT.json",
+    "REVIEWS/zero-cost-e2e-final3-20261211-r1-run-zero-cost-e2e-final3-20261211-r1-1.md"
+  ],
+  "requested_at": "2026-12-11T09:54:13Z",
+  "updated_at": "2026-12-11T09:54:13Z",
+  "status": "pending",
+  "run_id": null,
+  "result_ref": null,
+  "review_commit_sha": null,
+  "attempt": 0,
+  "submission": null,
+  "last_error": null
+}
