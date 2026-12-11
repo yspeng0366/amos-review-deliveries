@@ -1,30 +1,24 @@
 {
-  "schema_version": "1.1",
-  "task_id": "cue-expansion-batch4-20261212",
-  "delivery_sha": "729508037e4ad88f7e970b703717592454dfd3da",
-  "review_round": 12,
-  "artifact_refs": [
-    "parallel/CUE_EXPANSION_BATCH4_REMAINING6_PLAN_REV12.md",
-    "evidence/MANIFEST_CUE_EXPANSION_BATCH4_PLAN_REV12.sha256",
-    "evidence/cue_batch4_dispatch_gate_evidence_rev12.txt",
-    "evidence/cue_batch4_orchestrator_snapshot.py",
-    "evidence/cue_expansion_batch4_plan_rev12_hashcheck.txt"
-  ],
-  "requested_at": "2026-12-11T18:49:18Z",
-  "status": "replied",
-  "attempt": 1,
-  "run_id": "run-cue-expansion-batch4-20261212-r12-1",
-  "result_ref": "REVIEWS/cue-expansion-batch4-20261212-r12-run-cue-expansion-batch4-20261212-r12-1.md",
-  "review_commit_sha": "9ab414f1271012616838548da964f4139a1213aa",
-  "submission": {
-    "phase": "submitted",
-    "attempt_id": "run-cue-expansion-batch4-20261212-r12-1",
-    "evidence": {
-      "kind": "ui_confirmed",
-      "at": "2026-12-11T18:50:47.633Z",
-      "detail": "The resident AMOS runner submitted this run_id pointer text into this ChatGPT UI conversation; the composer cleared confirming submission, generation completed with a stable reply, and this review is that reply."
-    }
-  },
-  "last_error": null,
-  "updated_at": "2026-12-11T18:50:47.633Z"
+ "schema_version": "1.1",
+ "task_id": "cue-expansion-batch4-20261212",
+ "delivery_sha": "b03b694e2268867201ab6e5da5123a954156fcda",
+ "review_round": 13,
+ "artifact_refs": [
+  "parallel/CUE_EXPANSION_BATCH4_REMAINING6_PLAN_REV13.md",
+  "evidence/MANIFEST_CUE_EXPANSION_BATCH4_PLAN_REV13.sha256",
+  "evidence/cue_batch4_dispatch_gate_evidence_rev13.txt",
+  "evidence/cue_batch4_orchestrator_snapshot.py",
+  "evidence/cue_batch4_vps_helper_snapshot.py",
+  "evidence/cue_batch4_resume_guard_tests.txt",
+  "evidence/cue_expansion_batch4_plan_rev13_hashcheck.txt"
+ ],
+ "requested_at": "2026-12-11T18:52:01Z",
+ "status": "pending",
+ "attempt": 0,
+ "run_id": null,
+ "result_ref": null,
+ "review_commit_sha": null,
+ "submission": null,
+ "last_error": null,
+ "updated_at": "2026-12-11T18:52:01Z"
 }
