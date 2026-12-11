@@ -1,8 +1,8 @@
 {
   "schema_version": "1.1",
   "task_id": "stage4-decision-package-20261211",
-  "delivery_sha": "c537fc76f70e313b1e805f598f2b988a61b69324",
-  "review_round": 1,
+  "delivery_sha": "0ea37a3be40afb6f5b7c1c1ecc3a798a405b69b7",
+  "review_round": 2,
   "artifact_refs": [
     "parallel/STAGE4_DECISION_PACKAGE.md",
     "evidence/MANIFEST_STAGE4.sha256",
@@ -10,21 +10,13 @@
     "evidence/stage4_hashcheck.txt",
     "evidence/stage4_regression.txt"
   ],
-  "requested_at": "2026-12-11T14:28:24Z",
-  "updated_at": "2026-12-11T14:50:53Z",
-  "status": "replied",
-  "run_id": "run-stage4-decision-package-20261211-r1-1",
-  "result_ref": "REVIEWS/stage4-decision-package-20261211-r1-run-stage4-decision-package-20261211-r1-1.md",
-  "review_commit_sha": "b7cf6d70277f5c4e37673d490d76a46b23410f2e",
-  "attempt": 1,
-  "submission": {
-    "phase": "submitted",
-    "attempt_id": "run-stage4-decision-package-20261211-r1-1",
-    "evidence": {
-      "kind": "ui_confirmed",
-      "at": "2026-12-11T14:50:53Z",
-      "detail": "Resident AMOS runner submitted this run_id pointer text into this ChatGPT UI conversation; the composer cleared confirming submission, generation completed with a stable reply, and this review is that reply."
-    }
-  },
+  "requested_at": "2026-12-11T14:51:52Z",
+  "updated_at": "2026-12-11T14:51:52Z",
+  "status": "pending",
+  "run_id": null,
+  "result_ref": null,
+  "review_commit_sha": null,
+  "attempt": 0,
+  "submission": null,
   "last_error": null
 }
