@@ -23,7 +23,7 @@ behind their approval gates; nothing here is production-deployed.
 """
 import asyncio, base64, hashlib, html, json, re, secrets, sqlite3, threading, time, uuid
 from collections import defaultdict, deque
-from urllib.parse import quote, unquote_plus, urlencode
+from urllib.parse import parse_qs, quote, unquote_plus, urlencode
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
@@ -65,6 +65,7 @@ FORBIDDEN_ARGS = {"owner", "owner_principal_id", "effective_owner", "principal",
                   "hub_token", "target_owner_principal_id", "url", "path", "headers"}
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 MAX_BODY = 256 * 1024
+MAX_FORM = 64 * 1024  # OAuth form bodies are tiny; bound before parse
 MAX_DOWNLOAD = 50 * 1024 * 1024
 # Lane F: MCP Streamable HTTP (2025-03-26 / 2025-06-18) + Inspector compat.
 SUPPORTED_PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
@@ -240,7 +241,8 @@ class OAuthStore:
 class Gateway:
     def __init__(self, hub_base="http://127.0.0.1:8080", hub_token="", resource="https://gateway.invalid/mcp",
                  issuer="https://gateway.invalid", transport=None, rate_per_min=120,
-                 store=None, clients=None, subject_map=None, subject_provider=None, allowed_origins=None):
+                 store=None, clients=None, subject_map=None, subject_provider=None, allowed_origins=None,
+                 oauth_rate_per_min=60):
         self.hub_base, self.resource, self.issuer = hub_base, resource, issuer
         self.transport, self.rate = transport, rate_per_min
         self.store = store or OAuthStore()
@@ -266,6 +268,8 @@ class Gateway:
             self.subject_map = {"chatgpt-1": {"hub_principal_id": "chatgpt-1", "hub_token": hub_token}}
         self.subject_provider = subject_provider  # callable(Request)->subject|None
         self.hits = defaultdict(deque)
+        self.oauth_hits = defaultdict(deque)
+        self.oauth_rate = oauth_rate_per_min
         # Lane F sessions: sid -> {principal, seq, events: deque[(id, payload)]}
         self.sessions = {}
         self.allowed_origins = allowed_origins  # None = localhost origins only
@@ -329,6 +333,47 @@ class Gateway:
         while q and q[0] < now - 60: q.popleft()
         if len(q) >= self.rate: return False
         q.append(now); return True
+
+    def _oauth_rate_ok(self, endpoint, req, client_id=None):
+        # Audit fix 2: OAuth endpoints get per-IP (+per-client when known)
+        # sliding-window limits, checked before any code/token work.
+        ip = req.client.host if req.client else "unknown"
+        keys = [(endpoint, "ip", ip)]
+        if client_id: keys.append((endpoint, "client", client_id))
+        now = time.time()
+        for k in keys:
+            q = self.oauth_hits[k]
+            while q and q[0] < now - 60: q.popleft()
+            if len(q) >= self.oauth_rate: return False
+        for k in keys: self.oauth_hits[k].append(now)
+        return True
+
+    def _oauth_limited(self, endpoint, req, client_id=None):
+        if self._oauth_rate_ok(endpoint, req, client_id): return None
+        return JSONResponse({"error": "rate_limited"}, 429,
+                            headers={"Retry-After": "60"})
+
+    async def _read_limited(self, req, limit):
+        # Audit fix 1: reject on declared Content-Length before reading,
+        # then stream with a hard cap (chunked/lying clients cannot force
+        # an unbounded in-memory body). Returns bytes or None if too big.
+        cl = req.headers.get("content-length")
+        if cl is not None:
+            try:
+                if int(cl) > limit: return None
+            except ValueError:
+                return None
+        chunks, total = [], 0
+        async for chunk in req.stream():
+            total += len(chunk)
+            if total > limit: return None
+            chunks.append(chunk)
+        return b"".join(chunks)
+
+    async def _read_form(self, req):
+        raw = await self._read_limited(req, MAX_FORM)
+        if raw is None: return None
+        return {k: v[0] for k, v in parse_qs(raw.decode("utf-8", "replace")).items()}
 
     # ---- tool forwarding ----
     async def call_tool(self, name, args, principal, scope=""):
@@ -436,6 +481,7 @@ class Gateway:
         if not ident:
             return None, JSONResponse({"error": "invalid_token"}, 401,
                 headers={"WWW-Authenticate": f'Bearer resource_metadata="{self.issuer}/.well-known/oauth-protected-resource"'})
+        ident["_tok"] = tok
         return ident, None
 
     def _session(self, req, ident, create=False):
@@ -480,6 +526,8 @@ class Gateway:
 
         @app.get("/authorize")
         async def authorize(req: Request):
+            limited = self._oauth_limited("authorize", req, req.query_params.get("client_id"))
+            if limited: return limited
             q = dict(req.query_params)
             err = self._authorize_params(q)
             if err: return JSONResponse({"error": err}, 400)
@@ -500,7 +548,10 @@ class Gateway:
 
         @app.post("/authorize/consent")
         async def consent(req: Request):
-            f = await req.form()
+            limited = self._oauth_limited("consent", req)
+            if limited: return limited
+            f = await self._read_form(req)
+            if f is None: return JSONResponse({"error": "body_too_large"}, 413)
             row = self.store.pop_consent(f.get("consent_nonce", ""))  # single-use
             if not row or row["exp"] < time.time():
                 return JSONResponse({"error": "invalid_consent"}, 400)
@@ -523,9 +574,14 @@ class Gateway:
 
         @app.post("/token")
         async def token(req: Request):
-            f = await req.form()
+            limited = self._oauth_limited("token", req)
+            if limited: return limited
+            f = await self._read_form(req)
+            if f is None: return JSONResponse({"error": "body_too_large"}, 413)
             cid, err = self._authenticate_client(req, f.get("client_id"))
             if err: return err
+            limited = self._oauth_limited("token-client", req, cid)
+            if limited: return limited
             try:
                 if f.get("grant_type") == "refresh_token":
                     return self.refresh(f.get("refresh_token", ""), cid)
@@ -534,12 +590,17 @@ class Gateway:
             except ValueError as e: return JSONResponse({"error": str(e)}, 400)
         @app.post("/revoke")
         async def revoke(req: Request):
-            f = await req.form()
+            limited = self._oauth_limited("revoke", req)
+            if limited: return limited
+            f = await self._read_form(req)
+            if f is None: return JSONResponse({"error": "body_too_large"}, 413)
             # Lane G Rev2: confidential identity only from verified Basic
             # credentials; public identity from form client_id. Store still
             # atomically binds token-row client_id (no-leak no-op on mismatch).
             cid, err = self._authenticate_client(req, f.get("client_id"))
             if err: return err
+            limited = self._oauth_limited("revoke-client", req, cid)
+            if limited: return limited
             self.revoke(f.get("token", ""), cid); return {}
         @app.post("/mcp")
         async def mcp(req: Request):
@@ -554,8 +615,8 @@ class Gateway:
             if proto and proto not in SUPPORTED_PROTOCOLS:
                 return JSONResponse({"error": "unsupported_protocol_version",
                                      "supported": list(SUPPORTED_PROTOCOLS)}, 400)
-            raw = await req.body()
-            if len(raw) > MAX_BODY: return JSONResponse({"error": "body_too_large"}, 413)
+            raw = await self._read_limited(req, MAX_BODY)
+            if raw is None: return JSONResponse({"error": "body_too_large"}, 413)
             try: msg = json.loads(raw)
             except ValueError: return {"jsonrpc": "2.0", "id": None,
                                        "error": {"code": -32700, "message": "parse_error"}}
@@ -564,6 +625,12 @@ class Gateway:
             method, mid = msg.get("method"), msg.get("id")
             sid, sess, serr = self._session(req, ident, create=(method == "initialize"))
             if serr: return serr
+            # Audit fix 3: body read may be slow; revalidate the token at
+            # dispatch time so revocation/expiry during upload takes effect.
+            fresh = self.validate(ident.get("_tok", ""))
+            if not fresh or fresh["principal"] != ident["principal"]:
+                return JSONResponse({"error": "invalid_token"}, 401)
+            ident = {**fresh, "_tok": ident["_tok"]}
             want_sse = "text/event-stream" in accept and "application/json" not in accept
             def respond(payload):
                 if want_sse: return self._sse(sess, payload)
