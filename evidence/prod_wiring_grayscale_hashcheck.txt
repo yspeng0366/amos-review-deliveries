@@ -1,0 +1,7 @@
+command: sha256sum -c evidence/MANIFEST_PROD_WIRING_GRAYSCALE.sha256
+2026-12-11T15:25:54Z
+parallel/PROD_WIRING_GRAYSCALE_REPORT.md: OK
+evidence/prod_wiring_grayscale_step12.md: OK
+evidence/prod_wiring_grayscale_step3.md: OK
+evidence/stage4_regression.txt: OK
+EXIT=0
