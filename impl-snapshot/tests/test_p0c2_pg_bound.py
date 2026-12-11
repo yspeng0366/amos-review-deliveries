@@ -20,14 +20,14 @@ Rev4 busy_timeout path does. (The handler itself holds the task row
 lock via validate_lease FOR UPDATE during the storage stall; that
 does not block its own audit insert.)
 
-Rev3 deadline semantics: budget 6s, storage stall 24s (>> budget).
-Response must return well before stall natural end: assert elapsed <12s = stall/2
-(budget 6 + put cleanup grace 0.5 + delete bound 0.5 + audit 1ms +
-load tolerance 5). If handler waited for stall, elapsed >=24s. This
-distinguishes deadline enforcement from stall-natural-end return.
-Budget timer starts after multipart form receive (upload) / at
-download handler entry, covers storage, audit flush+commit; cleanup
-delete bounded 0.5s after expiry, audit no fresh allowance.
+Rev4 strict budget (B-R3-1): budget 6s, storage stall 24s. Server
+returns stage timings in 503 detail.timing (proc_start -> exceeded ->
+cleanup/audit -> response). Asserted strictly, no 12s line:
+to_exceeded <= 6.75 (budget + 0.5 put-join grace + 0.25 scheduling eps),
+cleanup_audit <= 0.75 (0.5 hard-bounded delete + 1ms audit + eps),
+server_process <= 7.25 (budget + 1.0 total grace + 0.25 eps).
+Client elapsed only recorded (includes receive/auth outside budget)
+and must be < 24s stall.
 
 Gated by AMOS_PG_ADMIN_URL (admin URL of a PG16 server); ephemeral DB
 via tests/pg_guard.py, dropped afterwards. No SQLite fallback.
@@ -118,6 +118,15 @@ def _in_thread(fn):
     th = threading.Thread(target=run); th.start()
     return th, box
 
+def _assert_strict_budget(detail, elapsed, label):
+    t = detail["timing"]
+    print(f"{label}: client={elapsed:.2f}s timing={t}")
+    assert t["budget_s"] == 6
+    assert t["to_exceeded_s"] <= 6.75, t
+    assert t["cleanup_audit_s"] <= 0.75, t
+    assert t["server_process_s"] <= 7.25, t
+    assert elapsed < 24, "waited for stall natural end"
+
 
 def test_pg_upload_timeout_audit_bounded_under_lock(fault):
     s3, srv = fault
@@ -143,9 +152,7 @@ def test_pg_upload_timeout_audit_bounded_under_lock(fault):
     detail = r.json()["detail"]
     assert detail["code"] == "process_budget_exceeded"
     assert detail["audit_written"] is False  # explicit audit failure
-    assert elapsed < 12, f"deadline not enforced: {elapsed:.2f}s (budget 6s, stall 24s)"
-    print(f"PG upload timeout under audit lock: elapsed={elapsed:.2f}s "
-          f"audit_written=false")
+    _assert_strict_budget(detail, elapsed, "PG upload lock")
     assert _wait_spool_empty(srv)
     assert srv.artifact_rows() == 0
     deadline = time.monotonic() + 15  # abort cleanup is async under load
@@ -158,8 +165,7 @@ def test_pg_upload_timeout_audit_bounded_under_lock(fault):
     th, box = _in_thread(lambda: srv.upload(tid, c, m1)); th.join(timeout=30)
     r = box["r"]
     assert r.status_code == 503 and r.json()["detail"]["audit_written"] is True
-    assert box["elapsed"] < 12, f"no-lock deadline: {box['elapsed']:.2f}s"
-    print(f"PG upload timeout no lock: elapsed={box['elapsed']:.2f}s audit_written=true")
+    _assert_strict_budget(r.json()["detail"], box["elapsed"], "PG upload no-lock")
     assert srv.audit_reasons().count("process_budget_exceeded") == base + 1
     assert _wait_spool_empty(srv) and srv.artifact_rows() == 0
     # lease/pool still usable afterwards (SET LOCAL did not poison pool)
@@ -200,9 +206,7 @@ def test_pg_download_timeout_audit_bounded_under_lock(fault):
     detail = d.json()["detail"]
     assert detail["code"] == "process_budget_exceeded"
     assert detail["audit_written"] is False
-    assert elapsed < 12, f"deadline not enforced: {elapsed:.2f}s (budget 6s, stall 24s)"
-    print(f"PG download timeout under audit lock: elapsed={elapsed:.2f}s "
-          f"audit_written=false")
+    _assert_strict_budget(detail, elapsed, "PG download lock")
     assert _wait_spool_empty(srv)
     assert srv.artifact_rows() == 1  # metadata untouched
     assert srv.audit_reasons().count("process_budget_exceeded") == base
@@ -210,8 +214,7 @@ def test_pg_download_timeout_audit_bounded_under_lock(fault):
     th, box = _in_thread(download); th.join(timeout=30)
     d = box["r"]
     assert d.status_code == 503 and d.json()["detail"]["audit_written"] is True
-    assert box["elapsed"] < 12, f"no-lock deadline: {box['elapsed']:.2f}s"
-    print(f"PG download timeout no lock: elapsed={box['elapsed']:.2f}s audit_written=true")
+    _assert_strict_budget(d.json()["detail"], box["elapsed"], "PG download no-lock")
     assert srv.audit_reasons().count("process_budget_exceeded") == base + 1
     assert _wait_spool_empty(srv) and srv.artifact_rows() == 1
     s3.mode = "normal"

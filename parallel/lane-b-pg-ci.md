@@ -24,3 +24,8 @@ CI BLOCKED、PG PARTIAL 不变，未改生产。
 2. B2-REV2-2 CI 可核验：仓 yspeng0366/amos-hub-impl，run 48710369593，workflow ci，head 27ba32d4867c89fd646a6d7f5cc95e9473a031f4，conclusion success，job test（postgres:16 service，step "tests (sqlite unit + postgres integration)"，390 passed 1 skipped），URL https://github.com/yspeng0366/amos-hub-impl/actions/runs/48710369593 。本轮 head 061eb2f 触发 run 48713685224：413 passed/11 failed，失败全为 Lane D registry/coordinator 测试（非 Lane B），如实 PARTIAL 不称 CI PASS。
 3. B2-REV2-3 快照：impl-snapshot 含 test_p0c2_pg_bound/rev3/rev2/pg_guard/app/p0c_artifacts.py；实际 workflow 导出 parallel/lane-b/ci-actual.yml（测试密码脱敏）。
 证据 evidence/lane_b_rev3_tests.txt，清单 evidence/MANIFEST_LANE_B_REV3.sha256。非生产未改生产，PG PARTIAL（本地临时 PG16.2+CI service），CI PARTIAL（见上）。
+
+## Revision 4
+实现 64dc9ef2b995bd9788427f6163755853b7290d5a（push 回读一致）
+B-R3-1 关闭：删除 12s 断言。服务端 503 detail.timing 返回阶段耗时（proc_start→exceeded→cleanup/audit→响应）；严格断言 to_exceeded≤6.75（预算6+put-join宽限0.5+调度eps0.25）、cleanup_audit≤0.75（delete 硬 bound 0.5 改 daemon 线程 join、audit 过期 1ms）、server_process≤7.25。客户端总耗时仅记录（含预算外 receive/auth）且 <24s stall。
+PG16 实测 2 passed：upload lock client8.52/server7.03/to_exceeded6.50/cleanup0.53；upload no-lock 7.68/7.086/6.502/0.584；download lock 6.68/6.073/6.056/0.016；download no-lock 7.04/6.009/6.0/0.009。证据 evidence/lane_b_rev4_tests.txt，清单 evidence/MANIFEST_LANE_B_REV4.sha256。CI/PG 状态如实 PARTIAL（当前 head CI run 待回填/以 Actions 为准，不以旧绿灯替代）。非生产未改生产。

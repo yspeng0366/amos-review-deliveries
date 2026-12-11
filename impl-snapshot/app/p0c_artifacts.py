@@ -574,10 +574,31 @@ def _read_bounded(storage, key, deadline, out, h):
         abandon.set()
 
 def _delete_bounded(storage, key):
-    try:
-        _call_storage(storage.delete, key, deadline=time.monotonic() + 0.5)
-    except Exception:
-        pass  # orphan left for reclaim ledger
+    """Hard 0.5s bound even if backend ignores deadline (B-R3-1):
+    delete runs in daemon thread, caller waits at most 0.5s."""
+    def run():
+        try:
+            _call_storage(storage.delete, key,
+                          deadline=time.monotonic() + 0.5)
+        except Exception:
+            pass  # orphan left for reclaim ledger
+    th = threading.Thread(target=run, daemon=True, name="artifact-delete")
+    th.start(); th.join(0.5)
+
+def _timeout_detail(proc_start, audit_written, marks):
+    """Server-side stage timings (B-R3-1): observable segments from
+    proc_start to timeout response, so budget compliance is asserted
+    on server processing time, not client total (which includes
+    receive/auth/scheduling outside the budget)."""
+    now = time.monotonic()
+    timing = {"budget_s": round(process_budget(), 3),
+              "server_process_s": round(now - proc_start, 3)}
+    prev = proc_start
+    for name, ts in marks:
+        timing[name + "_s"] = round(ts - prev, 3); prev = ts
+    timing["cleanup_audit_s"] = round(now - prev, 3)
+    return {"code": "process_budget_exceeded",
+            "audit_written": audit_written, "timing": timing}
 
 def _bound_db_timeouts(db, proc_start):
     """Bound lock/statement waits by the remaining processing budget
@@ -783,14 +804,15 @@ async def upload_artifact(task_id: str, request: Request, db: Session = Depends(
         db.refresh(art)
         return JSONResponse(status_code=201, content=_art_out(art))
     except _ProcessBudgetExceeded:
+        _t_exceeded = time.monotonic()
         db.rollback()
         if stored_key:
             _delete_bounded(storage, stored_key)
         audit_written = _failure_audit_bounded(
             db, proc_start, ctx, "artifact.upload", "task", task_id,
             "process_budget_exceeded")
-        raise HTTPException(503, detail={"code": "process_budget_exceeded",
-                                         "audit_written": audit_written})
+        raise HTTPException(503, detail=_timeout_detail(
+            proc_start, audit_written, [("to_exceeded", _t_exceeded)]))
     finally:
         # C2-I1-R4: every exit after _bound_db_timeouts (success,
         # idempotent replay, deny, storage/audit failure, timeout)
@@ -872,13 +894,14 @@ async def download_artifact(artifact_id: str, request: Request,
                                  proc_start + process_budget(), out, h)
         _check_budget(proc_start)
     except _ProcessBudgetExceeded:
+        _t_exceeded = time.monotonic()
         os.unlink(spool_path)
         db.rollback()
         audit_written = _failure_audit_bounded(
             db, proc_start, ctx, "artifact.download", "artifact", artifact_id,
             "process_budget_exceeded")
-        raise HTTPException(503, detail={"code": "process_budget_exceeded",
-                                         "audit_written": audit_written})
+        raise HTTPException(503, detail=_timeout_detail(
+            proc_start, audit_written, [("to_exceeded", _t_exceeded)]))
     except HTTPException:
         os.unlink(spool_path); raise
     except Exception:

@@ -1,0 +1,7 @@
+Lane B Rev4 PG16 strict budget (B-R3-1), local PG16 ephemeral DB, budget 6s stall 24s
+PG upload lock: client=8.52s timing={'budget_s': 6.0, 'server_process_s': 7.03, 'to_exceeded_s': 6.5, 'cleanup_audit_s': 0.53}
+PG upload no-lock: client=7.68s timing={'budget_s': 6.0, 'server_process_s': 7.086, 'to_exceeded_s': 6.502, 'cleanup_audit_s': 0.584}
+PG download lock: client=6.68s timing={'budget_s': 6.0, 'server_process_s': 6.073, 'to_exceeded_s': 6.056, 'cleanup_audit_s': 0.016}
+PG download no-lock: client=7.04s timing={'budget_s': 6.0, 'server_process_s': 6.009, 'to_exceeded_s': 6.0, 'cleanup_audit_s': 0.009}
+2 passed in 92.09s
+Assertions: to_exceeded<=6.75, cleanup_audit<=0.75, server_process<=7.25, client<24

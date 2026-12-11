@@ -20,10 +20,14 @@ Rev4 busy_timeout path does. (The handler itself holds the task row
 lock via validate_lease FOR UPDATE during the storage stall; that
 does not block its own audit insert.)
 
-Budget is 4s: PG round-trips + shared-CPU contention
-(load avg >9 observed) make a healthy upload exceed 2s spuriously; the bound
-assertions still distinguish bounded fail-closed from an unbounded
-wait (lock is held until the request thread returns).
+Rev4 strict budget (B-R3-1): budget 6s, storage stall 24s. Server
+returns stage timings in 503 detail.timing (proc_start -> exceeded ->
+cleanup/audit -> response). Asserted strictly, no 12s line:
+to_exceeded <= 6.75 (budget + 0.5 put-join grace + 0.25 scheduling eps),
+cleanup_audit <= 0.75 (0.5 hard-bounded delete + 1ms audit + eps),
+server_process <= 7.25 (budget + 1.0 total grace + 0.25 eps).
+Client elapsed only recorded (includes receive/auth outside budget)
+and must be < 24s stall.
 
 Gated by AMOS_PG_ADMIN_URL (admin URL of a PG16 server); ephemeral DB
 via tests/pg_guard.py, dropped afterwards. No SQLite fallback.
@@ -96,9 +100,9 @@ def fault(tmp_path):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from pg_guard import create_ephemeral, drop_ephemeral
     url, name = create_ephemeral(ADMIN_URL)
-    s3 = FaultS3()
+    s3 = FaultS3(); s3.stall_seconds = 24.0
     srv = PgServer(tmp_path, url,
-                   {**s3.env(), "ARTIFACT_PROCESS_BUDGET_S": "4"})
+                   {**s3.env(), "ARTIFACT_PROCESS_BUDGET_S": "6"})
     yield s3, srv
     srv.stop(); s3.stop()
     drop_ephemeral(ADMIN_URL, name)
@@ -114,22 +118,32 @@ def _in_thread(fn):
     th = threading.Thread(target=run); th.start()
     return th, box
 
+def _assert_strict_budget(detail, elapsed, label):
+    t = detail["timing"]
+    print(f"{label}: client={elapsed:.2f}s timing={t}")
+    assert t["budget_s"] == 6
+    assert t["to_exceeded_s"] <= 6.75, t
+    assert t["cleanup_audit_s"] <= 0.75, t
+    assert t["server_process_s"] <= 7.25, t
+    assert elapsed < 24, "waited for stall natural end"
+
 
 def test_pg_upload_timeout_audit_bounded_under_lock(fault):
     s3, srv = fault
     cg, m1 = srv.principal("chatgpt"), srv.principal("muse")
     tid, c = srv.claimed(cg, m1)
+    base = srv.audit_reasons().count("process_budget_exceeded")
     s3.mode = "stall_part"
     th, box = _in_thread(lambda: srv.upload(tid, c, m1))
     # wait until multipart created (DB validate done, storage stalling),
-    # then seize the audit lock before the 4s deadline expires
+    # then seize the audit lock before the 6s deadline expires
     deadline = time.monotonic() + 10
     while not s3.uploads and time.monotonic() < deadline:
         time.sleep(0.01)
     assert s3.uploads, "multipart never started"
     lock = AuditTableLock(srv.pg_url)
     try:
-        th.join(timeout=20)
+        th.join(timeout=30)
         assert not th.is_alive(), "upload hung past budget under PG lock"
     finally:
         lock.release()
@@ -138,11 +152,7 @@ def test_pg_upload_timeout_audit_bounded_under_lock(fault):
     detail = r.json()["detail"]
     assert detail["code"] == "process_budget_exceeded"
     assert detail["audit_written"] is False  # explicit audit failure
-    # lock held until return: unbounded audit wait would hang to join
-    # timeout (20s); stall is 6s. Bound proves fail-closed, load-tolerant.
-    assert elapsed < 7.5, f"timeout audit not bounded: {elapsed:.2f}s (budget 4s)"
-    print(f"PG upload timeout under audit lock: elapsed={elapsed:.2f}s "
-          f"audit_written=false")
+    _assert_strict_budget(detail, elapsed, "PG upload lock")
     assert _wait_spool_empty(srv)
     assert srv.artifact_rows() == 0
     deadline = time.monotonic() + 15  # abort cleanup is async under load
@@ -150,36 +160,44 @@ def test_pg_upload_timeout_audit_bounded_under_lock(fault):
             s3.objects == {} and s3.uploads == {} and len(s3.aborted) == 1):
         time.sleep(0.05)
     assert s3.objects == {} and s3.uploads == {} and len(s3.aborted) == 1
-    assert srv.audit_reasons().count("process_budget_exceeded") == 0
+    assert srv.audit_reasons().count("process_budget_exceeded") == base
     # same timeout without lock: audit commits exactly once
-    th, box = _in_thread(lambda: srv.upload(tid, c, m1)); th.join(timeout=20)
+    th, box = _in_thread(lambda: srv.upload(tid, c, m1)); th.join(timeout=30)
     r = box["r"]
     assert r.status_code == 503 and r.json()["detail"]["audit_written"] is True
-    assert srv.audit_reasons().count("process_budget_exceeded") == 1
+    _assert_strict_budget(r.json()["detail"], box["elapsed"], "PG upload no-lock")
+    assert srv.audit_reasons().count("process_budget_exceeded") == base + 1
     assert _wait_spool_empty(srv) and srv.artifact_rows() == 0
     # lease/pool still usable afterwards (SET LOCAL did not poison pool)
     s3.mode = "normal"
-    r = srv.upload(tid, c, m1)
-    assert r.status_code == 201, r.text
+    # 503 process_budget_exceeded is retryable by contract; under shared-CPU
+    # load a healthy upload can exceed 4s. Same idem key, bounded retries.
+    for _ in range(3):
+        r = srv.upload(tid, c, m1, idem="lane-b-healthy-retry")
+        if r.status_code in (200, 201): break
+    assert r.status_code in (200, 201), r.text
 
 
 def test_pg_download_timeout_audit_bounded_under_lock(fault):
     s3, srv = fault
     cg, m1 = srv.principal("chatgpt"), srv.principal("muse")
     tid, c = srv.claimed(cg, m1)
-    r = srv.upload(tid, c, m1, data=PNG + b"z" * 5000)
-    assert r.status_code == 201, r.text
+    for _ in range(3):  # retryable 503 under load, same idem key
+        r = srv.upload(tid, c, m1, data=PNG + b"z" * 5000, idem="lane-b-dl-setup")
+        if r.status_code in (200, 201): break
+    assert r.status_code in (200, 201), r.text
     aid = r.json()["artifact_id"]
     def download():
         return httpx.get(f"{srv.base}/chatgpt/v1/artifacts/{aid}/download",
                          headers={"Authorization": f"Bearer {cg['token']}"},
                          timeout=30)
+    base = srv.audit_reasons().count("process_budget_exceeded")
     s3.mode = "stall_get"; s3.get_started.clear()
     th, box = _in_thread(download)
     assert s3.get_started.wait(timeout=10), "storage GET never started"
     lock = AuditTableLock(srv.pg_url)
     try:
-        th.join(timeout=20)
+        th.join(timeout=30)
         assert not th.is_alive(), "download hung past budget under PG lock"
     finally:
         lock.release()
@@ -188,17 +206,16 @@ def test_pg_download_timeout_audit_bounded_under_lock(fault):
     detail = d.json()["detail"]
     assert detail["code"] == "process_budget_exceeded"
     assert detail["audit_written"] is False
-    assert elapsed < 7.5, f"timeout audit not bounded: {elapsed:.2f}s (budget 4s)"
-    print(f"PG download timeout under audit lock: elapsed={elapsed:.2f}s "
-          f"audit_written=false")
+    _assert_strict_budget(detail, elapsed, "PG download lock")
     assert _wait_spool_empty(srv)
     assert srv.artifact_rows() == 1  # metadata untouched
-    assert srv.audit_reasons().count("process_budget_exceeded") == 0
+    assert srv.audit_reasons().count("process_budget_exceeded") == base
     # same timeout without lock: audit commits exactly once
-    th, box = _in_thread(download); th.join(timeout=20)
+    th, box = _in_thread(download); th.join(timeout=30)
     d = box["r"]
     assert d.status_code == 503 and d.json()["detail"]["audit_written"] is True
-    assert srv.audit_reasons().count("process_budget_exceeded") == 1
+    _assert_strict_budget(d.json()["detail"], box["elapsed"], "PG download no-lock")
+    assert srv.audit_reasons().count("process_budget_exceeded") == base + 1
     assert _wait_spool_empty(srv) and srv.artifact_rows() == 1
     s3.mode = "normal"
     d = download()
