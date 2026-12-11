@@ -1,4 +1,4 @@
-"""Lane D Rev2 isolated behavioral/fault-injection tests for
+"""Lane D Rev3 isolated behavioral/fault-injection tests for
 amos-cue-inject.sh: temp dirs, stubbed docker/curl/sleep/date,
 stub verify script. Production paths/commands never touched."""
 import os, pwd, stat, subprocess, textwrap
@@ -21,6 +21,8 @@ def env(tmp_path):
         #!/bin/bash
         echo "docker $*" >> "{ctl}/docker.log"
         if [ "$1" = compose ] && [ -e "{ctl}/compose_fail" ]; then exit 1; fi
+        if [ "$1" = compose ] && [ -e "{ctl}/compose_fail_rollback" ] && [ -e "{ctl}/verify_dump.txt" ]; then exit 1; fi
+        if [ "$1" = compose ] && [ -e "{ctl}/compose_fail_once" ] && [ ! -e "{ctl}/compose_failed_once" ]; then touch "{ctl}/compose_failed_once"; exit 1; fi
         echo "amos-api|Up"
         exit 0
         """))
@@ -111,9 +113,15 @@ def test_backup_collision_never_overwrites(env):
 
 def test_compose_failure_auto_rollbacks(env):
     tmp, amos, ctl, _ = env
-    (ctl / "compose_fail").touch()
+    (ctl / "compose_fail_once").touch()  # initial up fails, rollback up ok
     r = run(env)
     assert r.returncode == 3 and env_text(amos) == ORIG
+
+def test_compose_failure_and_rollback_failure_exit6(env):
+    tmp, amos, ctl, _ = env
+    (ctl / "compose_fail").touch()  # every compose fails incl. rollback
+    r = run(env)
+    assert r.returncode == 6
 
 def test_health_timeout_auto_rollbacks(env):
     tmp, amos, ctl, _ = env
@@ -128,12 +136,39 @@ def test_verify_exit3_rollbacks(env):
     assert r.returncode == 3 and env_text(amos) == ORIG
 
 @pytest.mark.parametrize("code", ["4", "5"])
-def test_verify_waiting_unknown_keeps_config(env, code):
+def test_verify_waiting_unknown_exit_preserved_keeps_config(env, code):
     tmp, amos, ctl, _ = env
     (ctl / "verify_exit").write_text(code)
     r = run(env)
-    assert r.returncode == 3
+    assert r.returncode == int(code)  # Rev3: exact propagation, not 3
     assert f"MANUS_API_KEY={KEY}" in env_text(amos)  # kept for recovery
+    assert "do NOT re-inject" in (r.stdout + r.stderr)
+
+@pytest.mark.parametrize("code", ["2", "7"])
+def test_verify_other_nonzero_preserved_keeps_config(env, code):
+    tmp, amos, ctl, _ = env
+    (ctl / "verify_exit").write_text(code)
+    r = run(env)
+    assert r.returncode == int(code)
+    assert f"MANUS_API_KEY={KEY}" in env_text(amos)
+
+def test_rollback_failure_exit6_distinct(env):
+    tmp, amos, ctl, _ = env
+    (ctl / "verify_exit").write_text("3")
+    (ctl / "compose_fail_rollback").touch()
+    r = run(env)
+    assert r.returncode == 6  # not confused with definitive failure 3
+    assert "ROLLBACK FAILED" in (r.stdout + r.stderr)
+
+def test_registry_revert_failure_exit6(env):
+    tmp, amos, ctl, _ = env
+    # verify stub prints revert-failed marker and exits 3
+    verify = tmp / "verify.py"
+    verify.write_text("print('REGISTRY REVERT FAILED (x)')\n"
+                      "import sys; sys.exit(3)\n")
+    r = run(env)
+    assert r.returncode == 6
+    assert env_text(amos) == ORIG  # config still rolled back
 
 def test_rollback_mode_and_symlink_source_refused(env):
     tmp, amos, ctl, _ = env
@@ -184,3 +219,11 @@ def test_unwritable_dir_fails_before_replace(env):
     assert r.returncode == 3, r.stdout + r.stderr
     assert env_text(amos) == ORIG
     assert not list(amos.glob(".env.tmp.*"))
+
+
+def test_rollback_mode_compose_failure_exit6(env):
+    tmp, amos, ctl, _ = env
+    src = tmp / "src.bak"; src.write_text(ORIG)
+    (ctl / "compose_fail").touch()
+    r = run(env, args=("--rollback", str(src)))
+    assert r.returncode == 6

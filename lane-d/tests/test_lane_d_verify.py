@@ -1,4 +1,4 @@
-"""Lane D Rev2 isolated behavioral/fault-injection tests for
+"""Lane D Rev3 isolated behavioral/fault-injection tests for
 amos-cue-verify.py. In-memory fake Hub registry, stubbed binding/DB.
 Never touches production, network, docker, or a real key."""
 import copy, importlib.util, json, os, stat, sys
@@ -15,7 +15,10 @@ FAKE_KEY = "sk-test-" + "x" * 32
 class FakeHub:
     """Registry + tasks with per-endpoint failure injection.
     fail: {(method, path_prefix): [actions]} consumed in order;
-    action = int status, or 'uncertain' to raise V.Uncertain."""
+    action = int status (pre-apply), 'uncertain' (pre-apply transport
+    loss), 'apply_uncertain' / 'apply_500' (server COMMITS the
+    mutation, snapshot taken, THEN response is lost / 500 returned:
+    the ambiguous outcome Rev2 tests could not model)."""
     def __init__(self):
         self.status = "unverified"
         self.caps = [{"name": "submit", "direction": "outbound",
@@ -34,12 +37,22 @@ class FakeHub:
         self.snapshots.append((self.status, self.caps[0]["verified"]))
     def api(self, method, path, token, body=None):
         self.calls.append((method, path))
+        action = None
         for (m, p), actions in self.fail.items():
             if m == method and path.startswith(p) and actions:
-                a = actions.pop(0)
-                if a == "uncertain":
-                    raise V.Uncertain(f"injected transport {method} {path}")
-                return a, {"detail": "injected"}
+                action = actions.pop(0); break
+        if action == "uncertain":
+            raise V.Uncertain(f"injected transport {method} {path}")
+        if isinstance(action, int):
+            return action, {"detail": "injected"}
+        # apply_*: fall through, mutation commits below, response lost
+        result = self._dispatch(method, path, body)
+        if action == "apply_uncertain":
+            raise V.Uncertain(f"response lost after commit {method} {path}")
+        if action == "apply_500":
+            return 500, {"detail": "committed then 500"}
+        return result
+    def _dispatch(self, method, path, body):
         if path == "/health":
             return 200, {"status": "ok"}
         if method == "GET" and path == "/agents/cue":
@@ -112,44 +125,34 @@ def test_guard_verified_true_requires_healthy(env):
     assert hub.snapshots == []  # refused before any mutation
 
 # --- D-REV1-3: partial-transition failure at each request ---
-def test_provisional_status_post_fails_then_rerun_recovers(env):
+def test_provisional_status_post_500_reconciles_and_recovers(env):
     hub, tmp = env
-    hub.fail[("POST", "/agents/cue/status")] = [500]
-    assert V.run("t") == 3  # finalize: revert also uses status... see below
-    assert hub.caps[0]["verified"] is False  # never advertised verified
+    hub.fail[("POST", "/agents/cue/status")] = [500]  # ambiguous: retry
+    assert V.run("t") == 0
+    assert all(v is False for _, v in hub.snapshots[:-1])
 
-def test_provisional_put_fails_verified_stays_false(env):
+def test_provisional_put_uncertain_reconciles(env):
     hub, tmp = env
     hub.fail[("PUT", "/agents/cue/capabilities")] = ["uncertain"]
-    assert V.run("t") == 5
-    assert hub.caps[0]["verified"] is False and hub.status == "unverified"
+    assert V.run("t") == 0  # re-read shows not applied, retry succeeds
+    assert all(v is False for _, v in hub.snapshots[:-1])
 
-def test_promotion_put_fails_compensates_status(env):
-    hub, tmp = env
-    hub.status = "configured"
-    (tmp / "state.json").write_text(json.dumps(
-        {"marker": "AMOS-CUE-VERIFY-x", "phase": "verified_ready"}))
+def test_promotion_put_500_ambiguous_retries(env):
+    hub, tmp = verified_ready_env(env)
     hub.fail[("PUT", "/agents/cue/capabilities")] = [500]
-    assert V.run("t") == 3
-    assert hub.caps[0]["verified"] is False
-    assert hub.status == "configured"  # compensated, not healthy+unverified
-    assert state(tmp)["phase"] == "verified_ready"  # resumable
-    assert V.run("t") == 0  # rerun promotes cleanly
+    assert V.run("t") == 0  # 500 may have committed: re-read, retry
     assert (hub.status, hub.caps[0]["verified"]) == ("healthy", True)
 
-def test_promotion_status_post_fails_nothing_changes(env):
-    hub, tmp = env
-    hub.status = "configured"
-    (tmp / "state.json").write_text(json.dumps(
-        {"marker": "AMOS-CUE-VERIFY-x", "phase": "verified_ready"}))
+def test_promotion_status_post_uncertain_reconciles(env):
+    hub, tmp = verified_ready_env(env)
     hub.fail[("POST", "/agents/cue/status")] = ["uncertain"]
-    assert V.run("t") == 5
-    assert (hub.status, hub.caps[0]["verified"]) == ("configured", False)
+    assert V.run("t") == 0
+    assert (hub.status, hub.caps[0]["verified"]) == ("healthy", True)
 
 def test_revert_failure_reported_not_faked(env):
     hub, tmp = env
     hub.status = "configured"; hub.caps[0]["verified"] = True  # stale pre-Rev2
-    hub.fail[("PUT", "/agents/cue/capabilities")] = [500, 500]
+    hub.fail[("PUT", "/agents/cue/capabilities")] = [422] * 10
     st = {"marker": "m", "phase": "provisional"}
     assert V.finalize_failure("t", st, "boom") == 3
     assert st["registry_reverted"] is False
@@ -211,3 +214,108 @@ def test_db_evidence_rejects_illegal_id_without_subprocess(monkeypatch):
                             AssertionError("must not run")))
     with pytest.raises(V.Failed):
         V.db_evidence("x; DROP TABLE agents")
+
+
+# --- Rev3 D1/D3: apply-then-response-loss + observer invariant ---
+def assert_observer_invariant(hub):
+    # verified=true must NEVER be observable with non-healthy status.
+    # (healthy, False) is the explicit permitted transition state;
+    # consumers gate solely on the verified flag.
+    bad = [(st, v) for st, v in hub.snapshots if v and st != "healthy"]
+    assert not bad, hub.snapshots
+
+def verified_ready_env(env):
+    hub, tmp = env
+    hub.status = "configured"
+    (tmp / "state.json").write_text(json.dumps(
+        {"marker": "AMOS-CUE-VERIFY-x", "phase": "verified_ready"}))
+    return hub, tmp
+
+@pytest.mark.parametrize("action", ["apply_uncertain", "apply_500"])
+def test_promotion_status_commit_response_lost(env, action):
+    hub, tmp = verified_ready_env(env)
+    hub.fail[("POST", "/agents/cue/status")] = [action]
+    assert V.run("t") == 0  # reconciled from observed state, promoted
+    assert (hub.status, hub.caps[0]["verified"]) == ("healthy", True)
+    assert_observer_invariant(hub)
+    assert state(tmp)["phase"] == "done"
+
+@pytest.mark.parametrize("action", ["apply_uncertain", "apply_500"])
+def test_promotion_caps_commit_response_lost_no_bad_compensation(env, action):
+    # Rev2 bug: PUT committed verified=true, response lost, compensation
+    # restored status -> (configured, True). Rev3 must re-read first.
+    hub, tmp = verified_ready_env(env)
+    hub.fail[("PUT", "/agents/cue/capabilities")] = [action]
+    assert V.run("t") == 0
+    assert (hub.status, hub.caps[0]["verified"]) == ("healthy", True)
+    assert ("configured", True) not in hub.snapshots
+    assert_observer_invariant(hub)
+
+@pytest.mark.parametrize("action", ["apply_uncertain", "apply_500"])
+def test_provisional_commit_response_lost(env, action):
+    hub, tmp = env
+    hub.fail[("PUT", "/agents/cue/capabilities")] = [action]
+    hub.fail[("POST", "/agents/cue/status")] = [action]
+    assert V.run("t") == 0
+    assert all(v is False for _, v in hub.snapshots[:-1])
+    assert_observer_invariant(hub)
+
+@pytest.mark.parametrize("action", ["apply_uncertain", "apply_500"])
+def test_downgrade_revert_commit_response_lost(env, action):
+    hub, tmp = env
+    hub.status = "healthy"; hub.caps[0]["verified"] = True
+    hub.fail[("PUT", "/agents/cue/capabilities")] = [action]
+    hub.fail[("POST", "/agents/cue/status")] = [action]
+    assert V.revert_registry("t", "test") is True
+    assert (hub.status, hub.caps[0]["verified"]) == ("unverified", False)
+    assert_observer_invariant(hub)
+
+def test_persistent_ambiguous_promotion_preserves_phase(env):
+    hub, tmp = verified_ready_env(env)
+    hub.fail[("PUT", "/agents/cue/capabilities")] = ["uncertain"] * 20
+    assert V.run("t") == 5
+    assert state(tmp)["phase"] == "verified_ready"  # NOT outcome_unknown
+    assert hub.caps[0]["verified"] is False  # safe observed state
+    assert_observer_invariant(hub)
+    hub.fail.clear()
+    assert V.run("t") == 0  # rerun reconciles and promotes
+    assert (hub.status, hub.caps[0]["verified"]) == ("healthy", True)
+
+def test_reconcile_read_lost_after_commit_then_rerun(env):
+    hub, tmp = env
+    hub.status = "healthy"  # promotion PUT is the only mutation left
+    hub.fail[("PUT", "/agents/cue/capabilities")] = ["apply_uncertain"]
+    orig = hub.api; seen = {"get": 0}
+    def flaky(method, path, token, body=None):
+        if method == "GET" and path == "/agents/cue":
+            seen["get"] += 1
+            if seen["get"] == 3:  # initial + loop read ok, reconcile lost
+                raise V.Uncertain("reconcile read lost")
+        return orig(method, path, token, body)
+    import unittest.mock as mock
+    with mock.patch.object(V, "api", flaky):
+        with pytest.raises(V.Uncertain):
+            V.set_registry("t", True, "healthy", "x")
+    # server actually committed; rerun observes target, no re-mutation
+    assert (hub.status, hub.caps[0]["verified"]) == ("healthy", True)
+    snaps = len(hub.snapshots)
+    V.set_registry("t", True, "healthy", "x")
+    assert len(hub.snapshots) == snaps
+    assert_observer_invariant(hub)
+
+def test_definitive_rejection_reconciles_safe(env):
+    hub, tmp = verified_ready_env(env)
+    hub.fail[("PUT", "/agents/cue/capabilities")] = [422]
+    assert V.run("t") == 3
+    assert (hub.status, hub.caps[0]["verified"]) == ("configured", False)
+    assert state(tmp)["phase"] == "verified_ready"
+    assert_observer_invariant(hub)
+    assert V.run("t") == 0
+
+def test_stale_verified_wrong_status_cleared_first(env):
+    hub, tmp = env
+    hub.status = "configured"; hub.caps[0]["verified"] = True  # stale bad
+    V.set_registry("t", True, "healthy", "x")
+    # first mutation must clear the flag before any status change
+    assert hub.snapshots[0] == ("configured", False)
+    assert hub.snapshots[-1] == ("healthy", True)

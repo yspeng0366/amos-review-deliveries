@@ -1,6 +1,6 @@
 #!/bin/bash
 # AMOS Cue credential injection + real verification. Run as root ON the VPS.
-# R10.3 Fix3, Lane D Revision 2: hidden read, key via stdin only (never argv,
+# R10.3 Fix3, Lane D Revision 3: hidden read, key via stdin only (never argv,
 # never child env, never history/log/temp file), atomic .env replace 600,
 # .env type/owner/mode/symlink checks, explicit failure report + rollback.
 # Usage: amos-cue-inject.sh [--rollback /root/amos-backups/env.<ts>.bak]
@@ -46,15 +46,20 @@ auto_rollback() {
   docker compose up -d amos-api worker || return 1
   echo "auto-rollback done: .env restored, api/worker recreated"
 }
+# Exit codes: 3 definitive failure (config rolled back), 4 waiting,
+# 5 outcome_unknown (both preserved verbatim from verifier, config
+# kept), 6 rollback/recovery failure (distinct, manual recovery).
 fail_with_rollback() {
+  local code="${2:-3}"
   echo "FAILED: $1" >&2
   if [ -n "$BACKUP" ] && auto_rollback; then
     report_state
+    exit "$code"
   else
     echo "ROLLBACK FAILED backup=$BACKUP" >&2
     report_state
+    exit 6
   fi
-  exit 3
 }
 
 check_env_file() {
@@ -76,7 +81,7 @@ if [ "${1:-}" = "--rollback" ]; then
   TMP=$(mktemp "$AMOS_DIR/.env.tmp.XXXXXX"); chmod 600 "$TMP"
   cat "$SRC" > "$TMP"; mv -f "$TMP" .env; chmod 600 .env
   echo "restored $SRC -> $AMOS_DIR/.env (atomic, 600)"
-  docker compose up -d amos-api worker || { echo "ROLLBACK FAILED backup=$SRC" >&2; report_state; exit 3; }
+  docker compose up -d amos-api worker || { echo "ROLLBACK FAILED backup=$SRC" >&2; report_state; exit 6; }
   report_state; echo "rollback done; DB/object-storage volumes untouched."
   exit 0
 fi
@@ -177,13 +182,24 @@ set -e
 echo "verify exit=$rc log=$LOG"
 # Failure policy: exit 3 = definitive failure -> auto-rollback config.
 # exit 4/5 = waiting/outcome_unknown -> KEEP key+config, original task
-# may still exist; recovery needs the key. Never delete DB/Redis/Silo.
+# may still exist; recovery needs the key, and the verifier's exact
+# exit code is preserved for the caller/orchestrator. Any other
+# nonzero is likewise preserved with config kept (unknown semantics
+# must not trigger blind rollback). Rollback failure exits 6.
+# Never delete DB/Redis/Silo.
+revert_failed=""
 if grep -q "REGISTRY REVERT FAILED" "$LOG"; then
+  revert_failed=1
   echo "WARNING: registry revert failed; PROVISIONAL may remain, see log" >&2
 fi
 if [ "$rc" -eq 3 ]; then
+  if [ -n "$revert_failed" ]; then
+    fail_with_rollback "verification definitively failed AND registry revert failed; manual registry recovery required (see log)" 6
+  fi
   fail_with_rollback "verification definitively failed (see log)"
 elif [ "$rc" -ne 0 ]; then
-  fail "verification waiting/unknown exit=$rc; config kept for recovery, do NOT re-inject or resubmit"
+  echo "FAILED: verification waiting/unknown exit=$rc; config kept for recovery, do NOT re-inject or resubmit" >&2
+  report_state
+  exit "$rc"
 fi
 echo "ALL DONE"

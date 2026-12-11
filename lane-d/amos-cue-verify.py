@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """AMOS Cue single-account real verification, run ON the VPS host.
-R10.3 Fix3, Lane D Revision 2.
+R10.3 Fix3, Lane D Revision 3.
 
 State machine (persisted atomically, 600, parent-dir fsync, flock):
   intent -> provisional -> submitting -> planned -> done|failed
@@ -13,15 +13,22 @@ State machine (persisted atomically, 600, parent-dir fsync, flock):
   delivered turn + 1 completed dispatch + result marker).
 Formal healthy/verified only after all evidence passes; terminal
 failure reverts registry (revert failure is reported, never faked).
-Registry invariant (Rev2): submit.verified=true ONLY in the final
-healthy transition after result marker + DB evidence; provisional/
-configured always carries verified=false (machine-readable, not just
-prose). Registry updates are separate PUT/POST requests (no atomic
-Hub operation exists), so ordering keeps every intermediate state
-safe: downgrades write verified=false FIRST, promotion writes
-verified=true LAST (status first, capability flag is the commit
-point). Any partial failure therefore leaves verified=false, and
-re-running set_registry (fresh read, idempotent) recovers.
+Registry invariant (Rev3): submit.verified=true ONLY together with
+status=healthy, and ONLY in the final transition after result marker
++ DB evidence. Consumers MUST gate dispatch solely on the verified
+capability flag; status=healthy with verified=false is an explicit,
+permitted transition state and never means verified. The converse
+(verified=true with any non-healthy status) must never be observable.
+Hub has no atomic two-field operation, so set_registry is a
+reconcile loop driven by OBSERVED server state: every mutation whose
+outcome is ambiguous (transport loss, 408/429/5xx -- the server may
+have committed before the response was lost) is followed by a fresh
+GET, and the next step is chosen from what the server actually
+shows, never inferred from the transport result. Safe ordering:
+verified=false is written before any status downgrade, verified=true
+is written last after status=healthy. Bounded retries; exhaustion or
+a failed reconciliation read raises Uncertain with the phase
+preserved for rerun (verified_ready/intent/provisional resume).
 Exit: 0 pass, 2 key missing, 3 failed, 4 waiting/timeout/locked,
 5 outcome_unknown.
 """
@@ -117,16 +124,15 @@ def registry(token):
         raise Uncertain(f"GET /agents/cue -> {code}")
     return cue
 
-def set_registry(token, verified, status, note):
-    # Hard invariant, enforced here not by caller discipline:
-    # verified=true is representable ONLY as the final healthy state.
-    if verified and status != "healthy":
-        raise Failed(f"refusing submit.verified=true with status={status!r}; "
-                     "verified is reserved for final healthy promotion")
-    if status == "healthy" and not verified:
-        raise Failed("refusing status=healthy with submit.verified=false")
-    cue = registry(token)
-    prev_status = cue.get("status")
+class Ambiguous(Uncertain):
+    """Mutation outcome unknown: server may have committed."""
+
+def _observed(cue):
+    caps = {c["name"]: c.get("verified")
+            for c in cue.get("capabilities", [])}
+    return cue.get("status"), caps.get("submit") is True
+
+def _caps_for(cue, verified, note):
     caps = []
     for c in cue.get("capabilities", []):
         c = {k: c.get(k) for k in ("name", "direction", "verified",
@@ -136,50 +142,112 @@ def set_registry(token, verified, status, note):
         if c["name"] == "submit":
             c["verified"] = verified; c["notes"] = note
         caps.append(c)
+    return caps
 
-    def put_caps():
-        code, _ = api("PUT", "/agents/cue/capabilities", token, caps)
-        if code != 200:
-            raise Failed(f"PUT capabilities -> {code}")
+def set_registry(token, verified, status, note, max_rounds=6):
+    # Hard invariant, enforced here not by caller discipline:
+    # verified=true is representable ONLY as final healthy state.
+    if verified and status != "healthy":
+        raise Failed(f"refusing submit.verified=true with status={status!r}; "
+                     "verified is reserved for final healthy promotion")
+    if status == "healthy" and not verified:
+        raise Failed("refusing status=healthy with submit.verified=false")
+    target = (status, verified)
+    prev_status = None
+    last_ambiguous = None
 
-    def post_status(s):
-        code, _ = api("POST", "/agents/cue/status", token, {"status": s})
-        if code != 200:
-            raise Failed(f"POST status {s} -> {code}")
-
-    if verified:
-        # Promotion: status first, verified=true LAST (commit point).
-        # Failure anywhere before the PUT leaves verified=false.
-        post_status(status)
+    def mutate(method, path, body, what):
         try:
-            put_caps()
-        except Exception:
-            # Best-effort compensation: status back to previous value
-            # so healthy+unverified does not linger. verified is
-            # already false; compensation failure is reported, and a
-            # rerun (verified_ready resume) re-asserts idempotently.
+            code, _ = api(method, path, token, body)
+        except Uncertain as e:
+            raise Ambiguous(f"{what}: response lost ({e})") from e
+        if code == 200:
+            return
+        if code >= 500 or code in (408, 429):
+            raise Ambiguous(f"{what} -> HTTP {code} (may have committed)")
+        raise Failed(f"{what} -> HTTP {code} (definitive rejection)")
+
+    def drive(goal_status, goal_verified, goal_note, rounds):
+        """Reconcile observed state to goal; returns True if reached.
+        Ambiguous mutations re-read and continue; definitive rejection
+        propagates Failed; failed reconciliation read propagates
+        Uncertain. Never infers commit/no-commit from transport."""
+        nonlocal last_ambiguous
+        for _ in range(rounds):
+            cue = registry(token)  # fresh observed state each round
+            obs_status, obs_verified = _observed(cue)
+            if (obs_status, obs_verified) == (goal_status, goal_verified):
+                return True
             try:
-                if prev_status and prev_status != status:
-                    post_status(prev_status)
-                    print(f"registry promotion failed; status compensated "
-                          f"back to {prev_status}, submit.verified=false")
-            except Exception as ce:
-                print(f"REGISTRY COMPENSATION FAILED ({ce}); status may "
-                      f"be {status} with submit.verified=false, rerun "
-                      "resumes verified_ready and re-asserts")
-            raise
-    else:
-        # Provisional/revert: verified=false FIRST, then status.
-        # Failure after the PUT leaves verified=false with the old
-        # status -- safe for any consumer gating on the flag; rerun
-        # re-asserts the same transition idempotently.
-        put_caps()
-        post_status(status)
+                if goal_verified:
+                    if obs_verified:
+                        # verified=true with wrong status: kill the
+                        # flag first (invariant), then rebuild safely.
+                        mutate("PUT", "/agents/cue/capabilities",
+                               _caps_for(cue, False,
+                                         "TRANSITION: clearing stale "
+                                         "verified flag before promotion."),
+                               "PUT capabilities verified=false")
+                    elif obs_status != "healthy":
+                        mutate("POST", "/agents/cue/status",
+                               {"status": "healthy"}, "POST status healthy")
+                    else:
+                        mutate("PUT", "/agents/cue/capabilities",
+                               _caps_for(cue, True, goal_note),
+                               "PUT capabilities verified=true")
+                else:
+                    if obs_verified:
+                        mutate("PUT", "/agents/cue/capabilities",
+                               _caps_for(cue, False, goal_note),
+                               "PUT capabilities verified=false")
+                    elif obs_status != goal_status:
+                        mutate("POST", "/agents/cue/status",
+                               {"status": goal_status},
+                               f"POST status {goal_status}")
+                    else:
+                        return True
+            except Ambiguous as e:
+                last_ambiguous = e
+                print(f"registry mutation ambiguous ({e}); re-reading "
+                      "server state to reconcile, not inferring")
+                continue
+        cue = registry(token)
+        return _observed(cue) == (goal_status, goal_verified)
+
     cue = registry(token)
-    got = {c["name"]: c.get("verified") for c in cue.get("capabilities", [])}
-    if cue.get("status") != status or got.get("submit") is not verified:
-        raise Failed(f"registry re-read mismatch status={cue.get('status')} "
-                     f"caps={got}")
+    prev_status = cue.get("status")
+    try:
+        reached = drive(status, verified, note, max_rounds)
+    except Failed as e:
+        # Definitive rejection: reconcile to a SAFE state from observed
+        # state (verified=false; promotion also restores prior status),
+        # then propagate. If safe-state drive itself fails, say so.
+        safe_status = prev_status if (verified and prev_status
+                                      and prev_status != "healthy") \
+            else (status if not verified else "unverified")
+        try:
+            safe = drive(safe_status, False,
+                         "TRANSITION FAILED: reconciled to safe "
+                         "unverified state after definitive rejection.",
+                         max_rounds)
+        except Exception as se:
+            raise Failed(f"{e}; SAFE-STATE RECONCILE ALSO FAILED "
+                         f"({type(se).__name__}: {se}); observed state "
+                         "unknown, rerun resumes and re-asserts") from e
+        raise Failed(f"{e}; reconciled to safe state "
+                     f"status={safe_status} verified=false "
+                     f"(reached={safe})") from e
+    if not reached:
+        cue = registry(token)
+        raise Uncertain(
+            f"registry reconcile exhausted {max_rounds} rounds toward "
+            f"{target}; observed={_observed(cue)} "
+            f"last_ambiguous={last_ambiguous}; phase preserved, "
+            "rerun re-asserts from observed state")
+    cue = registry(token)
+    if _observed(cue) != target:
+        raise Uncertain(f"registry final re-read mismatch "
+                        f"observed={_observed(cue)} target={target}")
     print(f"registry now: status={status} submit_verified={verified}")
 
 def revert_registry(token, why):
@@ -516,9 +584,19 @@ def run(token, preflight_only=False):
         return run_inner(token, preflight_only)
     except Uncertain as e:
         state = load_state()
-        if state.get("phase") in ("provisional", "submitting", "planned",
-                                  "outcome_unknown", "manual_review",
+        if state.get("phase") in ("intent", "provisional",
                                   "verified_ready"):
+            # No dispatch may exist yet (intent/provisional) or evidence
+            # already passed (verified_ready): registry ambiguity must
+            # NOT destroy the resumable phase. Keep it, exit 5, rerun
+            # reconciles registry from observed server state.
+            state["error"] = str(e); save_state(state)
+            print(f"UNCERTAIN (registry/transport) in resumable phase "
+                  f"{state.get('phase')}: {e}; phase preserved, rerun "
+                  "reconciles, no dispatch created or repeated")
+            return 5
+        if state.get("phase") in ("submitting", "planned",
+                                  "outcome_unknown", "manual_review"):
             state["phase"] = "outcome_unknown"; state["error"] = str(e)
             save_state(state)
             print(f"OUTCOME UNKNOWN: {e}; ids/marker/Key/Registry "

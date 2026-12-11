@@ -32,3 +32,11 @@
 - inject 为隔离测试参数化路径/owner（环境变量，默认即生产路径 /opt/amos、root、127.0.0.1:8080，生产调用不得设置）；备份同秒碰撞改唯一后缀不覆盖；writer mkstemp 失败归入 exit11 原件不变。两脚本头标统一 R10.3 Fix3 Rev2。
 - Adapter 50 passed 重跑（`evidence/lane_d_rev2_adapter_tests.txt`），快照与实现仓 cmp 一致。清单 `lane-d/MANIFEST_LANE_D_REV2.sha256`。
 - 状态不变：未注入 Key、未调用真实 Manus、未改生产；Cue unverified、L1 FAILED、L2–L5 UNVERIFIED。脚本复审 PASS + 用户单独授权前不注入。
+
+## Revision 3（2026-12-11，Rev2 REVISE D1/D2/D3 修复）
+- **D1 响应丢失模糊失败恢复**：`set_registry` 改观察态对账循环——每次 mutation 结果模糊（传输丢失/408/429/5xx，服务器可能已提交）后必先 GET 回读，以服务器实际状态决定下一步，绝不凭传输结果推断提交与否、绝不盲目补偿。消费者不变量明示：分发只认 `submit.verified` 标志；`(healthy,false)` 是明确允许的过渡态；`(非healthy,true)` 永不可观察（降级先清 verified、升级 verified 最后写、陈旧 verified 先清再重建）。确定性拒绝（4xx）先对账回安全态（verified=false+原 status）再报错；对账轮次耗尽/回读丢失抛 Uncertain 且保留可恢复 phase（intent/provisional/verified_ready 不再被打成 outcome_unknown），rerun 从观察态续跑。
+- **D2 退出码原样传递**：inject 保留 verifier 精确退出码 4（waiting）/5（outcome_unknown）及其他非 3 码，配置保留；3=确定性失败回滚；**6=回滚/恢复失败**（含 registry revert 失败、--rollback compose 失败），与确定性失败明确区分。
+- **D3 测试矩阵**：假 Hub 新增 apply-then-response-loss 注入（`apply_uncertain`/`apply_500`：先提交+快照、再丢响应/回 500），覆盖 promotion 两请求、provisional 两请求、downgrade/revert 两请求、持续模糊耗尽保 phase+rerun 恢复、对账回读丢失+rerun 零重复 mutation、确定性 422 对账安全态、陈旧 verified 清除顺序；全部断言 observer 不变量。inject 新增退出码 4/5/2/7 精确传递、回滚失败 exit6、revert 失败 exit6 测试。脚本测试共 **46 passed**（`evidence/lane_d_rev3_script_tests.txt`），Adapter 50 passed 重跑（`evidence/lane_d_rev3_adapter_tests.txt`）。新测试在 Rev2 代码上应红：apply_uncertain promotion PUT 会走旧补偿路径产生 (configured,true)，exit4/5 旧断言即 3。
+- 脚本 sha256：inject `5d2253140cf5d84c88119332aa6c3d14e51146a8418b5f0f34d8ea778a271043`、verify `1ca2a827a25eb98e0816dea4045fe1ff815934e115109bdc296d7145d70de9c4`；清单 `lane-d/MANIFEST_LANE_D_REV3.sha256`（源码+测试+原始输出逐字节）。
+- 状态不变（诚实标注）：未注入 Key、未调用真实 Manus、未改生产，非生产隔离证据；Cue unverified、L1 FAILED、L2–L5 UNVERIFIED；CI BLOCKED、PG PARTIAL 与本泳道无关照实保留。脚本复审 PASS + 用户单独授权前不注入。
+- 实现 SHA 说明：两脚本正本即交付仓 `lane-d/`（非实现仓代码）；Adapter 快照与实现仓逐字节 cmp 一致，Adapter 源码最后变更实现 SHA `974f6c3914291ec1d4635af7ea33b2addf7cf211`。
