@@ -1,0 +1,27 @@
+baseline counts {'tasks': 28, 'dispatches': 12, 'turns': 18, 'delivered': 9, 'succeeded': 22, 'unknown': 0, 'in_flight': 0, 'alembic': '005'} cue {'agent_id': 'cue', 'adapter_type': 'rest', 'status': 'healthy', 'revision': 6, 'verified_at': '2026-12-11T12:39:39.822323+00:00'} credits 1300
+backup /root/amos-backups/amos-db-cue-batch3-20261211T170350Z.dump 59731 b7bd459578566926 ;     TOC Entries: 45
+task1 任务队列健康巡检清单 ticket=AMOS-OPS-20261212-dc16e94e dispatching
+task1 parent=3bcac88323594096b6c5cf8db93aa4b8 child=38a28f44fca9406589d9e9802bbc9bb3
+task1 terminal child=succeeded parent=succeeded elapsed=80.9s manual_runs=0
+task1 reconciliation pass=True problems=[] credits 1300->1300 delta={'tasks': 2, 'dispatches': 1, 'turns': 1, 'delivered': 1, 'succeeded': 2, 'unknown': 0, 'in_flight': 0}
+task2 凭据轮换演练步骤 ticket=AMOS-OPS-20261212-6879325d dispatching
+task2 parent=4b2e3def8a4c41cab8df94b4bc4ba4c4 child=af5785f68d6a4f8aa137e380943ce46d
+task2 terminal child=succeeded parent=succeeded elapsed=80.1s manual_runs=0
+task2 reconciliation pass=True problems=[] credits 1300->1300 delta={'tasks': 2, 'dispatches': 1, 'turns': 1, 'delivered': 1, 'succeeded': 2, 'unknown': 0, 'in_flight': 0}
+task3 多副本一致性核查说明 ticket=AMOS-OPS-20261212-cf53d996 dispatching
+task3 parent=0729915443c2460baa3baf26380702f7 child=f34a587e8ce94f82a66d4bc97381d8ba
+task3 terminal child=succeeded parent=succeeded elapsed=79.0s manual_runs=0
+task3 reconciliation pass=True problems=[] credits 1300->1300 delta={'tasks': 2, 'dispatches': 1, 'turns': 1, 'delivered': 1, 'succeeded': 2, 'unknown': 0, 'in_flight': 0}
+task4 扩围停步条件登记表 ticket=AMOS-OPS-20261212-c154cd30 dispatching
+task4 parent=87340af6f4ed4c2ab72c7b507947dc81 child=b3d181b5485a4231b9ce601cf89d793b
+task4 terminal child=succeeded parent=succeeded elapsed=79.0s manual_runs=0
+task4 reconciliation pass=True problems=[] credits 1300->1300 delta={'tasks': 2, 'dispatches': 1, 'turns': 1, 'delivered': 1, 'succeeded': 2, 'unknown': 0, 'in_flight': 0}
+task5 备份保留策略草稿 ticket=AMOS-OPS-20261212-f38a60c6 dispatching
+task5 parent=ec2626a92a984e8db79d45fedc8fe1af child=ac715c1a2398432c98bc1b5bf9a570f8
+task5 terminal child=succeeded parent=succeeded elapsed=82.8s manual_runs=0
+task5 reconciliation pass=True problems=[] credits 1300->1300 delta={'tasks': 2, 'dispatches': 1, 'turns': 1, 'delivered': 1, 'succeeded': 2, 'unknown': 0, 'in_flight': 0}
+task6 零人工收口周报模板 ticket=AMOS-OPS-20261212-a90b4b90 dispatching
+task6 parent=96dde791503e4e5c9b49a9a513a19b85 child=ab32d2b1a8e8425880a1ce6712272391
+task6 terminal child=succeeded parent=succeeded elapsed=16.7s manual_runs=0
+task6 reconciliation pass=True problems=[] credits 1300->1300 delta={'tasks': 2, 'dispatches': 1, 'turns': 1, 'delivered': 1, 'succeeded': 2, 'unknown': 0, 'in_flight': 0}
+BATCH COMPLETE 6/6
