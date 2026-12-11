@@ -1,30 +1,22 @@
 {
-  "schema_version": "1.1",
-  "task_id": "cue-expansion-batch4-20261212",
-  "delivery_sha": "6f16e7c5c1a1e02f36898b7aeda21380f2c0c61b",
-  "review_round": 11,
-  "artifact_refs": [
-    "parallel/CUE_EXPANSION_BATCH4_REMAINING6_PLAN_REV11.md",
-    "evidence/MANIFEST_CUE_EXPANSION_BATCH4_PLAN_REV11.sha256",
-    "evidence/cue_batch4_dispatch_gate_evidence.txt",
-    "evidence/cue_batch4_orchestrator_fixed_list_excerpt.txt",
-    "evidence/cue_expansion_batch4_plan_rev11_hashcheck.txt"
-  ],
-  "requested_at": "2026-12-11T18:46:43Z",
-  "status": "replied",
-  "attempt": 1,
-  "run_id": "run-cue-expansion-batch4-20261212-r11-1",
-  "result_ref": "REVIEWS/cue-expansion-batch4-20261212-r11-run-cue-expansion-batch4-20261212-r11-1.md",
-  "review_commit_sha": "8cd99c86af451e86cb40dca1fa889fea74f00c5d",
-  "submission": {
-    "phase": "submitted",
-    "attempt_id": "run-cue-expansion-batch4-20261212-r11-1",
-    "evidence": {
-      "kind": "ui_confirmed",
-      "at": "2026-12-11T18:48:09.141Z",
-      "detail": "The resident AMOS runner submitted this run_id pointer text into this ChatGPT UI conversation; the composer cleared confirming submission, generation completed with a stable reply, and this review is that reply."
-    }
-  },
-  "last_error": null,
-  "updated_at": "2026-12-11T18:48:09.141Z"
+ "schema_version": "1.1",
+ "task_id": "cue-expansion-batch4-20261212",
+ "delivery_sha": "729508037e4ad88f7e970b703717592454dfd3da",
+ "review_round": 12,
+ "artifact_refs": [
+  "parallel/CUE_EXPANSION_BATCH4_REMAINING6_PLAN_REV12.md",
+  "evidence/MANIFEST_CUE_EXPANSION_BATCH4_PLAN_REV12.sha256",
+  "evidence/cue_batch4_dispatch_gate_evidence_rev12.txt",
+  "evidence/cue_batch4_orchestrator_snapshot.py",
+  "evidence/cue_expansion_batch4_plan_rev12_hashcheck.txt"
+ ],
+ "requested_at": "2026-12-11T18:49:18Z",
+ "status": "pending",
+ "attempt": 0,
+ "run_id": null,
+ "result_ref": null,
+ "review_commit_sha": null,
+ "submission": null,
+ "last_error": null,
+ "updated_at": "2026-12-11T18:49:18Z"
 }
