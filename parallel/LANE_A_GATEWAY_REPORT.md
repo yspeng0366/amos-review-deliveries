@@ -85,3 +85,50 @@ Closes Rev2 review blockers A-REV2-1..3 + schema tightening:
   real client session, ChatGPT platform G0/Tunnel, production OAuth
   store path/permissions/backup, real subject-provider integration,
   CI BLOCKED, PG PARTIAL. No production change.
+
+## Revision 4 (2026-12-11)
+
+Impl commit: `06ce0f56d5115fae6cd51d6d47177ed503509465` (non-production).
+Responds to REVIEWS/LANE_A_GATEWAY_REVISION3_REVIEW_20261211.md (REVISE).
+
+- A-REV3-1 refresh lifecycle atomicity: new `OAuthStore.refresh_atomic()`
+  runs old-token consume, reuse detection + whole-family revocation, and
+  replacement access+refresh insertion in ONE `BEGIN IMMEDIATE`
+  transaction. Candidate replacements are generated before the call but
+  inserted only inside that transaction and returned only on success, so
+  no replay can revoke the family and then have a late insert land a live
+  token. Wrong client_id neither consumes nor revokes (checked inside the
+  same transaction); expired token mints nothing. `put_tokens()` pair
+  insertion is likewise a single transaction.
+- A-REV3-2 family-linked revocation (RFC 7009 policy): `/revoke` of
+  either the access or the refresh token atomically revokes the entire
+  token family (all access + refresh rows). A revoked access token cannot
+  be resurrected via its refresh token; revoking refresh kills live
+  access tokens. Unknown token = no-op, repeat revoke idempotent, other
+  families untouched. HTTP 200 in all cases per RFC 7009.
+- Non-blocking item 1 also fixed: dead `Gateway.peek_refresh()` (would
+  have raised AttributeError) deleted.
+- Tests `tests/test_gateway_lane_a_rev4.py` (7): 8-process concurrent
+  duplicate `POST /token` refresh against one shared SQLite file ->
+  exactly one 200, seven 400, and afterwards original access, winner
+  access and winner refresh are ALL dead (family revoked by replay, no
+  late-insert live token); sequential replay kills replacements;
+  wrong-client does not burn/revoke; deterministic atomicity proof
+  (replacement-insert collision rolls back consumption, old token still
+  refreshable); revoke-access-kills-refresh, revoke-refresh-kills-access
+  (incl. pre-rotation rows), idempotent/unknown/family-scoped revoke.
+- Regression validity on Rev3 code: both family-revoke tests FAIL and
+  the atomicity test errors (no refresh_atomic); the concurrent-duplicate
+  test passed on Rev3 code in that run (race window is timing-dependent;
+  Rev4 closes it structurally, not by timing).
+- Evidence: evidence/lane_a_rev4_tests.txt 26 passed (3 Rev1 + 9 Rev2 +
+  7 Rev3 + 7 Rev4), manifest evidence/MANIFEST_LANE_A_REV4.sha256,
+  snapshot impl-snapshot/app/gateway.py + four test files byte-identical
+  (cmp) to impl 06ce0f5.
+- Still open (not claimed): MCP Streamable HTTP GET/SSE + Inspector /
+  real client session, ChatGPT platform G0/Tunnel, production OAuth
+  store path/permissions/backup, real subject-provider integration,
+  nested schema item/range validation, FORBIDDEN_ARGS strip-vs-reject
+  consistency, CI BLOCKED (workflow file landed in impl repo 5e87da8 but
+  no verified green run claimed here), PG PARTIAL. No production change,
+  no platform registration, no Tunnel, no real identity issuance.

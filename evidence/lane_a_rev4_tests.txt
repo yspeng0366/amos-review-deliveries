@@ -1,0 +1,43 @@
+Python 3.12.3
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/hatch/workspace/amos-hub-impl/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /tmp/lane-a-rev4
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collecting ... collected 26 items
+
+tests/test_gateway_lane_a.py::test_discovery_and_pkce PASSED             [  3%]
+tests/test_gateway_lane_a.py::test_seven_tools_only_and_admin_rejected PASSED [  7%]
+tests/test_gateway_lane_a.py::test_all_tools_forward_to_hub PASSED       [ 11%]
+tests/test_gateway_lane_a_rev2.py::test_real_authorize_consent_flow_and_deny PASSED [ 15%]
+tests/test_gateway_lane_a_rev2.py::test_authorize_validation_and_fail_closed PASSED [ 19%]
+tests/test_gateway_lane_a_rev2.py::test_consent_bound_to_subject PASSED  [ 23%]
+tests/test_gateway_lane_a_rev2.py::test_dual_principal_isolation_and_override_stripped PASSED [ 26%]
+tests/test_gateway_lane_a_rev2.py::test_refresh_rotation_and_reuse_revokes_family PASSED [ 30%]
+tests/test_gateway_lane_a_rev2.py::test_persistence_across_restart_and_hash_at_rest PASSED [ 34%]
+tests/test_gateway_lane_a_rev2.py::test_code_single_use_and_pkce_failure_burns_code PASSED [ 38%]
+tests/test_gateway_lane_a_rev2.py::test_mcp_adversarial PASSED           [ 42%]
+tests/test_gateway_lane_a_rev2.py::test_rate_limit_isolation PASSED      [ 46%]
+tests/test_gateway_lane_a_rev3.py::test_readonly_token_cannot_create_or_cancel PASSED [ 50%]
+tests/test_gateway_lane_a_rev3.py::test_cancel_scope_cannot_read_artifacts_and_create_scope_only_creates PASSED [ 53%]
+tests/test_gateway_lane_a_rev3.py::test_missing_and_mismatched_client_id_rejected_both_grants PASSED [ 57%]
+tests/test_gateway_lane_a_rev3.py::test_strict_argument_allowlist_and_types PASSED [ 61%]
+tests/test_gateway_lane_a_rev3.py::test_cross_process_single_use_code PASSED [ 65%]
+tests/test_gateway_lane_a_rev3.py::test_cross_process_single_use_consent PASSED [ 69%]
+tests/test_gateway_lane_a_rev3.py::test_cross_process_refresh_rotation_exactly_one PASSED [ 73%]
+tests/test_gateway_lane_a_rev4.py::test_concurrent_duplicate_refresh_one_winner_family_dead PASSED [ 76%]
+tests/test_gateway_lane_a_rev4.py::test_sequential_refresh_then_replay_kills_replacements PASSED [ 80%]
+tests/test_gateway_lane_a_rev4.py::test_wrong_client_refresh_does_not_burn_or_revoke PASSED [ 84%]
+tests/test_gateway_lane_a_rev4.py::test_revoke_access_kills_refresh_no_resurrection PASSED [ 88%]
+tests/test_gateway_lane_a_rev4.py::test_revoke_refresh_kills_access PASSED [ 92%]
+tests/test_gateway_lane_a_rev4.py::test_revoke_idempotent_unknown_and_family_scoped PASSED [ 96%]
+tests/test_gateway_lane_a_rev4.py::test_refresh_atomic_insert_failure_rolls_back_consumption PASSED [100%]
+
+=============================== warnings summary ===============================
+../../home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /home/hatch/workspace/amos-hub-impl/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 26 passed, 1 warning in 19.61s ========================

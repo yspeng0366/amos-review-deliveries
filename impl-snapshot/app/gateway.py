@@ -1,4 +1,4 @@
-"""Lane A Revision3: MCP Gateway + OAuth 2.1 (non-production, isolated).
+"""Lane A Revision4: MCP Gateway + OAuth 2.1 (non-production, isolated).
 
 Rev2 closure vs Lane A review section 3:
 - Durable OAuth state in SQLite (codes/access/refresh/revocation/consent
@@ -129,10 +129,14 @@ class OAuthStore:
         return self._atomic(fn)
 
     def put_tokens(self, access, refresh, subject, client_id, aud, scope, family, aexp, rexp):
-        self._x("INSERT INTO access VALUES (?,?,?,?,?,?,?,0)",
+        # Rev4: pair insertion is one transaction; never a lone access or
+        # lone refresh row visible to a concurrent revoke/replay.
+        def fn():
+            self.db.execute("INSERT INTO access VALUES (?,?,?,?,?,?,?,0)",
                 (_h(access), subject, client_id, aud, scope, family, aexp))
-        self._x("INSERT INTO refresh VALUES (?,?,?,?,?,?,?,0,0)",
+            self.db.execute("INSERT INTO refresh VALUES (?,?,?,?,?,?,?,0,0)",
                 (_h(refresh), subject, client_id, aud, scope, family, rexp))
+        self._atomic(fn)
 
     def get_access(self, tok):
         with self._lock:
@@ -162,9 +166,60 @@ class OAuthStore:
             row = self.db.execute("SELECT * FROM refresh WHERE hash=?", (_h(refresh),)).fetchone()
         return dict(row) if row else None
 
+    def refresh_atomic(self, refresh, client_id, new_access, new_refresh, aexp, rexp):
+        """Rev4 A-REV3-1: consume + reuse detection/family revocation +
+        replacement mint in ONE BEGIN IMMEDIATE transaction.
+
+        A concurrent duplicate presentation is serialized either entirely
+        before this transaction (it wins; this call then sees used=1 and
+        revokes the family including the winner's replacements) or
+        entirely after it (same outcome mirrored). There is no window in
+        which a replay revokes the family and a late insert then lands a
+        live token. Wrong client_id neither consumes nor revokes.
+        Returns ("ok", row) | ("reuse"|"expired"|"client_mismatch"|"unknown", None).
+        """
+        def fn():
+            row = self.db.execute("SELECT * FROM refresh WHERE hash=?",
+                                  (_h(refresh),)).fetchone()
+            if not row: return ("unknown", None)
+            row = dict(row)
+            if client_id != row["client_id"]:
+                return ("client_mismatch", None)
+            if row["used"] or row["revoked"]:
+                self.db.execute("UPDATE refresh SET revoked=1 WHERE family=?", (row["family"],))
+                self.db.execute("UPDATE access SET revoked=1 WHERE family=?", (row["family"],))
+                return ("reuse", None)
+            if row["exp"] < time.time():
+                return ("expired", None)
+            cur = self.db.execute(
+                "UPDATE refresh SET used=1 WHERE hash=? AND used=0 AND revoked=0",
+                (_h(refresh),))
+            assert cur.rowcount == 1
+            self.db.execute("INSERT INTO access VALUES (?,?,?,?,?,?,?,0)",
+                (_h(new_access), row["subject"], row["client_id"], row["aud"],
+                 row["scope"], row["family"], aexp))
+            self.db.execute("INSERT INTO refresh VALUES (?,?,?,?,?,?,?,0,0)",
+                (_h(new_refresh), row["subject"], row["client_id"], row["aud"],
+                 row["scope"], row["family"], rexp))
+            return ("ok", row)
+        return self._atomic(fn)
+
     def revoke(self, tok):
-        self._x("UPDATE access SET revoked=1 WHERE hash=?", (_h(tok),))
-        self._x("UPDATE refresh SET revoked=1 WHERE hash=?", (_h(tok),))
+        """Rev4 A-REV3-2 (RFC 7009): revoking either token revokes the
+        whole family -- access + all refresh -- atomically, so a revoked
+        access token cannot be resurrected via its refresh token and a
+        revoked refresh token kills live access tokens. Unknown token is
+        a no-op; repeat revocation is idempotent."""
+        def fn():
+            h = _h(tok)
+            row = self.db.execute(
+                "SELECT family FROM access WHERE hash=? UNION "
+                "SELECT family FROM refresh WHERE hash=?", (h, h)).fetchone()
+            if not row: return False
+            self.db.execute("UPDATE access SET revoked=1 WHERE family=?", (row[0],))
+            self.db.execute("UPDATE refresh SET revoked=1 WHERE family=?", (row[0],))
+            return True
+        return self._atomic(fn)
 
     def put_consent(self, nonce, params, subject, exp):
         self._x("INSERT INTO consent VALUES (?,?,?,?)",
@@ -229,15 +284,17 @@ class Gateway:
 
     def refresh(self, refresh_token, client_id=None):
         if not client_id: raise ValueError("invalid_client")
-        # Bind client before consuming: a wrong-client presentation must
-        # not burn the legitimate token; rotate below stays atomic CAS.
-        peek = self.store.peek_refresh(refresh_token)
-        if not peek or client_id != peek["client_id"]:
+        # Rev4 A-REV3-1: candidate replacements are generated up front but
+        # only inserted inside the same transaction that consumes the old
+        # token / detects reuse; they are returned only on ("ok", ...).
+        access, new_refresh = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        status, row = self.store.refresh_atomic(
+            refresh_token, client_id, access, new_refresh,
+            time.time() + 3600, time.time() + 30 * 86400)
+        if status != "ok":
             raise ValueError("invalid_grant")
-        row = self.store.rotate_refresh(refresh_token)
-        if not row or row.get("reuse") or row["exp"] < time.time():
-            raise ValueError("invalid_grant")
-        return self._mint(row["subject"], row["client_id"], row["scope"], family=row["family"])
+        return {"access_token": access, "refresh_token": new_refresh,
+                "token_type": "Bearer", "expires_in": 3600, "scope": row["scope"]}
 
     def validate(self, tok):
         t = self.store.get_access(tok)
@@ -245,12 +302,7 @@ class Gateway:
             return None
         return {"principal": t["subject"], "subject": t["subject"], "scope": t["scope"]}
 
-    def peek_refresh(self, refresh):
-        with self._lock:
-            row = self.db.execute("SELECT * FROM refresh WHERE hash=?", (_h(refresh),)).fetchone()
-        return dict(row) if row else None
-
-    def revoke(self, tok): self.store.revoke(tok)
+    def revoke(self, tok): return self.store.revoke(tok)
 
     def _rate_ok(self, principal):
         now, q = time.time(), self.hits[principal]
