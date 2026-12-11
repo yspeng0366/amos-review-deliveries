@@ -10,8 +10,8 @@
     "watcher/commit_pointer.py"
   ],
   "requested_at": "2026-12-11T09:04:34Z",
-  "updated_at": "2026-12-11T09:28:40Z",
-  "status": "replied",
+  "updated_at": "2026-12-11T09:29:00Z",
+  "status": "committed",
   "run_id": "run-zero-cost-e2e-drill-r3-20261211-r1-1",
   "result_ref": "REVIEWS/zero-cost-e2e-drill-r3-20261211-r1-run-zero-cost-e2e-drill-r3-20261211-r1-1.md",
   "review_commit_sha": "dad6d28d293c5a599ef53d8505b2a31503580050",
