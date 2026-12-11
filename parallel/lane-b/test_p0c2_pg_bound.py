@@ -1,0 +1,200 @@
+"""P0-C2 PG fault injection: timeout-path failure audit bound on PostgreSQL.
+
+PG counterpart of test_p0c2_rev4 (SQLite write lock). Same skeleton:
+real-HTTP storage stall (Rev3 FaultS3) + a competing DB lock held across
+the timeout handler; the failure-audit flush/commit must fail closed
+within the processing budget (expired -> 1ms SET LOCAL lock_timeout,
+no fresh allowance), report audit_written=false explicitly, and leave
+no partial metadata/object/spool. Without the lock, the same timeout
+path writes the failure audit exactly once (audit_written=true), and
+the pool stays usable (SET LOCAL expires with the transaction).
+
+Lock choice: the failure audit is a plain INSERT into audit_outbox
+(random dedupe_key, no FK), so no pre-existing row lock can conflict
+with it on PG -- row locks only block row updates/FOR UPDATE, not
+inserts. The PG contention surface equivalent to SQLite's DB-wide
+write lock for this INSERT is a table lock: LOCK TABLE audit_outbox
+IN EXCLUSIVE MODE conflicts with the ROW EXCLUSIVE lock an INSERT
+takes, so the audit flush waits on lock_timeout exactly as the
+Rev4 busy_timeout path does. (The handler itself holds the task row
+lock via validate_lease FOR UPDATE during the storage stall; that
+does not block its own audit insert.)
+
+Budget is 2s (vs Rev4's 1s): PG round-trips + shared-CPU CI
+contention make a healthy upload exceed 1s spuriously; the bound
+assertions still distinguish bounded fail-closed from an unbounded
+wait (lock is held until the request thread returns).
+
+Gated by AMOS_PG_ADMIN_URL (admin URL of a PG16 server); ephemeral DB
+via tests/pg_guard.py, dropped afterwards. No SQLite fallback.
+"""
+import os, sys, threading, time
+os.environ.setdefault("AMOS_PEPPER_V1", "test-pepper-not-a-real-secret")
+os.environ["NO_PROXY"] = "127.0.0.1,localhost"
+os.environ["no_proxy"] = "127.0.0.1,localhost"
+import httpx
+import pytest
+from sqlalchemy import create_engine, text
+from test_p0c2_rev2 import Server, PNG, _wait_spool_empty
+from test_p0c2_rev3 import FaultS3
+
+ADMIN_URL = os.environ.get("AMOS_PG_ADMIN_URL")
+pytestmark = pytest.mark.skipif(
+    not ADMIN_URL, reason="AMOS_PG_ADMIN_URL not set: PostgreSQL BLOCKED")
+
+
+class PgServer(Server):
+    """Rev2 real-HTTP Server pointed at the ephemeral PG database."""
+    def __init__(self, tmp, pg_url, extra_env=None):
+        self.pg_url = pg_url
+        super().__init__(tmp, {"DATABASE_URL": pg_url, **(extra_env or {})})
+
+    def _scalar(self, sql):
+        eng = create_engine(self.pg_url)
+        try:
+            with eng.connect() as c:
+                return c.execute(text(sql)).scalar()
+        finally:
+            eng.dispose()
+
+    def artifact_rows(self):  # PG override of the sqlite3 helper
+        return self._scalar("SELECT count(*) FROM artifacts")
+
+    def audit_reasons(self):
+        eng = create_engine(self.pg_url)
+        try:
+            with eng.connect() as c:
+                rows = c.execute(text("SELECT payload FROM audit_outbox")).fetchall()
+        finally:
+            eng.dispose()
+        return [(r[0] or {}).get("failure_reason") for r in rows]
+
+
+class AuditTableLock:
+    """Competing PG txn holding EXCLUSIVE on audit_outbox so the
+    timeout handler's audit INSERT waits on its SET LOCAL
+    lock_timeout. Released by rollback."""
+    def __init__(self, pg_url):
+        self.eng = create_engine(pg_url)
+        self.con = self.eng.connect()
+        self.txn = self.con.begin()
+        # tolerate a short-lived outbox-deliverer txn holding ROW SHARE
+        self.con.execute(text("SET LOCAL lock_timeout = '10s'"))
+        self.con.execute(text("LOCK TABLE audit_outbox IN EXCLUSIVE MODE"))
+
+    def release(self):
+        try:
+            self.txn.rollback()
+        finally:
+            self.con.close()
+            self.eng.dispose()
+
+
+@pytest.fixture()
+def fault(tmp_path):
+    os.environ["AMOS_ALLOW_DESTRUCTIVE_TEST_DB"] = "1"
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from pg_guard import create_ephemeral, drop_ephemeral
+    url, name = create_ephemeral(ADMIN_URL)
+    s3 = FaultS3()
+    srv = PgServer(tmp_path, url,
+                   {**s3.env(), "ARTIFACT_PROCESS_BUDGET_S": "2"})
+    yield s3, srv
+    srv.stop(); s3.stop()
+    drop_ephemeral(ADMIN_URL, name)
+
+
+def _in_thread(fn):
+    box = {}
+    def run():
+        t0 = time.monotonic()
+        try: box["r"] = fn()
+        except BaseException as e: box["exc"] = e
+        box["elapsed"] = time.monotonic() - t0
+    th = threading.Thread(target=run); th.start()
+    return th, box
+
+
+def test_pg_upload_timeout_audit_bounded_under_lock(fault):
+    s3, srv = fault
+    cg, m1 = srv.principal("chatgpt"), srv.principal("muse")
+    tid, c = srv.claimed(cg, m1)
+    s3.mode = "stall_part"
+    th, box = _in_thread(lambda: srv.upload(tid, c, m1))
+    # wait until multipart created (DB validate done, storage stalling),
+    # then seize the audit lock before the 2s deadline expires
+    for _ in range(100):
+        if s3.uploads: break
+        time.sleep(0.02)
+    assert s3.uploads, "multipart never started"
+    lock = AuditTableLock(srv.pg_url)
+    try:
+        th.join(timeout=20)
+        assert not th.is_alive(), "upload hung past budget under PG lock"
+    finally:
+        lock.release()
+    r, elapsed = box["r"], box["elapsed"]
+    assert r.status_code == 503, r.text
+    detail = r.json()["detail"]
+    assert detail["code"] == "process_budget_exceeded"
+    assert detail["audit_written"] is False  # explicit audit failure
+    assert elapsed < 4.0, f"timeout audit not bounded: {elapsed:.2f}s (budget 2s)"
+    print(f"PG upload timeout under audit lock: elapsed={elapsed:.2f}s "
+          f"audit_written=false")
+    assert _wait_spool_empty(srv)
+    assert srv.artifact_rows() == 0
+    assert s3.objects == {} and s3.uploads == {} and len(s3.aborted) == 1
+    assert srv.audit_reasons().count("process_budget_exceeded") == 0
+    # same timeout without lock: audit commits exactly once
+    th, box = _in_thread(lambda: srv.upload(tid, c, m1)); th.join(timeout=20)
+    r = box["r"]
+    assert r.status_code == 503 and r.json()["detail"]["audit_written"] is True
+    assert srv.audit_reasons().count("process_budget_exceeded") == 1
+    assert _wait_spool_empty(srv) and srv.artifact_rows() == 0
+    # lease/pool still usable afterwards (SET LOCAL did not poison pool)
+    s3.mode = "normal"
+    r = srv.upload(tid, c, m1)
+    assert r.status_code == 201, r.text
+
+
+def test_pg_download_timeout_audit_bounded_under_lock(fault):
+    s3, srv = fault
+    cg, m1 = srv.principal("chatgpt"), srv.principal("muse")
+    tid, c = srv.claimed(cg, m1)
+    r = srv.upload(tid, c, m1, data=PNG + b"z" * 5000)
+    assert r.status_code == 201, r.text
+    aid = r.json()["artifact_id"]
+    def download():
+        return httpx.get(f"{srv.base}/chatgpt/v1/artifacts/{aid}/download",
+                         headers={"Authorization": f"Bearer {cg['token']}"},
+                         timeout=30)
+    s3.mode = "stall_get"
+    th, box = _in_thread(download)
+    time.sleep(0.3)  # handler DB reads done, storage read stalling
+    lock = AuditTableLock(srv.pg_url)
+    try:
+        th.join(timeout=20)
+        assert not th.is_alive(), "download hung past budget under PG lock"
+    finally:
+        lock.release()
+    d, elapsed = box["r"], box["elapsed"]
+    assert d.status_code == 503, d.text
+    detail = d.json()["detail"]
+    assert detail["code"] == "process_budget_exceeded"
+    assert detail["audit_written"] is False
+    assert elapsed < 3.5, f"timeout audit not bounded: {elapsed:.2f}s (budget 2s)"
+    print(f"PG download timeout under audit lock: elapsed={elapsed:.2f}s "
+          f"audit_written=false")
+    assert _wait_spool_empty(srv)
+    assert srv.artifact_rows() == 1  # metadata untouched
+    assert srv.audit_reasons().count("process_budget_exceeded") == 0
+    # same timeout without lock: audit commits exactly once
+    th, box = _in_thread(download); th.join(timeout=20)
+    d = box["r"]
+    assert d.status_code == 503 and d.json()["detail"]["audit_written"] is True
+    assert srv.audit_reasons().count("process_budget_exceeded") == 1
+    assert _wait_spool_empty(srv) and srv.artifact_rows() == 1
+    s3.mode = "normal"
+    d = download()
+    assert d.status_code == 200 and d.content == PNG + b"z" * 5000
+    assert _wait_spool_empty(srv)

@@ -1,0 +1,38 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: amos_test
+          POSTGRES_PASSWORD: amos_test_only
+          POSTGRES_DB: amos_m20_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      AMOS_PG_ADMIN_URL: postgresql+psycopg://amos_test:amos_test_only@127.0.0.1:5432/postgres
+      AMOS_ALLOW_DESTRUCTIVE_TEST_DB: "1"
+      AMOS_PG_TEST_URL: postgresql+psycopg://amos_test:amos_test_only@127.0.0.1:5432/amos_m20_test
+      REDIS_URL: redis://127.0.0.1:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: lockfile consistency
+        run: uv lock --check
+      - name: install from lockfile
+        run: uv sync --locked --all-extras
+      - name: redis behavior check
+        run: uv run python -c "import redis,os; r=redis.from_url(os.environ['REDIS_URL']); assert r.ping(); r.set('ci-probe','1'); assert r.get('ci-probe')==b'1'; print('redis ok')"
+      - name: tests (sqlite unit + postgres integration)
+        run: uv run pytest -q
