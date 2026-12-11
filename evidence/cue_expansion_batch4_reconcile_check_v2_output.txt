@@ -1,0 +1,3 @@
+wave1 problems: []
+negative controls OK: mismatched-pairing, duplicate-dispatch, missing-stopped, stale-stopped, deferred-request-id all FAIL
+{"wave1_pass": true}

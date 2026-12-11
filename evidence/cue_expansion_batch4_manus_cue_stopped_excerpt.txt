@@ -1,0 +1,75 @@
+# manus_cue.py stopped branch excerpt, lines 489-560
+# impl HEAD ad9f5e4d39813aa7be8c6955cb534ff660bd36bd; file last changed faeb157
+
+489	        if raw == "stopped":
+490	            # Stale-stop guard: right after submit, the provider status
+491	            # can still read "stopped" from the PREVIOUS turn while this
+492	            # turn's window contains only the user_message we just sent
+493	            # (no lifecycle/reply event yet). That is a pending turn, not
+494	            # an unclassified stop — reporting unknown here strands the
+495	            # task. Only the all-user_message window qualifies: an idle
+496	            # stop, no in-window events, or any agent activity keeps the
+497	            # conservative unknown handling below (never succeeded).
+498	            marker = self._latest_turn(provider_ref).get("submitted_ms")
+499	            window = ([ev for ev in events
+500	                       if (ts := _event_ts(ev)) is not None and ts >= marker]
+501	                      if marker is not None else [])
+502	            if window and all(ev.get("type") == "user_message" for ev in window):
+503	                out["status"] = "running"
+504	                out["stop_reason"] = "turn_pending"
+505	                out["note"] = ("Provider still reports the previous turn's stopped state; "
+506	                               "this turn's window holds only the submitted user_message, "
+507	                               "so the turn is pending, not finished or unknown.")
+508	                return out
+509	            kind, event_id = self._waiting_kind(events)
+510	            if kind:
+511	                out["status"] = "waiting_user"
+512	                out["waiting_kind"] = kind
+513	                if event_id:
+514	                    out["waiting_for_event_id"] = event_id
+515	                return out
+516	            # Completion may only be claimed for a turn THIS adapter
+517	            # submitted (turn marker), and only on completion EVIDENCE:
+518	            # the agent's own lifecycle event closing the turn — a
+519	            # status_update with agent_status=stopped as the newest event
+520	            # of the turn window — plus evidence the turn actually ran
+521	            # (a running lifecycle event or an assistant reply inside the
+522	            # window). An assistant_message alone, brief text, an idle
+523	            # stop, or events from an earlier turn prove nothing.
+524	            if marker is None:
+525	                out["status"] = "unknown"
+526	                out["stop_reason"] = "stopped_no_turn_context"
+527	                out["note"] = ("Manus task is stopped, but this adapter holds no submission "
+528	                               "marker for it, so no turn outcome can be attributed. "
+529	                               "Not assumed succeeded.")
+530	                return out
+531	            if not window:
+532	                out["status"] = "unknown"
+533	                out["stop_reason"] = "stopped_unclassified"
+534	                out["note"] = "No events from this turn were found; outcome not assumed."
+535	                return out
+536	            newest = window[0]
+537	            ntype = newest.get("type")
+538	            if ntype == "error_message":
+539	                out["status"] = "failed"
+540	                out["stop_reason"] = "error_message"
+541	                return out
+542	            if ntype == "status_update" and (newest.get("status_update") or {}).get("agent_status") == "stopped":
+543	                stopped_ts = _event_ts(newest)
+544	                running_ts = [_event_ts(e) for e in window[1:]
+545	                              if e.get("type") == "status_update"
+546	                              and (e.get("status_update") or {}).get("agent_status") == "running"]
+547	                # Conservative tie rule (R1): the stop must be STRICTLY
+548	                # later than every running event of this turn; a running
+549	                # event at the same timestamp cannot be ordered before
+550	                # the stop, so the evidence is ambiguous.
+551	                unambiguous = all(stopped_ts > ts for ts in running_ts)
+552	                activity = unambiguous and (bool(running_ts) or any(
+553	                    e.get("type") == "assistant_message" for e in window[1:]))
+554	                if activity:
+555	                    out["status"] = "succeeded"
+556	                    out["stop_reason"] = "finished"
+557	                    out["completion_evidence"] = "status_update agent_status=stopped closing a turn with in-window activity"
+558	                    out["note"] = "The agent finished this turn; the main task remains open for continuation."
+559	                    return out
+560	                out["status"] = "unknown"
