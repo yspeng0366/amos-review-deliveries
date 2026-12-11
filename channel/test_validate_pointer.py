@@ -324,6 +324,7 @@ class TestGuards(unittest.TestCase):
 
     def test_artifact_ref_allowlist(self):
         for ref in ["REVIEWS/a.md", "parallel/b.md", "lane-a/c.txt",
+                    "evidence/MANIFEST_X.sha256",
                     "REPORT.md",
                     "https://github.com/yspeng0366/amos-review-deliveries/blob/"
                     + "a" * 40 + "/REVIEWS/a.md"]:

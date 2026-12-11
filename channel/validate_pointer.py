@@ -109,7 +109,7 @@ SUBMISSION_PHASES_BY_STATUS = {
 
 ALLOWED_REF_PREFIXES = ("REVIEWS/", "parallel/", "channel/", "evidence/",
                         "impl-snapshot/", "chatgpt-inbox/", "watcher/")
-ALLOWED_REF_EXTS = (".md", ".txt", ".json", ".py")
+ALLOWED_REF_EXTS = (".md", ".txt", ".json", ".py", ".sha256")
 ROOT_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.(md|txt|json)$")
 TASK_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$")
 RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$")

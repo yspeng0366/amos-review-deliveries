@@ -145,7 +145,7 @@ failed  -> pending   仅当 last_error.retryable 且 attempt < 5
 
 路径白名单（`artifact_refs`）：仓内相对路径，前缀限
 `REVIEWS/ parallel/ channel/ evidence/ impl-snapshot/ chatgpt-inbox/ watcher/ lane-*/`，
-或仓根 `*.md/*.txt/*.json`；扩展名限 `.md/.txt/.json/.py`；禁绝对路径、
+或仓根 `*.md/*.txt/*.json`；扩展名限 `.md/.txt/.json/.py/.sha256`（`.sha256` 为证据清单）；禁绝对路径、
 `..`/`.`/空段、反斜杠。URL 形式仅 `https://github.com/…` 或
 `https://raw.githubusercontent.com/…` 且路径含完整 40 位 SHA 段（钉死版本）。
 越界 → `PATH_NOT_ALLOWED`。
