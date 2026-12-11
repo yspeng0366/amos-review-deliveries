@@ -9,12 +9,20 @@
     "chatgpt-inbox/zero-cost-e2e-drill-r3-20261211.json"
   ],
   "requested_at": "2026-12-11T09:30:52Z",
-  "updated_at": "2026-12-11T09:30:52Z",
-  "status": "pending",
-  "run_id": null,
-  "result_ref": null,
-  "review_commit_sha": null,
-  "attempt": 0,
-  "submission": null,
+  "updated_at": "2026-12-11T09:31:57Z",
+  "status": "replied",
+  "run_id": "run-zero-cost-e2e-final-20261211-r1-1",
+  "result_ref": "REVIEWS/zero-cost-e2e-final-20261211-r1-run-zero-cost-e2e-final-20261211-r1-1.md",
+  "review_commit_sha": "4b4894bf16ee8cdba9bcfb2e3dbf943875df69a1",
+  "attempt": 1,
+  "submission": {
+    "phase": "submitted",
+    "attempt_id": "run-zero-cost-e2e-final-20261211-r1-1",
+    "evidence": {
+      "kind": "ui_confirmed",
+      "at": "2026-12-11T09:31:57Z",
+      "detail": "The final-review pointer was received as a user message in the current ChatGPT UI conversation; the fixed-SHA review was completed and its REVISE result commit was created."
+    }
+  },
   "last_error": null
 }
