@@ -1,0 +1,15 @@
+PASS  idle heartbeat before task
+PASS  claim+submit once
+PASS  committed after result readback
+PASS  running cleared, back to idle-able
+PASS  duplicate pointer ignored
+PASS  crash recovery: running task survives restart
+PASS  crash recovery: processed set survives (no re-exec of drill-001)
+PASS  replay with new run_id submits
+PASS  replayed task commits once
+PASS  login expired parks task
+PASS  after re-login task proceeds
+PASS  sha mismatch fails closed, no submit
+PASS  github outage: bounded retry recovers
+
+13 passed, 0 failed (isolated simulation, no network/credentials)
