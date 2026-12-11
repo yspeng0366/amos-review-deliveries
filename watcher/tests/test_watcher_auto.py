@@ -28,7 +28,9 @@ from watcher_auto import (
     PointerSource,
     ResidentWatcher,
     authoritative_decide,
+    authoritative_validate,
     build_pointer_text,
+    classify_dispatch_result,
     default_decide,
     make_run_id,
     make_runner_dispatch,
@@ -47,7 +49,9 @@ def make_pointer(task_id="task-1", delivery_sha=SHA_A, review_round=1,
         "task_id": task_id,
         "delivery_sha": delivery_sha,
         "review_round": review_round,
-        "artifact_refs": [],
+        # Must satisfy the full v1.1 validator (1..32 allowlisted refs);
+        # an empty list is invalid and now correctly never dispatches.
+        "artifact_refs": ["watcher/watcher_auto.py"],
         "requested_at": requested_at,
         "updated_at": requested_at,
         "status": status,
@@ -116,6 +120,28 @@ class WatcherTestCase(unittest.TestCase):
 
     def read_status(self):
         return json.loads(self.status.read_text(encoding="utf-8"))
+
+    def preset_ledger_row(self, action="dispatched", outcome="dispatching",
+                          run_id="run-task-1-r1-1", dispatch_attempts=1,
+                          task_id="task-1", delivery_sha=SHA_A,
+                          review_round=1):
+        """Create the ledger via a throwaway watcher, then insert a row
+        simulating a previous process (e.g. crash after ledger commit)."""
+        with self.make_watcher(FakeSource(), dispatch=None):
+            pass
+        conn = sqlite3.connect(str(self.db))
+        try:
+            conn.execute(
+                "INSERT INTO discovered (task_id, delivery_sha, "
+                "review_round, first_seen_at, head_sha, action, run_id, "
+                "outcome, dispatch_attempts) VALUES (?, ?, ?, ?, ?, ?, ?, "
+                "?, ?)",
+                (task_id, delivery_sha, review_round,
+                 "2026-12-11T10:00:00Z", HEAD, action, run_id, outcome,
+                 dispatch_attempts))
+            conn.commit()
+        finally:
+            conn.close()
 
 
 class TestAutoDiscovery(WatcherTestCase):
@@ -221,8 +247,11 @@ class TestAutoDiscovery(WatcherTestCase):
         with self.make_watcher(source) as watcher:
             watcher.poll_once()
         self.assertEqual(self.dispatched, [])
+        # Full validation (F2) rejects these before the selector runs:
+        # pending attempt>=1 without a valid not_started submission
+        # record is not a valid v1.1 pointer.
         self.assertEqual([r["action"] for r in self.ledger_rows()],
-                         ["skipped_decide", "skipped_decide"])
+                         ["skipped_invalid", "skipped_invalid"])
 
     def test_attempt_with_complete_not_started_proof_executes(self):
         # Authoritative proof format (channel/validate_pointer.py):
@@ -262,7 +291,10 @@ class TestAutoDiscovery(WatcherTestCase):
         self.assertEqual([p["task_id"] for p in self.dispatched],
                          ["task-1", "task-2", "task-3"])
 
-    def test_dispatch_error_ledgered_and_never_auto_resent(self):
+    def test_dispatch_error_ledgered_and_redispatched_next_poll(self):
+        # F1/F4 outbox: a dispatch exception is retryable, not a
+        # permanently consumed key. The next poll re-dispatches with
+        # the same run_id (runner ledger de-duplicates that identity).
         calls = []
 
         def boom(pointer):
@@ -273,17 +305,27 @@ class TestAutoDiscovery(WatcherTestCase):
         with self.make_watcher(source, dispatch=boom) as watcher:
             summary = watcher.poll_once()
             self.assertEqual(len(summary["dispatched"]), 1)
-            watcher.poll_once()
-        # Restart with a now-healthy dispatch: still no automatic resend.
+            self.assertEqual(summary["state"], "degraded")
+            rows = self.ledger_rows()
+            self.assertTrue(rows[0]["outcome"].startswith("dispatch_error:"))
+            self.assertIn("runner exploded", rows[0]["outcome"])
+            self.assertEqual(rows[0]["dispatch_attempts"], 1)
+        # Restart with a now-healthy dispatch: re-dispatched, same run_id,
+        # then terminal (no further re-send).
         with self.make_watcher(source) as watcher2:
+            summary = watcher2.poll_once()
+            self.assertEqual(len(summary["dispatched"]), 1)
+            self.assertTrue(summary["dispatched"][0]["redispatch"])
+            self.assertEqual(summary["state"], "online")
             watcher2.poll_once()
         self.assertEqual(len(calls), 1)
-        self.assertEqual(self.dispatched, [])
+        self.assertEqual(len(self.dispatched), 1)
+        self.assertEqual(self.dispatched[0]["run_id"], "run-task-1-r1-1")
         rows = self.ledger_rows()
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["action"], "dispatched")
-        self.assertTrue(rows[0]["outcome"].startswith("dispatch_error:"))
-        self.assertIn("runner exploded", rows[0]["outcome"])
+        self.assertEqual(rows[0]["dispatch_attempts"], 2)
+        self.assertIn("submitted", rows[0]["outcome"])
 
     def test_dry_run_discovers_and_ledgers_without_dispatch(self):
         source = FakeSource([("chatgpt-inbox/task-1.json", make_pointer())])
@@ -586,8 +628,11 @@ class TestAuthoritativeDecide(WatcherTestCase):
             with self.make_watcher(source) as watcher:
                 watcher.poll_once()
             self.assertEqual(self.dispatched, [])
+            # F2: full validation fails closed first, before decide.
             self.assertEqual(self.ledger_rows()[0]["action"],
-                             "skipped_decide")
+                             "skipped_invalid")
+            self.assertIn("validate_pointer_unavailable",
+                          self.ledger_rows()[0]["outcome"])
         finally:
             watcher_auto._validate_pointer_candidates = original
 
@@ -679,6 +724,260 @@ class TestRunnerDispatch(unittest.TestCase):
             watcher_auto.main([
                 "--owner", "o", "--repo", "r", "--state-db", "x.db",
                 "--status", "s.json", "--runner-path", "runner_p2.py"])
+
+
+
+class TestFullValidationBeforeDispatch(WatcherTestCase):
+    """F2: authoritative validate_pointer() gates every dispatch."""
+
+    def assert_never_dispatches(self, pointer, decide=None):
+        source = FakeSource([("chatgpt-inbox/task-1.json", pointer)])
+        kwargs = {"decide": decide} if decide is not None else {}
+        with self.make_watcher(source, **kwargs) as watcher:
+            summary = watcher.poll_once()
+            watcher.poll_once()  # terminal skip: still nothing
+        self.assertEqual(self.dispatched, [])
+        self.assertEqual(summary["dispatched"], [])
+        rows = self.ledger_rows()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["action"], "skipped_invalid")
+        return rows[0]
+
+    def test_short_delivery_sha_never_dispatches(self):
+        # decide_action alone accepts any non-empty SHA; full
+        # validation must reject a short/non-40-hex one.
+        row = self.assert_never_dispatches(
+            make_pointer(delivery_sha="abc123"))
+        self.assertIn("delivery_sha", row["outcome"])
+
+    def test_missing_field_never_dispatches(self):
+        pointer = make_pointer()
+        del pointer["updated_at"]
+        row = self.assert_never_dispatches(pointer)
+        self.assertIn("updated_at", row["outcome"])
+
+    def test_extra_field_never_dispatches(self):
+        row = self.assert_never_dispatches(
+            make_pointer(unexpected_field="x"))
+        self.assertIn("unexpected_field", row["outcome"])
+
+    def test_bad_artifact_ref_never_dispatches(self):
+        for refs in (["../outside.md"], ["secrets/key.pem"],
+                     ["https://evil.example/x.md"], []):
+            with self.subTest(refs=refs):
+                self.tearDown()
+                self.setUp()
+                self.assert_never_dispatches(
+                    make_pointer(artifact_refs=refs))
+
+    def test_bad_timestamp_never_dispatches(self):
+        row = self.assert_never_dispatches(
+            make_pointer(requested_at="11/12/2026 10:00"))
+        self.assertIn("requested_at", row["outcome"])
+
+    def test_credential_shaped_content_never_dispatches(self):
+        pointer = make_pointer(last_error={
+            "code": "INTERNAL",
+            "message": "leaked sk-1234567890abcdef1234 in log",
+            "at": "2026-12-11T10:01:00Z",
+            "retryable": True,
+        })
+        row = self.assert_never_dispatches(pointer)
+        # The credential value itself must not leak into the ledger.
+        self.assertNotIn("sk-1234567890abcdef1234", row["outcome"])
+
+    def test_validation_gates_even_injected_execute_decide(self):
+        self.assert_never_dispatches(
+            make_pointer(delivery_sha="abc123"),
+            decide=lambda p: "EXECUTE")
+
+    def test_legal_pointer_passes_validation_and_dispatches(self):
+        self.assertEqual(authoritative_validate(make_pointer()), [])
+        source = FakeSource([("chatgpt-inbox/task-1.json", make_pointer())])
+        with self.make_watcher(source) as watcher:
+            summary = watcher.poll_once()
+        self.assertEqual(len(self.dispatched), 1)
+        self.assertEqual(summary["state"], "online")
+        self.assertEqual(self.ledger_rows()[0]["dispatch_attempts"], 1)
+
+
+class TestOutboxRecovery(WatcherTestCase):
+    """F1/F4: recoverable discovery outbox + outcome classification."""
+
+    def test_classify_dispatch_result(self):
+        terminal = watcher_auto.DISPATCH_TERMINAL_SUCCESS
+        retryable = watcher_auto.DISPATCH_RETRYABLE_FAILURE
+        self.assertEqual(classify_dispatch_result(
+            {"status": "ok", "returncode": 0}), terminal)
+        # Safe duplicate refused by the runner ledger exits 0.
+        self.assertEqual(classify_dispatch_result(
+            {"status": "duplicate", "returncode": 0}), terminal)
+        self.assertEqual(classify_dispatch_result(
+            {"status": "failed", "returncode": 7}), retryable)
+        self.assertEqual(classify_dispatch_result(
+            {"status": "timeout", "returncode": None}), retryable)
+        self.assertEqual(classify_dispatch_result(
+            RuntimeError("spawn failed")), retryable)
+        self.assertEqual(classify_dispatch_result(
+            {"status": "submitted"}), terminal)
+        self.assertEqual(classify_dispatch_result(
+            {"status": "lock_held"}), retryable)
+        self.assertEqual(classify_dispatch_result(
+            {"status": "milestone_write_failed"}), retryable)
+        self.assertEqual(classify_dispatch_result({}), retryable)
+        self.assertEqual(classify_dispatch_result(None), retryable)
+
+    def test_preset_dispatching_row_redispatched_same_run_id(self):
+        # Crash window: ledger committed outcome=dispatching, process
+        # died before/without the runner claiming. Next poll must
+        # re-dispatch with the identical run_id, not skip forever.
+        self.preset_ledger_row(outcome="dispatching",
+                               run_id="run-task-1-r1-1",
+                               dispatch_attempts=1)
+        source = FakeSource([("chatgpt-inbox/task-1.json", make_pointer())])
+        with self.make_watcher(source) as watcher:
+            summary = watcher.poll_once()
+            self.assertEqual(len(summary["dispatched"]), 1)
+            self.assertTrue(summary["dispatched"][0]["redispatch"])
+            watcher.poll_once()  # now terminal: no third send
+        self.assertEqual(len(self.dispatched), 1)
+        self.assertEqual(self.dispatched[0]["run_id"], "run-task-1-r1-1")
+        row = self.ledger_rows()[0]
+        self.assertEqual(row["dispatch_attempts"], 2)
+        self.assertIn("submitted", row["outcome"])
+
+    def test_runner_nonzero_redispatched_until_success(self):
+        results = [{"status": "failed", "returncode": 7},
+                   {"status": "timeout", "returncode": None},
+                   {"status": "ok", "returncode": 0}]
+        calls = []
+
+        def flaky_runner(pointer):
+            calls.append(pointer["run_id"])
+            return results[len(calls) - 1]
+
+        source = FakeSource([("chatgpt-inbox/task-1.json", make_pointer())])
+        with self.make_watcher(source, dispatch=flaky_runner) as watcher:
+            summary = watcher.poll_once()
+            self.assertEqual(summary["state"], "degraded")
+            self.assertEqual(
+                summary["status"]["retryable_dispatch_total"], 1)
+            summary = watcher.poll_once()
+            self.assertEqual(summary["state"], "degraded")
+            summary = watcher.poll_once()
+            self.assertEqual(summary["state"], "online")
+            watcher.poll_once()  # returncode 0 is terminal
+        self.assertEqual(calls, ["run-task-1-r1-1"] * 3)
+        row = self.ledger_rows()[0]
+        self.assertEqual(row["dispatch_attempts"], 3)
+        self.assertEqual(row["action"], "dispatched")
+
+    def test_returncode_zero_never_redispatched(self):
+        calls = []
+
+        def runner_ok(pointer):
+            calls.append(pointer["run_id"])
+            return {"status": "ok", "returncode": 0}
+
+        source = FakeSource([("chatgpt-inbox/task-1.json", make_pointer())])
+        with self.make_watcher(source, dispatch=runner_ok) as watcher:
+            for _ in range(3):
+                watcher.poll_once()
+        with self.make_watcher(source, dispatch=runner_ok) as watcher2:
+            watcher2.poll_once()  # restart: still terminal
+        self.assertEqual(calls, ["run-task-1-r1-1"])
+
+    def test_redispatch_cap_terminal_failed_and_degraded(self):
+        calls = []
+
+        def always_fails(pointer):
+            calls.append(pointer["run_id"])
+            return {"status": "failed", "returncode": 7}
+
+        source = FakeSource([("chatgpt-inbox/task-1.json", make_pointer())])
+        with self.make_watcher(source, dispatch=always_fails) as watcher:
+            # Initial dispatch + MAX_REDISPATCHES re-dispatches.
+            for _ in range(1 + watcher_auto.MAX_REDISPATCHES):
+                summary = watcher.poll_once()
+            self.assertEqual(summary["state"], "degraded")
+            status = self.read_status()
+            self.assertEqual(status["state"], "degraded")
+            self.assertEqual(status["terminal_failed_total"], 1)
+            self.assertEqual(status["retryable_dispatch_total"], 0)
+            # Beyond the cap: no further dispatch, still degraded.
+            summary = watcher.poll_once()
+            self.assertEqual(summary["dispatched"], [])
+            self.assertEqual(summary["state"], "degraded")
+        self.assertEqual(len(calls), 1 + watcher_auto.MAX_REDISPATCHES)
+        self.assertEqual(set(calls), {"run-task-1-r1-1"})
+        row = self.ledger_rows()[0]
+        self.assertEqual(row["action"], "terminal_failed")
+        self.assertTrue(row["outcome"].startswith("terminal_failed:"))
+        self.assertEqual(row["dispatch_attempts"],
+                         1 + watcher_auto.MAX_REDISPATCHES)
+
+    def test_crash_during_last_redispatch_terminalizes_without_resend(self):
+        # dispatching row whose budget is already exhausted (crash
+        # during the final allowed re-dispatch): mark terminal_failed
+        # + degraded instead of dispatching past the cap.
+        self.preset_ledger_row(
+            outcome="dispatching",
+            dispatch_attempts=1 + watcher_auto.MAX_REDISPATCHES)
+        source = FakeSource([("chatgpt-inbox/task-1.json", make_pointer())])
+        with self.make_watcher(source) as watcher:
+            summary = watcher.poll_once()
+        self.assertEqual(self.dispatched, [])
+        self.assertEqual(summary["state"], "degraded")
+        row = self.ledger_rows()[0]
+        self.assertEqual(row["action"], "terminal_failed")
+
+    def test_skipped_and_dry_run_rows_stay_terminal(self):
+        for action, outcome in (("skipped_decide", "skipped:decide='X'"),
+                                ("skipped_invalid",
+                                 "skipped:invalid_pointer:X:y"),
+                                ("skipped_non_pending",
+                                 "skipped:status='claimed'"),
+                                ("dry_run", "dry_run:not_dispatched")):
+            with self.subTest(action=action):
+                self.tearDown()
+                self.setUp()
+                self.preset_ledger_row(action=action, outcome=outcome,
+                                       dispatch_attempts=0)
+                source = FakeSource(
+                    [("chatgpt-inbox/task-1.json", make_pointer())])
+                with self.make_watcher(source) as watcher:
+                    summary = watcher.poll_once()
+                self.assertEqual(self.dispatched, [])
+                self.assertEqual(summary["state"], "online")
+
+    def test_old_ledger_without_attempts_column_migrates(self):
+        # Pre-outbox schema: no dispatch_attempts column. Opening the
+        # watcher migrates in place; a legacy dispatching row (crash
+        # window under the old code) becomes retryable, not consumed.
+        conn = sqlite3.connect(str(self.db))
+        conn.execute(
+            "CREATE TABLE discovered ("
+            "task_id TEXT NOT NULL, delivery_sha TEXT NOT NULL, "
+            "review_round INTEGER NOT NULL, first_seen_at TEXT NOT NULL, "
+            "head_sha TEXT, action TEXT NOT NULL, run_id TEXT, "
+            "outcome TEXT, "
+            "PRIMARY KEY (task_id, delivery_sha, review_round))")
+        conn.execute(
+            "INSERT INTO discovered VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            ("task-1", SHA_A, 1, "2026-12-11T10:00:00Z", HEAD,
+             "dispatched", "run-task-1-r1-1", "dispatching"))
+        conn.commit()
+        conn.close()
+
+        source = FakeSource([("chatgpt-inbox/task-1.json", make_pointer())])
+        with self.make_watcher(source) as watcher:
+            summary = watcher.poll_once()
+            self.assertEqual(len(summary["dispatched"]), 1)
+        self.assertEqual(len(self.dispatched), 1)
+        self.assertEqual(self.dispatched[0]["run_id"], "run-task-1-r1-1")
+        row = self.ledger_rows()[0]
+        self.assertIn("dispatch_attempts", row)
+        self.assertEqual(row["dispatch_attempts"], 1)  # 0 migrated + 1
 
 
 if __name__ == "__main__":

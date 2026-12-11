@@ -9,10 +9,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import commit_pointer
 from commit_pointer import main
 
 DELIVERY_SHA = "a" * 40
@@ -45,6 +47,18 @@ def make_pointer(**overrides):
         "updated_at": "2026-12-01T00:02:00Z",
     }
     pointer.update(overrides)
+    return pointer
+
+
+def with_submission(**submission_overrides):
+    """Legal replied pointer with selected submission fields broken."""
+    pointer = make_pointer()
+    submission = json.loads(json.dumps(pointer["submission"]))
+    evidence = submission_overrides.pop("evidence", None)
+    submission.update(submission_overrides)
+    if evidence is not None:
+        submission["evidence"].update(evidence)
+    pointer["submission"] = submission
     return pointer
 
 
@@ -108,6 +122,21 @@ class CommitPointerTestCase(unittest.TestCase):
     def origin_pointer(self):
         return json.loads(git(self.origin, "show", f"master:{REL}"))
 
+    def replace_origin_pointer(self, pointer):
+        """Push a replacement pointer to origin; return the new head."""
+        seed = Path(self.tmp.name) / "reseed"
+        if not seed.exists():
+            subprocess.run(["git", "clone", str(self.origin), str(seed)],
+                           check=True, capture_output=True)
+            self.configure(seed)
+        git(seed, "fetch", "origin", "master")
+        git(seed, "checkout", "-B", "master", "origin/master")
+        (seed / REL).write_text(json.dumps(pointer, indent=2) + "\n")
+        git(seed, "add", REL)
+        git(seed, "commit", "-m", "reseed pointer")
+        git(seed, "push", "origin", "master")
+        return self.origin_head()
+
 
 class TestCommitPointer(CommitPointerTestCase):
     def test_committed_success(self):
@@ -162,6 +191,75 @@ class TestCommitPointer(CommitPointerTestCase):
         self.assertEqual(self.origin_head(), head)
         self.assertEqual((self.repo / "scratch.txt").read_text(),
                          "uncommitted\n")
+
+    def test_proof_less_replied_rejected_repo_untouched(self):
+        # F3: commit_pointer independently full-validates the old
+        # pointer; every broken-submission variant is refused and the
+        # origin pointer stays replied at the seeded head.
+        missing_key = make_pointer()
+        del missing_key["submission"]
+        cases = [
+            ("submission key missing", missing_key),
+            ("submission null", make_pointer(submission=None)),
+            ("phase not submitted",
+             with_submission(phase="started",
+                             evidence={"kind": "submit_started"})),
+            ("attempt_id bound to another run",
+             with_submission(attempt_id="run99")),
+            ("evidence kind not ui_confirmed",
+             with_submission(evidence={"kind": "claim_checkpoint"})),
+            ("evidence at not UTC",
+             with_submission(evidence={"at": "2026-12-01 00:01:00"})),
+            ("evidence detail empty",
+             with_submission(evidence={"detail": ""})),
+        ]
+        for name, pointer in cases:
+            with self.subTest(case=name):
+                head = self.replace_origin_pointer(pointer)
+                rc, out, err = self.run_cli()
+                self.assertNotEqual(rc, 0)
+                self.assertEqual(out, "")
+                self.assertIn("rejected by authoritative validator", err)
+                self.assertEqual(self.origin_head(), head)
+                self.assertEqual(self.origin_pointer()["status"], "replied")
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+
+    def test_proof_less_already_committed_not_affirmed(self):
+        head = self.replace_origin_pointer(
+            make_pointer(status="committed", submission=None))
+        rc, out, err = self.run_cli()
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(out, "")
+        self.assertEqual(self.origin_head(), head)
+
+    def test_validator_unavailable_fails_closed_repo_untouched(self):
+        # Validator cannot be loaded -> non-zero exit, never a skipped
+        # validation, repository untouched.
+        head = self.origin_head()
+        missing = [Path(self.tmp.name) / "no-such-validate_pointer.py"]
+        with mock.patch.object(commit_pointer,
+                               "_validate_pointer_candidates",
+                               return_value=missing):
+            rc, out, err = self.run_cli()
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(out, "")
+        self.assertIn("validator unavailable", err)
+        self.assertEqual(self.origin_head(), head)
+        self.assertEqual(self.origin_pointer()["status"], "replied")
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+
+    def test_broken_validator_file_fails_closed(self):
+        broken = Path(self.tmp.name) / "validate_pointer.py"
+        broken.write_text("raise RuntimeError('boom')\n")
+        head = self.origin_head()
+        with mock.patch.object(commit_pointer,
+                               "_validate_pointer_candidates",
+                               return_value=[broken]):
+            rc, out, err = self.run_cli()
+        self.assertNotEqual(rc, 0)
+        self.assertIn("validator unavailable", err)
+        self.assertEqual(self.origin_head(), head)
+        self.assertEqual(self.origin_pointer()["status"], "replied")
 
 
 if __name__ == "__main__":

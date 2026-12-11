@@ -26,9 +26,15 @@ Behaviour, per attempt (max 3, re-verifying after every fetch):
   up to 3 attempts total.  If a concurrent writer already committed the
   same identity, that re-verification prints ``already``.
 * Identity mismatch, unexpected status, missing/invalid pointer, dirty
-  working tree, or a failed replied->committed transition check
-  (channel/validate_pointer.py ``validate_transition``, when locatable)
-  -> non-zero exit, repository untouched.
+  working tree, a failed full authoritative v1.1 validation of the old
+  pointer (``validate_pointer()``: a proof-less ``replied`` pointer, e.g.
+  missing/misbound ``submission`` UI evidence, is refused), a failed
+  validation of the proposed committed pointer, or a failed
+  replied->committed ``validate_transition`` check -> non-zero exit,
+  repository untouched.  The validator is loaded from
+  ``validate_pointer.py`` next to this module first, else
+  ``../channel/validate_pointer.py``; if it cannot be loaded the
+  committer fails closed (non-zero exit) -- validation is never skipped.
 
 Stdlib + git CLI only.  No credential is read, printed, or written here;
 push authentication is whatever the clone's origin already uses.
@@ -73,27 +79,72 @@ def _git(repo_dir: str | Path, *args: str,
     return proc
 
 
-def _load_validate_transition() -> Optional[Callable[..., list]]:
-    """channel/validate_pointer.py validate_transition, if locatable
-    (../channel/ relative to this file, or alongside it); else None."""
+def _validate_pointer_candidates() -> list[Path]:
+    """Where the authoritative ``validate_pointer.py`` may live, in order:
+    a deployment copy next to this module first, then the repo layout
+    ``../channel/validate_pointer.py``."""
     here = Path(__file__).resolve().parent
-    for candidate in (here.parent / "channel" / "validate_pointer.py",
-                      here / "validate_pointer.py"):
+    return [here / "validate_pointer.py",
+            here.parent / "channel" / "validate_pointer.py"]
+
+
+def _load_validator() -> tuple[Callable[..., list], Callable[..., list]]:
+    """Load (validate_pointer, validate_transition) from the authoritative
+    module, or raise CommitPointerError.  Fail closed: a missing/broken
+    validator never downgrades to skipping validation."""
+    problems: list[str] = []
+    for candidate in _validate_pointer_candidates():
         if not candidate.is_file():
+            problems.append(f"{candidate}: not found")
             continue
         try:
             spec = importlib.util.spec_from_file_location(
-                "amos_validate_pointer", candidate)
+                "amos_validate_pointer_commit", candidate)
             if spec is None or spec.loader is None:
+                problems.append(f"{candidate}: no loader")
                 continue
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
-            fn = getattr(module, "validate_transition", None)
-            if callable(fn):
-                return fn
-        except Exception:
-            continue  # unusable validator: fall back to checks below
-    return None
+        except Exception as exc:
+            problems.append(f"{candidate}: {type(exc).__name__}: {exc}")
+            continue
+        validate_pointer = getattr(module, "validate_pointer", None)
+        validate_transition = getattr(module, "validate_transition", None)
+        if callable(validate_pointer) and callable(validate_transition):
+            return validate_pointer, validate_transition
+        problems.append(
+            f"{candidate}: missing callable validate_pointer/"
+            "validate_transition")
+    raise CommitPointerError(
+        "authoritative validator unavailable (fail closed, not committing): "
+        + ("; ".join(problems) or "no candidates"))
+
+
+def _format_validation_errors(errors: Any) -> str:
+    if not isinstance(errors, (list, tuple)):
+        raise CommitPointerError(
+            f"validator returned {type(errors).__name__}, not a list "
+            "(fail closed, not committing)")
+    return "; ".join(
+        f"{e.get('field', '?')}: {e.get('message', e.get('code', e))}"
+        if isinstance(e, dict) else str(e)
+        for e in errors)
+
+
+def _run_validator(what: str, fn: Callable[..., list], *args: Any) -> None:
+    """Run one authoritative check; any error/refusal -> CommitPointerError."""
+    try:
+        errors = fn(*args)
+    except CommitPointerError:
+        raise
+    except Exception as exc:
+        raise CommitPointerError(
+            f"{what} validator raised {type(exc).__name__}: {exc} "
+            "(fail closed, not committing)") from exc
+    if errors:
+        raise CommitPointerError(
+            f"{what} rejected by authoritative validator: "
+            + _format_validation_errors(errors))
 
 
 def _identity_mismatches(pointer: dict[str, Any],
@@ -142,6 +193,7 @@ def commit_pointer(
     review_commit_sha: str,
     now_fn: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     validate_transition: Optional[Callable[..., list]] = None,
+    validate_pointer: Optional[Callable[..., list]] = None,
 ) -> str:
     """Mark the pointer committed; return "committed" or "already".
 
@@ -160,8 +212,16 @@ def commit_pointer(
         "result_ref": result_ref,
         "review_commit_sha": review_commit_sha,
     }
-    if validate_transition is None:
-        validate_transition = _load_validate_transition()
+    if validate_pointer is None or validate_transition is None:
+        # Fail closed: load failure raises before any fetch/commit.
+        loaded_pointer, loaded_transition = _load_validator()
+        if validate_pointer is None:
+            validate_pointer = loaded_pointer
+        if validate_transition is None:
+            validate_transition = loaded_transition
+    if not callable(validate_pointer) or not callable(validate_transition):
+        raise CommitPointerError(
+            "injected validator is not callable (fail closed, not committing)")
 
     last_push_error = ""
     for _attempt in range(1, MAX_ATTEMPTS + 1):
@@ -171,6 +231,10 @@ def commit_pointer(
         if mismatches:
             raise CommitPointerError(
                 f"identity mismatch on {rel_path}: {', '.join(mismatches)}")
+        # F3: independently full-validate the old pointer as fetched from
+        # origin/master (incl. its submission UI proof for replied /
+        # committed) -- never trust that readback already checked it.
+        _run_validator(f"old pointer {rel_path}", validate_pointer, pointer)
         status = pointer.get("status")
         if status == "committed":
             return "already"
@@ -181,14 +245,10 @@ def commit_pointer(
         updated = deepcopy(pointer)
         updated["status"] = "committed"
         updated["updated_at"] = _utc_now_rfc3339(now_fn)
-        if validate_transition is not None:
-            errors = validate_transition(pointer, updated)
-            if errors:
-                raise CommitPointerError(
-                    "replied->committed transition rejected: "
-                    + "; ".join(str(e.get("message", e))
-                                if isinstance(e, dict) else str(e)
-                                for e in errors))
+        _run_validator("proposed committed pointer",
+                       validate_pointer, updated)
+        _run_validator("replied->committed transition",
+                       validate_transition, pointer, updated)
 
         dirty = _git(repo, "status", "--porcelain").stdout.strip()
         if dirty:

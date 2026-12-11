@@ -23,15 +23,34 @@ Pointer protocol v1.1 (as specified for this lane):
 
 Safety invariants implemented here:
 
-* **Ledger before dispatch.** A new pointer is written to the discovery
-  ledger *before* ``dispatch`` is called. If dispatch raises, the row stays
-  with ``outcome=dispatch_error:...`` and the pointer is never auto-resent;
-  recovery is decided at the runner-ledger layer, not by blind resend.
-  This also means skipped pointers (non-pending / decide != EXECUTE /
-  dry-run) are ledgered and will not execute later under the same key:
-  re-issuing work requires a new key (new ``delivery_sha`` or
-  ``review_round``). That is the fail-closed reading of "only pending and
-  never-seen may EXECUTE".
+* **Full validation before dispatch (F2).** A pending pointer must pass
+  the authoritative ``validate_pointer()`` schema validator (same-directory
+  deployment copy first, then ``../channel/``) *and* the ``decide_action()``
+  selector before it may dispatch. Validator absence/load failure or any
+  validation error is a skip, never permission to execute. The raw-size
+  limit is fed the serialized-JSON byte length as an approximation (the
+  source layer hands over parsed dicts, not the original file bytes, so
+  original whitespace padding is not measured).
+* **Discovery ledger as recoverable outbox (F1/F4).** A new pointer is
+  written to the ledger *before* ``dispatch`` is called, with
+  ``outcome=dispatching`` and the attempt counter incremented, so a crash
+  in the ledger-commit -> runner-claim window leaves a *retryable* row,
+  not a consumed key. On the next poll, a row whose outcome is
+  ``dispatching`` (crash window), ``dispatch_error:...``, or a runner
+  result classified retryable by :func:`classify_dispatch_result`
+  (non-zero exit / timeout / unknown) is re-dispatched with the *same*
+  ``run_id``. Re-dispatch is safe against duplicate UI submission because
+  the runner's own persistent ledger de-duplicates by that run identity:
+  if the runner already claimed/submitted, it refuses the duplicate
+  instead of sending again. A runner ``returncode=0`` result (done or
+  safe duplicate) is terminal and never re-dispatched. Re-dispatch is
+  capped at :data:`MAX_REDISPATCHES`; beyond that the row is marked
+  ``terminal_failed`` and the status state becomes ``degraded`` (also
+  ``degraded`` while any retryable dispatch is outstanding), so failed
+  work is exposed, never silently stranded. Skipped pointers
+  (non-pending / invalid / decide != EXECUTE / dry-run) remain terminal
+  under their key: re-issuing work requires a new key (new
+  ``delivery_sha`` or ``review_round``).
 * **Offline is atomic.** If fetching the head SHA or the pointer list fails
   with :class:`NetworkUnavailable`, the whole poll is ``state=offline``,
   the ledger is untouched, nothing is dispatched, and the next poll retries.
@@ -87,7 +106,9 @@ __all__ = [
     "GitPointerSource",
     "ResidentWatcher",
     "authoritative_decide",
+    "authoritative_validate",
     "build_pointer_text",
+    "classify_dispatch_result",
     "default_decide",
     "make_run_id",
     "make_runner_dispatch",
@@ -99,6 +120,12 @@ _UNSAFE_RUN_ID = re.compile(r"[^A-Za-z0-9._-]+")
 _USER_AGENT = "amos-zero-cost-watcher/1.0 (+stdlib urllib)"
 MAX_POLL_INTERVAL = 60.0
 RUN_ID_MAX_LEN = 64
+# Outbox re-dispatch budget: at most this many re-dispatches after the
+# initial dispatch attempt (so at most 1 + MAX_REDISPATCHES dispatch
+# invocations per key) before the row becomes terminal_failed/degraded.
+MAX_REDISPATCHES = 5
+DISPATCH_TERMINAL_SUCCESS = "terminal_success"
+DISPATCH_RETRYABLE_FAILURE = "retryable_failure"
 
 
 class NetworkUnavailable(Exception):
@@ -474,7 +501,8 @@ def _load_validate_pointer() -> Any:
             spec.loader.exec_module(loaded)
         except Exception:  # noqa: BLE001 - unavailable => fail closed
             continue
-        if callable(getattr(loaded, "decide_action", None)):
+        if callable(getattr(loaded, "decide_action", None)) or callable(
+                getattr(loaded, "validate_pointer", None)):
             module = loaded
             break
     _validate_pointer_cache[cache_key] = module
@@ -496,12 +524,98 @@ def authoritative_decide(pointer: dict, seen_keys=()) -> str:
     downgrade to the legacy simplified rule and let work through.
     """
     module = _load_validate_pointer()
-    if module is None:
+    if module is None or not callable(getattr(module, "decide_action", None)):
         return "SKIP:validate_pointer_unavailable"
     try:
         return module.decide_action(pointer, seen_keys)
     except Exception as exc:  # noqa: BLE001 - fail closed, never EXECUTE
         return f"SKIP:validate_pointer_error:{type(exc).__name__}"
+
+
+def authoritative_validate(pointer: dict) -> list[str]:
+    """Full authoritative ``validate_pointer()`` check (F2).
+
+    Returns a list of ``"<code>:<field>"`` problem strings; empty means
+    the pointer satisfies the full v1.1 contract (required/unknown
+    fields, 40-hex delivery SHA, artifact-ref allowlist, timestamp
+    contract, size limit, credential exclusion, submission record).
+
+    Fail-closed: validator absence, load failure, a missing
+    ``validate_pointer`` function, or the validator raising all yield a
+    non-empty problem list -- never an implicit pass. The raw-size
+    argument is the serialized-JSON byte length, an approximation of
+    the original file size (sources hand over parsed dicts). Only
+    error codes/field names are returned, never pointer values, so a
+    credential-shaped value cannot leak into the ledger/status.
+    """
+    module = _load_validate_pointer()
+    if module is None or not callable(
+            getattr(module, "validate_pointer", None)):
+        return ["validate_pointer_unavailable:$"]
+    try:
+        raw = json.dumps(pointer, ensure_ascii=False,
+                         sort_keys=True).encode("utf-8")
+        errors = module.validate_pointer(pointer, raw_bytes=raw)
+    except Exception as exc:  # noqa: BLE001 - fail closed, never dispatch
+        return [f"validate_pointer_error:{type(exc).__name__}:$"]
+    if not isinstance(errors, list):
+        return ["validate_pointer_error:bad_verdict:$"]
+    problems = []
+    for error in errors:
+        if isinstance(error, dict):
+            problems.append(
+                f"{error.get('code', 'SCHEMA_INVALID')}:"
+                f"{str(error.get('field', '$'))[:80]}")
+        else:
+            problems.append(f"SCHEMA_INVALID:{str(error)[:80]}")
+    return problems
+
+
+# Runner/dispatch result statuses that prove the work is done (or was
+# already done and safely de-duplicated by the runner ledger) when the
+# result carries no explicit returncode.
+_TERMINAL_DISPATCH_STATUSES = frozenset({
+    "ok", "done", "submitted", "success", "succeeded", "completed",
+    "duplicate", "safe_duplicate", "already_done",
+})
+
+
+def classify_dispatch_result(result: Any) -> str:
+    """Classify one dispatch outcome for the outbox state machine (F4).
+
+    Returns :data:`DISPATCH_TERMINAL_SUCCESS` or
+    :data:`DISPATCH_RETRYABLE_FAILURE`:
+
+    * an exception (spawn failure, dispatch callable raising) is
+      retryable -- the runner may never have claimed the task;
+    * a result dict with ``returncode == 0`` is terminal success
+      (runner done, or safe duplicate refused by the runner ledger);
+    * a result dict with a non-zero or ``None`` returncode (runner
+      failure / timeout) is retryable;
+    * a result dict without ``returncode`` is terminal only for an
+      explicitly successful ``status`` (``ok``/``done``/``submitted``/
+      duplicate-style); ``timeout``/``failed``/``lock_held``/
+      ``milestone_write_failed``/unknown statuses are retryable;
+    * anything else (``None``, a bare string, ...) proves nothing
+      about runner claim, so it is retryable. Re-dispatch reuses the
+      same ``run_id`` and relies on the runner ledger to refuse a
+      duplicate UI submission, and the re-dispatch cap bounds the
+      loop, so retryable-on-unknown cannot spin or double-send.
+    """
+    if isinstance(result, BaseException):
+        return DISPATCH_RETRYABLE_FAILURE
+    if isinstance(result, dict):
+        if "returncode" in result:
+            returncode = result["returncode"]
+            if _is_int(returncode) and returncode == 0:
+                return DISPATCH_TERMINAL_SUCCESS
+            return DISPATCH_RETRYABLE_FAILURE
+        status = result.get("status")
+        if isinstance(status, str) \
+                and status.lower() in _TERMINAL_DISPATCH_STATUSES:
+            return DISPATCH_TERMINAL_SUCCESS
+        return DISPATCH_RETRYABLE_FAILURE
+    return DISPATCH_RETRYABLE_FAILURE
 
 
 def default_decide(pointer: dict) -> str:
@@ -633,12 +747,15 @@ def _requested_sort_key(item: tuple[str, dict]) -> tuple:
 
 
 class ResidentWatcher:
-    """Poll a PointerSource and dispatch each new executable pointer once.
+    """Poll a PointerSource and dispatch each new executable pointer.
 
     ``dispatch`` is an injected ``callable(pointer) -> outcome dict``; the
     pointer passed in is a copy enriched with the generated ``run_id`` and
     ``_path``. In integration this callable shells out to ``runner_p2.py``.
-    ``dispatch=None`` means dry-run: discover and ledger only.
+    ``dispatch=None`` means dry-run: discover and ledger only. Dispatch
+    outcomes feed the recoverable-outbox state machine described in the
+    module docstring (retryable failures re-dispatch with the same
+    ``run_id``, bounded by :data:`MAX_REDISPATCHES`).
 
     ``decide`` is an injected ``callable(pointer) -> verdict``. With no
     injected decide, the authoritative rule is used
@@ -680,10 +797,21 @@ class ResidentWatcher:
                 action        TEXT    NOT NULL,
                 run_id        TEXT,
                 outcome       TEXT,
+                dispatch_attempts INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (task_id, delivery_sha, review_round)
             )
             """
         )
+        # Migrate pre-outbox ledgers (no dispatch_attempts column):
+        # existing rows default to 0 attempts; a legacy row stuck at
+        # outcome=dispatching/dispatch_error thereby becomes retryable
+        # instead of permanently consumed.
+        columns = {row[1] for row in
+                   self._db.execute("PRAGMA table_info(discovered)")}
+        if "dispatch_attempts" not in columns:
+            self._db.execute(
+                "ALTER TABLE discovered ADD COLUMN dispatch_attempts "
+                "INTEGER NOT NULL DEFAULT 0")
         self._db.commit()
         self._last_head: Optional[str] = None
         self._last_dispatch: Optional[dict] = None
@@ -722,13 +850,33 @@ class ResidentWatcher:
         row = self._db.execute("SELECT COUNT(*) FROM discovered").fetchone()
         return int(row[0])
 
+    def _outbox_counts(self) -> tuple[int, int]:
+        """(retryable_dispatch_total, terminal_failed_total)."""
+        retryable = 0
+        terminal_failed = 0
+        for action, outcome in self._db.execute(
+                "SELECT action, outcome FROM discovered"):
+            if action == "terminal_failed":
+                terminal_failed += 1
+            elif self._row_is_retryable(action, outcome):
+                retryable += 1
+        return retryable, terminal_failed
+
     def _write_status(self, state: str) -> dict:
+        retryable_total, terminal_failed_total = self._outbox_counts()
+        if state == "online" and (retryable_total or terminal_failed_total):
+            # F4: outstanding retryable work or an exhausted dispatch
+            # budget is degraded, not silently "online". Offline keeps
+            # precedence as the state, with the counts still exposed.
+            state = "degraded"
         status = {
             "last_poll_at": self.clock(),
             "last_head": self._last_head,
             "state": state,
             "dry_run": self.dry_run,
             "discovered_total": self._discovered_total(),
+            "retryable_dispatch_total": retryable_total,
+            "terminal_failed_total": terminal_failed_total,
             "last_dispatch": self._last_dispatch,
         }
         tmp = self.status_path.with_suffix(self.status_path.suffix + ".tmp")
@@ -751,12 +899,45 @@ class ResidentWatcher:
         return authoritative_decide(pointer, self._seen_keys())
 
     def _already_discovered(self, key: tuple[str, str, int]) -> bool:
-        row = self._db.execute(
-            "SELECT 1 FROM discovered WHERE task_id=? AND delivery_sha=? "
+        return self._ledger_row(key) is not None
+
+    def _ledger_row(self, key: tuple[str, str, int]) -> Optional[dict]:
+        cursor = self._db.execute(
+            "SELECT task_id, delivery_sha, review_round, first_seen_at, "
+            "head_sha, action, run_id, outcome, dispatch_attempts "
+            "FROM discovered WHERE task_id=? AND delivery_sha=? "
             "AND review_round=?",
             key,
-        ).fetchone()
-        return row is not None
+        )
+        row = cursor.fetchone()
+        if row is None:
+            return None
+        return dict(zip([d[0] for d in cursor.description], row))
+
+    @staticmethod
+    def _row_is_retryable(action: Optional[str],
+                          outcome: Optional[str]) -> bool:
+        """Outbox retryability of a ledgered row (F1/F4).
+
+        Only ``action=dispatched`` rows can be retryable; skipped_*/
+        dry_run/terminal_failed rows are terminal. A dispatched row is
+        retryable when its outcome is the pre-dispatch ``dispatching``
+        marker (crash window), a ``dispatch_error:...``, or a stored
+        runner result that :func:`classify_dispatch_result` calls
+        retryable (non-zero exit / timeout / unknown). A stored
+        terminal-success result (returncode 0 / done / safe duplicate)
+        is never re-dispatched.
+        """
+        if action != "dispatched" or not outcome:
+            return False
+        if outcome == "dispatching" or outcome.startswith("dispatch_error:"):
+            return True
+        try:
+            stored = json.loads(outcome)
+        except ValueError:
+            return False
+        return classify_dispatch_result(stored) == \
+            DISPATCH_RETRYABLE_FAILURE
 
     def _ledger_insert(
         self,
@@ -765,25 +946,116 @@ class ResidentWatcher:
         action: str,
         run_id: Optional[str],
         outcome: Optional[str],
+        dispatch_attempts: int = 0,
     ) -> None:
         self._db.execute(
             "INSERT INTO discovered (task_id, delivery_sha, review_round, "
-            "first_seen_at, head_sha, action, run_id, outcome) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "first_seen_at, head_sha, action, run_id, outcome, "
+            "dispatch_attempts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (key[0], key[1], key[2], self.clock(), head_sha, action, run_id,
-             outcome),
+             outcome, dispatch_attempts),
         )
         self._db.commit()
 
     def _ledger_update_outcome(
-        self, key: tuple[str, str, int], outcome: str
+        self, key: tuple[str, str, int], outcome: str,
+        action: Optional[str] = None,
     ) -> None:
-        self._db.execute(
-            "UPDATE discovered SET outcome=? WHERE task_id=? AND "
-            "delivery_sha=? AND review_round=?",
-            (outcome, key[0], key[1], key[2]),
-        )
+        if action is None:
+            self._db.execute(
+                "UPDATE discovered SET outcome=? WHERE task_id=? AND "
+                "delivery_sha=? AND review_round=?",
+                (outcome, key[0], key[1], key[2]),
+            )
+        else:
+            self._db.execute(
+                "UPDATE discovered SET outcome=?, action=? WHERE task_id=? "
+                "AND delivery_sha=? AND review_round=?",
+                (outcome, action, key[0], key[1], key[2]),
+            )
         self._db.commit()
+
+    def _mark_terminal_failed(self, key: tuple[str, str, int],
+                              outcome: Optional[str]) -> str:
+        terminal_outcome = f"terminal_failed:{outcome or 'dispatching'}"
+        self._ledger_update_outcome(key, terminal_outcome,
+                                    action="terminal_failed")
+        return terminal_outcome
+
+    def _attempt_dispatch(
+        self,
+        key: tuple[str, str, int],
+        entry: dict,
+        path: str,
+        pointer: dict,
+        run_id: str,
+        head_sha: Optional[str],
+        *,
+        redispatch: bool,
+    ) -> dict:
+        """One dispatch invocation under the outbox state machine.
+
+        The attempt counter is incremented and ``outcome=dispatching``
+        committed *before* the dispatch callable runs, so a crash at
+        any point leaves a retryable row carrying the same ``run_id``
+        (the runner ledger de-duplicates that identity, so re-dispatch
+        cannot double-submit). The classified outcome then decides:
+        terminal success stands; retryable failure stays retryable for
+        the next poll unless the re-dispatch budget is exhausted, in
+        which case the row becomes ``terminal_failed``.
+        """
+        if redispatch:
+            self._db.execute(
+                "UPDATE discovered SET action='dispatched', run_id=?, "
+                "head_sha=?, outcome='dispatching', "
+                "dispatch_attempts=dispatch_attempts+1 "
+                "WHERE task_id=? AND delivery_sha=? AND review_round=?",
+                (run_id, head_sha, key[0], key[1], key[2]),
+            )
+            self._db.commit()
+        else:
+            self._ledger_insert(key, head_sha, "dispatched", run_id,
+                                "dispatching", dispatch_attempts=1)
+        attempts = int(self._ledger_row(key)["dispatch_attempts"])
+        dispatch_pointer = dict(pointer)
+        dispatch_pointer["run_id"] = run_id
+        dispatch_pointer["_path"] = path
+        try:
+            result = self.dispatch(dispatch_pointer)  # type: ignore[misc]
+        except Exception as exc:  # noqa: BLE001 - ledgered, re-dispatched
+            outcome = f"dispatch_error:{type(exc).__name__}:{exc}"
+            classification = classify_dispatch_result(exc)
+        else:
+            outcome = (
+                json.dumps(result, sort_keys=True, default=str)
+                if isinstance(result, dict)
+                else f"ok:{result!r}"
+            )
+            classification = classify_dispatch_result(result)
+        action = "dispatched"
+        if classification == DISPATCH_RETRYABLE_FAILURE \
+                and attempts > MAX_REDISPATCHES:
+            # Initial attempt + MAX_REDISPATCHES re-dispatches all
+            # failed: stop, mark terminal, status goes degraded.
+            outcome = f"terminal_failed:{outcome}"
+            action = "terminal_failed"
+        self._ledger_update_outcome(key, outcome, action=action)
+        self._last_dispatch = {
+            **entry,
+            "run_id": run_id,
+            "outcome": outcome,
+            "classification": classification,
+            "dispatch_attempts": attempts,
+            "at": self.clock(),
+        }
+        return {
+            **entry,
+            "run_id": run_id,
+            "outcome": outcome,
+            "classification": classification,
+            "dispatch_attempts": attempts,
+            "redispatch": redispatch,
+        }
 
     # -- polling ------------------------------------------------------------
 
@@ -791,7 +1063,12 @@ class ResidentWatcher:
         """Run one poll. Returns a summary dict; never raises for network
         failure (that is ``state="offline"``), and a dispatch exception is
         ledgered as ``dispatch_error`` rather than propagated, so one bad
-        dispatch cannot kill the resident loop or cause a resend."""
+        dispatch cannot kill the resident loop. Retryable dispatch
+        outcomes (crash-window ``dispatching``, ``dispatch_error``, runner
+        non-zero/timeout) are re-dispatched with the same ``run_id`` on
+        the next poll, bounded by :data:`MAX_REDISPATCHES`; the summary
+        state is ``degraded`` while retryable/terminal-failed work is
+        outstanding."""
         try:
             head_sha = self.source.head_sha()
             pointers = self.source.list_pointers()
@@ -812,6 +1089,7 @@ class ResidentWatcher:
         discovered: list[dict] = []
         dispatched: list[dict] = []
         skipped: list[dict] = []
+        attempted_this_poll: set[tuple[str, str, int]] = set()
 
         for path, pointer in sorted(pointers, key=_requested_sort_key):
             task_id = pointer.get("task_id")
@@ -835,14 +1113,72 @@ class ResidentWatcher:
                 "review_round": review_round,
                 "path": path,
             }
-            if self._already_discovered(key):
-                skipped.append({**entry, "reason": "already_discovered"})
+            row = self._ledger_row(key)
+            if row is not None:
+                if key in attempted_this_poll or not self._row_is_retryable(
+                        row["action"], row["outcome"]):
+                    # Terminal row (done / safe duplicate / skipped_* /
+                    # dry_run / terminal_failed), or this key already got
+                    # its one dispatch attempt this poll: never re-send.
+                    skipped.append({**entry, "reason": "already_discovered"})
+                    continue
+                # Recoverable outbox row: crash-window dispatching,
+                # dispatch_error, or runner non-zero/timeout. Re-dispatch
+                # with the SAME run_id; the runner's persistent ledger
+                # de-duplicates that identity, so if the runner already
+                # claimed/submitted it refuses the duplicate instead of
+                # submitting to the UI twice. The decide selector is not
+                # re-run here (it would SKIP_REPLAY a seen key by design);
+                # full pointer validation still gates every dispatch.
+                run_id = row["run_id"] or make_run_id(pointer)
+                if int(row["dispatch_attempts"]) > MAX_REDISPATCHES:
+                    # Budget already exhausted by a crash during the last
+                    # allowed re-dispatch: do not dispatch again.
+                    outcome = self._mark_terminal_failed(key, row["outcome"])
+                    skipped.append({**entry, "run_id": run_id,
+                                    "reason": outcome})
+                    continue
+                if self.dry_run:
+                    # Leave the row retryable for a real dispatcher;
+                    # dry-run must not consume or terminalize it.
+                    skipped.append({**entry, "run_id": run_id,
+                                    "reason": "dry_run:retry_pending"})
+                    continue
+                problems = authoritative_validate(pointer)
+                if problems:
+                    # Fail closed this poll without burning the retry
+                    # budget or terminalizing: a restored validator /
+                    # fixed pointer can still recover the row.
+                    skipped.append({
+                        **entry, "run_id": run_id,
+                        "reason": "skipped:invalid_pointer:"
+                                  + ",".join(problems)[:500],
+                    })
+                    continue
+                attempted_this_poll.add(key)
+                dispatched.append(self._attempt_dispatch(
+                    key, entry, path, pointer, run_id, head_sha,
+                    redispatch=True))
                 continue
 
             # New key: decide its fate, ledger it, then (maybe) dispatch.
             if pointer.get("status") != "pending":
                 action = "skipped_non_pending"
                 outcome = f"skipped:status={pointer.get('status')!r}"
+                self._ledger_insert(key, head_sha, action, None, outcome)
+                discovered.append({**entry, "action": action})
+                skipped.append({**entry, "reason": outcome})
+                continue
+
+            # F2: full authoritative validation before the selector and
+            # before dispatch, regardless of any injected decide. Any
+            # problem (including validator unavailable) skips terminally
+            # under this key; nothing malformed reaches the runner.
+            problems = authoritative_validate(pointer)
+            if problems:
+                action = "skipped_invalid"
+                outcome = ("skipped:invalid_pointer:"
+                           + ",".join(problems))[:500]
                 self._ledger_insert(key, head_sha, action, None, outcome)
                 discovered.append({**entry, "action": action})
                 skipped.append({**entry, "reason": outcome})
@@ -866,47 +1202,21 @@ class ResidentWatcher:
                 skipped.append({**entry, "reason": outcome, "run_id": run_id})
                 continue
 
-            # Ledger BEFORE dispatch: from here on this key can never be
-            # dispatched again, whatever happens below.
-            self._ledger_insert(
-                key, head_sha, "dispatched", run_id, "dispatching"
-            )
+            # Ledger BEFORE dispatch (outbox): the row, attempt counter
+            # and dispatching marker are committed first, so a crash
+            # before the runner claims leaves a retryable row that the
+            # next poll safely re-dispatches with the same run_id.
             discovered.append(
                 {**entry, "action": "dispatched", "run_id": run_id}
             )
-            dispatch_pointer = dict(pointer)
-            dispatch_pointer["run_id"] = run_id
-            dispatch_pointer["_path"] = path
-            try:
-                result = self.dispatch(dispatch_pointer)  # type: ignore[misc]
-            except Exception as exc:  # noqa: BLE001 - ledgered, not resent
-                outcome = f"dispatch_error:{type(exc).__name__}:{exc}"
-                self._ledger_update_outcome(key, outcome)
-                self._last_dispatch = {
-                    **entry,
-                    "run_id": run_id,
-                    "outcome": outcome,
-                    "at": self.clock(),
-                }
-                dispatched.append({**entry, "run_id": run_id, "outcome": outcome})
-                continue
-            outcome = (
-                json.dumps(result, sort_keys=True, default=str)
-                if isinstance(result, dict)
-                else f"ok:{result!r}"
-            )
-            self._ledger_update_outcome(key, outcome)
-            self._last_dispatch = {
-                **entry,
-                "run_id": run_id,
-                "outcome": outcome,
-                "at": self.clock(),
-            }
-            dispatched.append({**entry, "run_id": run_id, "outcome": outcome})
+            attempted_this_poll.add(key)
+            dispatched.append(self._attempt_dispatch(
+                key, entry, path, pointer, run_id, head_sha,
+                redispatch=False))
 
         status = self._write_status("online")
         return {
-            "state": "online",
+            "state": status["state"],
             "head_sha": head_sha,
             "discovered": discovered,
             "dispatched": dispatched,
@@ -1057,7 +1367,8 @@ def _build_dispatch_cmd(template: str) -> Callable[[dict], dict]:
     Placeholders: ``{task_id} {delivery_sha} {review_round} {run_id}``.
     The template is split with ``shlex`` and executed without a shell, so
     pointer fields can never inject shell syntax. A non-zero exit is
-    reported in the outcome dict (and ledgered); it is not retried here.
+    reported in the outcome dict; the watcher's outbox classification
+    re-dispatches it (same run_id, bounded) on later polls.
     """
     argv_template = shlex.split(template)
     if not argv_template:
