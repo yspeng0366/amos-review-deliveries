@@ -1,0 +1,38 @@
+$ python3 parallel/ci_verify.py
+PASS  manifest exists  evidence/MANIFEST_CI_GREEN_REV2.sha256
+PASS  manifest ci entries  10 entries
+PASS  hash evidence/ci/README.md
+PASS  hash evidence/ci/ci.yml
+PASS  hash evidence/ci/run_48718625149.json
+PASS  hash evidence/ci/run_48718625149_api.json
+PASS  hash evidence/ci/run_48718625149_jobs_api.json
+PASS  hash evidence/ci/run_48718625149_test_summary.txt
+PASS  hash evidence/ci/run_48720321263.json
+PASS  hash evidence/ci/run_48720321263_api.json
+PASS  hash evidence/ci/run_48720321263_jobs_api.json
+PASS  hash evidence/ci/run_48720321263_test_summary.txt
+PASS  run 48718625149 id agree
+PASS  run 48718625149 headSha agree  579d57eb4e58
+PASS  run 48718625149 conclusion success
+PASS  run 48718625149 job test success
+PASS  run 48718625149 tests step success
+PASS  run 48718625149 summary passed>0 no failed  test	tests (sqlite unit + postgres integration)	2026-12-11T05:14:20.8646439Z 437
+PASS  run 48720321263 id agree
+PASS  run 48720321263 headSha agree  733effe449bd
+PASS  run 48720321263 conclusion success
+PASS  run 48720321263 job test success
+PASS  run 48720321263 tests step success
+PASS  run 48720321263 summary passed>0 no failed  test	tests (sqlite unit + postgres integration)	2026-12-11T05:27:39.2061180Z 437
+CHAIN  evidence/ci hash-chain digest: 93d7f1b3d3866fb682ea91452f783d295352c21a29169fd8a11a074eec02e556  (10 files)
+RESULT PASS (0 failed checks)
+EXIT=0
+
+$ pytest parallel/test_ci_verify.py -v
+rootdir: /home/hatch/workspace/amos-review-deliveries
+plugins: anyio-4.16.0
+collecting ... collected 2 items
+
+parallel/test_ci_verify.py::test_clean_evidence_passes PASSED            [ 50%]
+parallel/test_ci_verify.py::test_tampered_conclusion_fails PASSED        [100%]
+
+============================== 2 passed in 1.85s ===============================
