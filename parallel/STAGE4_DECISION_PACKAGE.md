@@ -1,6 +1,6 @@
 # Stage 4 — 预生产加固总验收与决策包（2026-12-11）
 
-**授权**：用户 2026-12-11 22:26 CST 授权进 Stage 4。**边界**：只做决策包；不部署生产、不接线、不注入、不改生产。生产接线/部署/其他 agent 仍未授权，须用户另行明确点头并制定独立任务书。
+**授权**：用户 2026-12-11 22:26:28 Asia/Shanghai（China Standard Time, UTC+8；本文 CST 指中国标准时间，非北美 CST UTC−6）授权进 Stage 4，即 2026-12-11T14:26:28Z。时序：授权 14:26:28Z → 回归 14:26:57Z → hashcheck 14:28:07Z → 交付 commit 14:28:10Z → inbox 14:28:24Z，授权在先。**边界**：只做决策包；不部署生产、不接线、不注入、不改生产。生产接线/部署/其他 agent 仍未授权，须用户另行明确点头并制定独立任务书。
 
 **冻结 candidate commit**：`f0a6fc576d544e3cc8bf596ab0fee6735e45c70c`（Stage3 r1 PASS verdict + inbox 回写后 HEAD）。本包交付 commit 在其上新增本报告与证据，不改 candidate 代码。
 
