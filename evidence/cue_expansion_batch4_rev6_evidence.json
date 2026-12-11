@@ -1,0 +1,951 @@
+{
+ "batch": "cue-expansion-batch4-20261212",
+ "revision": 6,
+ "responds_to": "r5 REVISE 029cb9a on delivery ca603db21c9b216cc4b0d315b529142f0e82a048",
+ "gate": "dispatch-gate PASS sha256:ec23b1b23702",
+ "raw_query": "2026-12-12 read-only psql json export from production postgres: adapter_turns all rows (27), dispatches/events for 2 children, tasks parent+child objective/result; no writes",
+ "provider_window_source": "Rev3 provider scan windows (event ids/timestamps), ledger evidence/cue_expansion_batch4_ledger.json sha256=bfbee06edcf5f113a15f99bd7ba5281e59ba657f20a2ec6755b8cbdbfea40d22",
+ "mappings": [
+  {
+   "index": 1,
+   "ticket": "AMOS-OPS-20261212-af986097",
+   "parent": "98de12deb18b4280af4d83ab340c700a",
+   "child": "bed43d150b5d4db895bbc6f3ef114e8e",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "window_newest_first": [
+    {
+     "id": "7SkEwChLjV81sailH1iWD2",
+     "type": "status_update",
+     "agent_status": "stopped",
+     "timestamp_ms": 1797010758970
+    },
+    {
+     "id": "l4dHGIV6qHzO53HS3BcslV",
+     "type": "assistant_message",
+     "agent_status": null,
+     "timestamp_ms": 1797010757433
+    },
+    {
+     "id": "Z9FVSXgxcdxj9aGu5eKuIh",
+     "type": "status_update",
+     "agent_status": "running",
+     "timestamp_ms": 1797010751296
+    },
+    {
+     "id": "cldxA0TmIyt5G76qgdIhDL",
+     "type": "user_message",
+     "agent_status": null,
+     "timestamp_ms": 1797010750450
+    }
+   ]
+  },
+  {
+   "index": 2,
+   "ticket": "AMOS-OPS-20261212-69584f47",
+   "parent": "9dc83bf72166496ca818649ebca883a4",
+   "child": "8280a8970039464794343983594aff85",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "window_newest_first": [
+    {
+     "id": "YNTZWruW0pC4CYKeKoSom6",
+     "type": "status_update",
+     "agent_status": "stopped",
+     "timestamp_ms": 1797010833308
+    },
+    {
+     "id": "ncfMTkeItJShEB9HXBzvEQ",
+     "type": "assistant_message",
+     "agent_status": null,
+     "timestamp_ms": 1797010831714
+    },
+    {
+     "id": "z5ib7xqKQ79BcwLFFXhxPF",
+     "type": "status_update",
+     "agent_status": "running",
+     "timestamp_ms": 1797010825402
+    },
+    {
+     "id": "dFMZYnDHd7G8wU8KWyaYqf",
+     "type": "user_message",
+     "agent_status": null,
+     "timestamp_ms": 1797010824532
+    }
+   ]
+  }
+ ],
+ "turns_global": [
+  {
+   "id": "897e4ba6ff124c93b57ce13d05f7f25f",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "6ab0ad0abed9414a9b48982aa80a1ad5",
+   "submitted_ms": 1796991766732,
+   "delivery_status": "delivered",
+   "detail": {
+    "request_id": "fd23d9a1-7759-452d-b3ca-a8cea0cce153"
+   }
+  },
+  {
+   "id": "a2423b4ff01441a9a38dbf162dc1fe40",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "86df8bc86be343f5be94714d5412315c",
+   "submitted_ms": 1796992051181,
+   "delivery_status": "deferred",
+   "detail": {
+    "reason": "conversation_busy"
+   }
+  },
+  {
+   "id": "7e5c575530d744dd91b1c7adfc3eb445",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "86df8bc86be343f5be94714d5412315c",
+   "submitted_ms": 1796992116048,
+   "delivery_status": "deferred",
+   "detail": {
+    "reason": "conversation_busy"
+   }
+  },
+  {
+   "id": "72e442b540554cebbde3c788e8d94bdf",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "86df8bc86be343f5be94714d5412315c",
+   "submitted_ms": 1796992180693,
+   "delivery_status": "deferred",
+   "detail": {
+    "reason": "conversation_busy"
+   }
+  },
+  {
+   "id": "7672fe426fa94e939035e5e860629ae4",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "86df8bc86be343f5be94714d5412315c",
+   "submitted_ms": 1796992245331,
+   "delivery_status": "deferred",
+   "detail": {
+    "reason": "conversation_busy"
+   }
+  },
+  {
+   "id": "4ad88e98e70a4053b9c93041fa7e9b79",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "86df8bc86be343f5be94714d5412315c",
+   "submitted_ms": 1796992310087,
+   "delivery_status": "deferred",
+   "detail": {
+    "reason": "conversation_busy"
+   }
+  },
+  {
+   "id": "d50d995955b447c9896fd3b8f3c5d5ae",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "86df8bc86be343f5be94714d5412315c",
+   "submitted_ms": 1796992374695,
+   "delivery_status": "deferred",
+   "detail": {
+    "reason": "conversation_busy"
+   }
+  },
+  {
+   "id": "55115d8ae58b4fc4bc473be56b58e257",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "86df8bc86be343f5be94714d5412315c",
+   "submitted_ms": 1796992439325,
+   "delivery_status": "deferred",
+   "detail": {
+    "reason": "conversation_busy"
+   }
+  },
+  {
+   "id": "aee1ac84f2ce4999a832256bed77cbf7",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "86df8bc86be343f5be94714d5412315c",
+   "submitted_ms": 1796992504015,
+   "delivery_status": "deferred",
+   "detail": {
+    "reason": "conversation_busy"
+   }
+  },
+  {
+   "id": "947c33cc3c334b868805dec438f85176",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "86df8bc86be343f5be94714d5412315c",
+   "submitted_ms": 1796992546357,
+   "delivery_status": "deferred",
+   "detail": {
+    "reason": "conversation_busy"
+   }
+  },
+  {
+   "id": "682533487825461fb08fef947a5ee012",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "86df8bc86be343f5be94714d5412315c",
+   "submitted_ms": 1796992568608,
+   "delivery_status": "delivered",
+   "detail": {
+    "request_id": "2ef512d0-67fe-4cb6-8b47-3f25a504a879"
+   }
+  },
+  {
+   "id": "09dd7fc4d7d24675b8c26ab7a4c6e560",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "da79d6435b034e3ebfcce1375c248e98",
+   "submitted_ms": 1797002389914,
+   "delivery_status": "delivered",
+   "detail": {
+    "request_id": "b18ae20e-aa83-4201-b95c-481ffa69f798"
+   }
+  },
+  {
+   "id": "a597c002f780493e8658d5d75cb82670",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "3debd004a6914e8884dd1d5824a7a036",
+   "submitted_ms": 1797006615661,
+   "delivery_status": "delivered",
+   "detail": {
+    "request_id": "711eeeef-d8af-4e51-b4ce-7e2ed17d1613"
+   }
+  },
+  {
+   "id": "ed8f17aa0f6249479cac6515e84a82da",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "385822dc3cb142d4a15f7e8333bd5181",
+   "submitted_ms": 1797006716318,
+   "delivery_status": "delivered",
+   "detail": {
+    "request_id": "03b9e1be-dfb2-4dee-8e80-9c0b91da382c"
+   }
+  },
+  {
+   "id": "79d796b61558487d93a024ef728db255",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "7855245223194d8dbe573278b6d01761",
+   "submitted_ms": 1797006852385,
+   "delivery_status": "delivered",
+   "detail": {
+    "request_id": "d23d2fb6-f0ef-4691-a63b-67aaae864f11"
+   }
+  },
+  {
+   "id": "c76ebc3bc5be4be8be0a60a8a238c4fe",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "cff2145d1d874e13b3a297d0b83c9e9c",
+   "submitted_ms": 1797006994435,
+   "delivery_status": "delivered",
+   "detail": {
+    "request_id": "0008a637-f745-4e97-a28c-f06d4a4bd4b4"
+   }
+  },
+  {
+   "id": "aa37532516334f2fb2b3320f0d8db361",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "6f845f821db04c99bea6f60a926825f9",
+   "submitted_ms": 1797008057520,
+   "delivery_status": "delivered",
+   "detail": {
+    "request_id": "f43d70e6-20d4-457b-bade-739df3ffa0f5"
+   }
+  },
+  {
+   "id": "660b2835fdc34273b94b2eb7f89efd64",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "c016ab83013a42b09ec45598b0de180f",
+   "submitted_ms": 1797008207660,
+   "delivery_status": "delivered",
+   "detail": {
+    "request_id": "3e712f64-b319-4427-ba65-24e1cb985585"
+   }
+  },
+  {
+   "id": "5ba67336098f4accb292207107e95a46",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "38a28f44fca9406589d9e9802bbc9bb3",
+   "submitted_ms": 1797008636069,
+   "delivery_status": "delivered",
+   "detail": {
+    "request_id": "24d98af3-f754-4310-84dc-4253fcaa7287"
+   }
+  },
+  {
+   "id": "f7ed1ffed41e4a359d09c4530dd19920",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "af5785f68d6a4f8aa137e380943ce46d",
+   "submitted_ms": 1797008744128,
+   "delivery_status": "delivered",
+   "detail": {
+    "request_id": "b6512ddb-1875-4081-b464-6993c1eec45d"
+   }
+  },
+  {
+   "id": "ef42bd0610d440209bc8be1788747f6d",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "f34a587e8ce94f82a66d4bc97381d8ba",
+   "submitted_ms": 1797008849825,
+   "delivery_status": "delivered",
+   "detail": {
+    "request_id": "50c49090-aa5d-43d5-a067-5acf3d572931"
+   }
+  },
+  {
+   "id": "8ac81e8ab41f4481bce04fcc8a9624e8",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "b3d181b5485a4231b9ce601cf89d793b",
+   "submitted_ms": 1797008958157,
+   "delivery_status": "delivered",
+   "detail": {
+    "request_id": "7126fc98-914f-433a-b347-ee8ce60a9c00"
+   }
+  },
+  {
+   "id": "cd1c45823c0044069c3e763cd0111542",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "ac715c1a2398432c98bc1b5bf9a570f8",
+   "submitted_ms": 1797009072546,
+   "delivery_status": "delivered",
+   "detail": {
+    "request_id": "4d8d0574-50cf-4929-8989-680d541abf24"
+   }
+  },
+  {
+   "id": "85f2ca245f2b46f2968b1e0fa221df5a",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "ab32d2b1a8e8425880a1ce6712272391",
+   "submitted_ms": 1797009185435,
+   "delivery_status": "delivered",
+   "detail": {
+    "request_id": "76d9737b-41f3-4900-995e-c0c08c908b6c"
+   }
+  },
+  {
+   "id": "d64d340d66be44928e4b875f6aca6f14",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "bed43d150b5d4db895bbc6f3ef114e8e",
+   "submitted_ms": 1797010750081,
+   "delivery_status": "delivered",
+   "detail": {
+    "request_id": "1217f283-6271-4323-b372-0679c6300f99"
+   }
+  },
+  {
+   "id": "eadcfcee5fab44b5b2d3d1b5a4006d90",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "8280a8970039464794343983594aff85",
+   "submitted_ms": 1797010758088,
+   "delivery_status": "deferred",
+   "detail": {
+    "reason": "conversation_busy"
+   }
+  },
+  {
+   "id": "616e568fd38746609c23171f52fe02eb",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "amos_task_id": "8280a8970039464794343983594aff85",
+   "submitted_ms": 1797010823800,
+   "delivery_status": "delivered",
+   "detail": {
+    "request_id": "68ab2033-2341-4942-ae8f-e609156c978c"
+   }
+  }
+ ],
+ "dispatches_children": [
+  {
+   "task_id": "bed43d150b5d4db895bbc6f3ef114e8e",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "submit_status": "completed",
+   "created_at": "2026-12-11T17:39:10.067449+00:00",
+   "updated_at": "2026-12-11T17:40:18.641036+00:00"
+  },
+  {
+   "task_id": "8280a8970039464794343983594aff85",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "submit_status": "completed",
+   "created_at": "2026-12-11T17:39:18.074708+00:00",
+   "updated_at": "2026-12-11T17:41:32.222273+00:00"
+  }
+ ],
+ "events_children": [
+  {
+   "id": "bdbafe9d1bcc4166bd99d3cd02093ca5",
+   "task_id": "bed43d150b5d4db895bbc6f3ef114e8e",
+   "event_type": "created",
+   "detail": {
+    "agent_id": "cue",
+    "idempotency_key": null
+   },
+   "created_at": "2026-12-11T17:39:09.981746+00:00"
+  },
+  {
+   "id": "eda3f1c2dd55457d90700917dbdd7fcf",
+   "task_id": "bed43d150b5d4db895bbc6f3ef114e8e",
+   "event_type": "enqueued",
+   "detail": {
+    "via": "coordinator.plan"
+   },
+   "created_at": "2026-12-11T17:39:10.001116+00:00"
+  },
+  {
+   "id": "d94100dffbac49c188fb7ad091cf29f0",
+   "task_id": "bed43d150b5d4db895bbc6f3ef114e8e",
+   "event_type": "lease_acquired",
+   "detail": {
+    "owner": "worker-amos-vps",
+    "fencing_token": 1
+   },
+   "created_at": "2026-12-11T17:39:10.04506+00:00"
+  },
+  {
+   "id": "3f0b8f561c1d4b1d9bf5ff2b9ad582bd",
+   "task_id": "bed43d150b5d4db895bbc6f3ef114e8e",
+   "event_type": "queued",
+   "detail": {
+    "from": "draft",
+    "to": "queued"
+   },
+   "created_at": "2026-12-11T17:39:10.060925+00:00"
+  },
+  {
+   "id": "d8b362441da0447fb5b9786e0d0304fa",
+   "task_id": "bed43d150b5d4db895bbc6f3ef114e8e",
+   "event_type": "submitted",
+   "detail": {
+    "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+    "submit_status": "running",
+    "detail": {
+     "manus_delivery_status": "delivered",
+     "manus_task_id": "dTxmctzOmfzDs4dmjLqQ1N",
+     "request_id": "1217f283-6271-4323-b372-0679c6300f99"
+    }
+   },
+   "created_at": "2026-12-11T17:39:10.530424+00:00"
+  },
+  {
+   "id": "8f42a259ce844f1cb33f19e23c005ed3",
+   "task_id": "bed43d150b5d4db895bbc6f3ef114e8e",
+   "event_type": "dispatched",
+   "detail": {
+    "from": "queued",
+    "to": "dispatched"
+   },
+   "created_at": "2026-12-11T17:39:10.530457+00:00"
+  },
+  {
+   "id": "fafa9bee6bcd4f0bb0e84837e22df38f",
+   "task_id": "bed43d150b5d4db895bbc6f3ef114e8e",
+   "event_type": "running",
+   "detail": {
+    "from": "dispatched",
+    "to": "running"
+   },
+   "created_at": "2026-12-11T17:39:10.550082+00:00"
+  },
+  {
+   "id": "6ccb999323c14203ab2f4a86286224e0",
+   "task_id": "8280a8970039464794343983594aff85",
+   "event_type": "created",
+   "detail": {
+    "agent_id": "cue",
+    "idempotency_key": null
+   },
+   "created_at": "2026-12-11T17:39:12.071532+00:00"
+  },
+  {
+   "id": "e7f5e89f39654f48b769aed0bd4140b3",
+   "task_id": "8280a8970039464794343983594aff85",
+   "event_type": "enqueued",
+   "detail": {
+    "via": "coordinator.plan"
+   },
+   "created_at": "2026-12-11T17:39:12.082972+00:00"
+  },
+  {
+   "id": "e3a21f22cf82421792b5aaefd50c9921",
+   "task_id": "bed43d150b5d4db895bbc6f3ef114e8e",
+   "event_type": "polled",
+   "detail": {
+    "adapter_status": "running",
+    "manus_status": "stopped",
+    "stop_reason": "turn_pending"
+   },
+   "created_at": "2026-12-11T17:39:13.388455+00:00"
+  },
+  {
+   "id": "906699a1c52f4f8a992b4f761d562aa7",
+   "task_id": "bed43d150b5d4db895bbc6f3ef114e8e",
+   "event_type": "polled",
+   "detail": {
+    "adapter_status": "running",
+    "manus_status": "running",
+    "stop_reason": null
+   },
+   "created_at": "2026-12-11T17:39:15.733182+00:00"
+  },
+  {
+   "id": "62dcbcf03caa4d9086bdf29e18bfe3a3",
+   "task_id": "bed43d150b5d4db895bbc6f3ef114e8e",
+   "event_type": "polled",
+   "detail": {
+    "adapter_status": "running",
+    "manus_status": "running",
+    "stop_reason": null
+   },
+   "created_at": "2026-12-11T17:39:18.043437+00:00"
+  },
+  {
+   "id": "8d901cb46f5c49f6bb482d7f19caee1b",
+   "task_id": "bed43d150b5d4db895bbc6f3ef114e8e",
+   "event_type": "lease_released",
+   "detail": {
+    "owner": "worker-amos-vps"
+   },
+   "created_at": "2026-12-11T17:39:18.043453+00:00"
+  },
+  {
+   "id": "4059d95ef59d441788d5e749f21708fb",
+   "task_id": "8280a8970039464794343983594aff85",
+   "event_type": "lease_acquired",
+   "detail": {
+    "owner": "worker-amos-vps",
+    "fencing_token": 1
+   },
+   "created_at": "2026-12-11T17:39:18.057444+00:00"
+  },
+  {
+   "id": "3137bcc0d7884006a8cf0494409a0cfa",
+   "task_id": "8280a8970039464794343983594aff85",
+   "event_type": "queued",
+   "detail": {
+    "from": "draft",
+    "to": "queued"
+   },
+   "created_at": "2026-12-11T17:39:18.067882+00:00"
+  },
+  {
+   "id": "b9a91769d141435ca6e38652d21becae",
+   "task_id": "8280a8970039464794343983594aff85",
+   "event_type": "dispatch_deferred_conversation_busy",
+   "detail": {
+    "agent_id": "cue"
+   },
+   "created_at": "2026-12-11T17:39:18.109991+00:00"
+  },
+  {
+   "id": "e068f9d4f06a4d7aad80d0a8594b57e1",
+   "task_id": "8280a8970039464794343983594aff85",
+   "event_type": "lease_released",
+   "detail": {
+    "owner": "worker-amos-vps"
+   },
+   "created_at": "2026-12-11T17:39:24.127137+00:00"
+  },
+  {
+   "id": "0b7d8c934c924445a85081c01683dbff",
+   "task_id": "bed43d150b5d4db895bbc6f3ef114e8e",
+   "event_type": "lease_acquired",
+   "detail": {
+    "owner": "worker-amos-vps",
+    "fencing_token": 2
+   },
+   "created_at": "2026-12-11T17:40:14.640254+00:00"
+  },
+  {
+   "id": "08227a3b2546412d82a8c0936f965dee",
+   "task_id": "bed43d150b5d4db895bbc6f3ef114e8e",
+   "event_type": "polled",
+   "detail": {
+    "adapter_status": "succeeded",
+    "manus_status": "stopped",
+    "stop_reason": "finished"
+   },
+   "created_at": "2026-12-11T17:40:15.449204+00:00"
+  },
+  {
+   "id": "6a530148f81546d9849fb205128fa069",
+   "task_id": "bed43d150b5d4db895bbc6f3ef114e8e",
+   "event_type": "adapter_succeeded",
+   "detail": {
+    "from": "running",
+    "to": "verifying"
+   },
+   "created_at": "2026-12-11T17:40:15.449219+00:00"
+  },
+  {
+   "id": "9f3cc5bfee4b4b9cb1d88b1a8b7ee391",
+   "task_id": "bed43d150b5d4db895bbc6f3ef114e8e",
+   "event_type": "result_collected",
+   "detail": {
+    "envelope_status": "succeeded"
+   },
+   "created_at": "2026-12-11T17:40:18.634826+00:00"
+  },
+  {
+   "id": "4120bfe3751749d0adcdc8626d055692",
+   "task_id": "bed43d150b5d4db895bbc6f3ef114e8e",
+   "event_type": "result_applied",
+   "detail": {
+    "from": "verifying",
+    "to": "succeeded"
+   },
+   "created_at": "2026-12-11T17:40:18.634841+00:00"
+  },
+  {
+   "id": "7fdd630b48b042229a875c2a09b724eb",
+   "task_id": "bed43d150b5d4db895bbc6f3ef114e8e",
+   "event_type": "lease_released",
+   "detail": {
+    "owner": "worker-amos-vps"
+   },
+   "created_at": "2026-12-11T17:40:18.699583+00:00"
+  },
+  {
+   "id": "80f9d15e3a42410aba28ba046643dcbe",
+   "task_id": "8280a8970039464794343983594aff85",
+   "event_type": "lease_acquired",
+   "detail": {
+    "owner": "worker-amos-vps",
+    "fencing_token": 2
+   },
+   "created_at": "2026-12-11T17:40:23.778074+00:00"
+  },
+  {
+   "id": "a03c4d1a04c44cf5abc643648298f200",
+   "task_id": "8280a8970039464794343983594aff85",
+   "event_type": "submitted",
+   "detail": {
+    "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+    "submit_status": "running",
+    "detail": {
+     "manus_delivery_status": "delivered",
+     "manus_task_id": "dTxmctzOmfzDs4dmjLqQ1N",
+     "request_id": "68ab2033-2341-4942-ae8f-e609156c978c"
+    }
+   },
+   "created_at": "2026-12-11T17:40:24.592976+00:00"
+  },
+  {
+   "id": "beb4557313384ffbb54f73265bd68bfb",
+   "task_id": "8280a8970039464794343983594aff85",
+   "event_type": "dispatched",
+   "detail": {
+    "from": "queued",
+    "to": "dispatched"
+   },
+   "created_at": "2026-12-11T17:40:24.592992+00:00"
+  },
+  {
+   "id": "bde618ffdd3c43c1bf11310b50f3461d",
+   "task_id": "8280a8970039464794343983594aff85",
+   "event_type": "running",
+   "detail": {
+    "from": "dispatched",
+    "to": "running"
+   },
+   "created_at": "2026-12-11T17:40:24.602418+00:00"
+  },
+  {
+   "id": "b62f7d4f3e9b4d57ba9b0780568946a6",
+   "task_id": "8280a8970039464794343983594aff85",
+   "event_type": "polled",
+   "detail": {
+    "adapter_status": "running",
+    "manus_status": "stopped",
+    "stop_reason": "turn_pending"
+   },
+   "created_at": "2026-12-11T17:40:27.451103+00:00"
+  },
+  {
+   "id": "a1bdee05364f437e8557be0a5696d2b1",
+   "task_id": "8280a8970039464794343983594aff85",
+   "event_type": "polled",
+   "detail": {
+    "adapter_status": "running",
+    "manus_status": "running",
+    "stop_reason": null
+   },
+   "created_at": "2026-12-11T17:40:29.752245+00:00"
+  },
+  {
+   "id": "99c4603ea009406a9be22eb87bed0f8f",
+   "task_id": "8280a8970039464794343983594aff85",
+   "event_type": "polled",
+   "detail": {
+    "adapter_status": "running",
+    "manus_status": "running",
+    "stop_reason": null
+   },
+   "created_at": "2026-12-11T17:40:32.115239+00:00"
+  },
+  {
+   "id": "1af3c992d4044527be5037a08ceb2c47",
+   "task_id": "8280a8970039464794343983594aff85",
+   "event_type": "lease_released",
+   "detail": {
+    "owner": "worker-amos-vps"
+   },
+   "created_at": "2026-12-11T17:40:32.115255+00:00"
+  },
+  {
+   "id": "18cc0fa72c2d4dd49037181de2fa0c1b",
+   "task_id": "8280a8970039464794343983594aff85",
+   "event_type": "lease_acquired",
+   "detail": {
+    "owner": "worker-amos-vps",
+    "fencing_token": 3
+   },
+   "created_at": "2026-12-11T17:41:27.738691+00:00"
+  },
+  {
+   "id": "1ea49d3b9a3444248816a446f1be9388",
+   "task_id": "8280a8970039464794343983594aff85",
+   "event_type": "polled",
+   "detail": {
+    "adapter_status": "succeeded",
+    "manus_status": "stopped",
+    "stop_reason": "finished"
+   },
+   "created_at": "2026-12-11T17:41:28.505398+00:00"
+  },
+  {
+   "id": "b199b05c3294409897b69746476c527a",
+   "task_id": "8280a8970039464794343983594aff85",
+   "event_type": "adapter_succeeded",
+   "detail": {
+    "from": "running",
+    "to": "verifying"
+   },
+   "created_at": "2026-12-11T17:41:28.505419+00:00"
+  },
+  {
+   "id": "3a2ac828aa284130a52558275ff9724a",
+   "task_id": "8280a8970039464794343983594aff85",
+   "event_type": "result_collected",
+   "detail": {
+    "envelope_status": "succeeded"
+   },
+   "created_at": "2026-12-11T17:41:32.20631+00:00"
+  },
+  {
+   "id": "bb3b129e0ee247b6b80c1c6dba429975",
+   "task_id": "8280a8970039464794343983594aff85",
+   "event_type": "result_applied",
+   "detail": {
+    "from": "verifying",
+    "to": "succeeded"
+   },
+   "created_at": "2026-12-11T17:41:32.206326+00:00"
+  },
+  {
+   "id": "fac9efcabbe442faa6ea0d1d093cd923",
+   "task_id": "8280a8970039464794343983594aff85",
+   "event_type": "lease_released",
+   "detail": {
+    "owner": "worker-amos-vps"
+   },
+   "created_at": "2026-12-11T17:41:32.279615+00:00"
+  }
+ ],
+ "tasks": [
+  {
+   "task_id": "98de12deb18b4280af4d83ab340c700a",
+   "parent_task_id": null,
+   "title": "请列出并发派发时租约冲突的 5 个排查点（租约持有者、过期回收、重复领取、会话锁、终局合成），每项给出信号与动作，一句话一项。只输出清单本身，不要执行任何操作。",
+   "objective": "请列出并发派发时租约冲突的 5 个排查点（租约持有者、过期回收、重复领取、会话锁、终局合成），每项给出信号与动作，一句话一项。只输出清单本身，不要执行任何操作。工单号 AMOS-OPS-20261212-af986097，请在末尾单独一行注明工单号。",
+   "requester": "cue-expansion-batch4",
+   "status": "succeeded",
+   "agent_id": null,
+   "provider_ref": null,
+   "result": {
+    "objective": "请列出并发派发时租约冲突的 5 个排查点（租约持有者、过期回收、重复领取、会话锁、终局合成），每项给出信号与动作，一句话一项。只输出清单本身，不要执行任何操作。工单号 AMOS-OPS-20261212-af986097，请在末尾单独一行注明工单号。",
+    "aggregate_status": "succeeded",
+    "children": [
+     {
+      "task_id": "bed43d150b5d4db895bbc6f3ef114e8e",
+      "agent_id": "cue",
+      "status": "succeeded",
+      "result": {
+       "protocol_version": "1.0",
+       "task_id": "bed43d150b5d4db895bbc6f3ef114e8e",
+       "agent_id": "cue",
+       "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+       "status": "succeeded",
+       "summary": "1. 租约持有者：同一任务出现多个有效持有者或旧持有者仍在写入时，暂停该任务并核对租约版本/ fencing token，仅允许当前持有者继续。\n2. 过期回收：租约到期但任务仍运行或未续租时，先核对心跳与执行端状态，再以原子条件更新回收并隔离旧持有者，避免盲目重派。\n3. 重复领取：同一任务被多个 Worker 领取或 Redis pending/claim 记录异常增长时，暂停派发并核对幂等键、消费者组和数据库记录后再释放重试。\n4. 会话锁：同一会话出现并发锁持有者、锁续期中断或版本倒退时，停止冲突 Worker 并确认共享锁所有权后再恢复。\n5. 终局合成：同一任务出现相互矛盾的终态或部分结果被合成时，冻结自动收口并按事件链对账，以原子且幂等的规则确定唯一终态。\n\nAMOS-OPS-20261212-af986097",
+       "artifacts": [],
+       "evidence": [
+        {
+         "kind": "manus_task",
+         "reference": "manus://task/dTxmctzOmfzDs4dmjLqQ1N",
+         "quote_or_observation": "Result collected from task.listMessages via Manus API v2."
+        }
+       ],
+       "warnings": [],
+       "usage": {},
+       "completed_at": "2026-12-11T17:39:17.433000Z"
+      },
+      "error": null
+     }
+    ],
+    "provenance": [
+     {
+      "task_id": "bed43d150b5d4db895bbc6f3ef114e8e",
+      "agent_id": "cue",
+      "verification_state": "unverified",
+      "verified_result": false
+     }
+    ],
+    "verification": {
+     "states": {
+      "bed43d150b5d4db895bbc6f3ef114e8e": "unverified"
+     },
+     "summary": {
+      "unverified": 1
+     },
+     "all_verified": false
+    },
+    "note": "Synthesis preserves each child's own status, result and verification state; unverified or unknown child outcomes are never upgraded."
+   }
+  },
+  {
+   "task_id": "bed43d150b5d4db895bbc6f3ef114e8e",
+   "parent_task_id": "98de12deb18b4280af4d83ab340c700a",
+   "title": "请列出并发派发时租约冲突的 5 个排查点（租约持有者、过期回收、重复领取、会话锁、终局合成），每项给出信号与动作，一句话 → cue",
+   "objective": "请列出并发派发时租约冲突的 5 个排查点（租约持有者、过期回收、重复领取、会话锁、终局合成），每项给出信号与动作，一句话一项。只输出清单本身，不要执行任何操作。工单号 AMOS-OPS-20261212-af986097，请在末尾单独一行注明工单号。",
+   "requester": "cue-expansion-batch4",
+   "status": "succeeded",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "result": {
+    "protocol_version": "1.0",
+    "task_id": "bed43d150b5d4db895bbc6f3ef114e8e",
+    "agent_id": "cue",
+    "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+    "status": "succeeded",
+    "summary": "1. 租约持有者：同一任务出现多个有效持有者或旧持有者仍在写入时，暂停该任务并核对租约版本/ fencing token，仅允许当前持有者继续。\n2. 过期回收：租约到期但任务仍运行或未续租时，先核对心跳与执行端状态，再以原子条件更新回收并隔离旧持有者，避免盲目重派。\n3. 重复领取：同一任务被多个 Worker 领取或 Redis pending/claim 记录异常增长时，暂停派发并核对幂等键、消费者组和数据库记录后再释放重试。\n4. 会话锁：同一会话出现并发锁持有者、锁续期中断或版本倒退时，停止冲突 Worker 并确认共享锁所有权后再恢复。\n5. 终局合成：同一任务出现相互矛盾的终态或部分结果被合成时，冻结自动收口并按事件链对账，以原子且幂等的规则确定唯一终态。\n\nAMOS-OPS-20261212-af986097",
+    "artifacts": [],
+    "evidence": [
+     {
+      "kind": "manus_task",
+      "reference": "manus://task/dTxmctzOmfzDs4dmjLqQ1N",
+      "quote_or_observation": "Result collected from task.listMessages via Manus API v2."
+     }
+    ],
+    "warnings": [],
+    "usage": {},
+    "completed_at": "2026-12-11T17:39:17.433000Z"
+   }
+  },
+  {
+   "task_id": "9dc83bf72166496ca818649ebca883a4",
+   "parent_task_id": null,
+   "title": "请写一段说明：恰好一次对账的三路证据（数据库路、全局增量路、provider 路）各核对什么，每路一句话。只输出说明本身，不要执行任何操作。工单号 AMOS-O",
+   "objective": "请写一段说明：恰好一次对账的三路证据（数据库路、全局增量路、provider 路）各核对什么，每路一句话。只输出说明本身，不要执行任何操作。工单号 AMOS-OPS-20261212-69584f47，请在末尾单独一行注明工单号。",
+   "requester": "cue-expansion-batch4",
+   "status": "succeeded",
+   "agent_id": null,
+   "provider_ref": null,
+   "result": {
+    "objective": "请写一段说明：恰好一次对账的三路证据（数据库路、全局增量路、provider 路）各核对什么，每路一句话。只输出说明本身，不要执行任何操作。工单号 AMOS-OPS-20261212-69584f47，请在末尾单独一行注明工单号。",
+    "aggregate_status": "succeeded",
+    "children": [
+     {
+      "task_id": "8280a8970039464794343983594aff85",
+      "agent_id": "cue",
+      "status": "succeeded",
+      "result": {
+       "protocol_version": "1.0",
+       "task_id": "8280a8970039464794343983594aff85",
+       "agent_id": "cue",
+       "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+       "status": "succeeded",
+       "summary": "1. 数据库路：按唯一任务 ID 核对任务记录、派发尝试、状态迁移与持久化结果，确认只有一条有效终局记录且无重复副作用。\n2. 全局增量路：按游标/时间窗核对全局增量事件流中的创建、派发、完成和确认事件，确认无缺口、重复或计数漂移。\n3. provider 路：按 provider 请求/执行 ID 对照任务 ID、执行次数与返回结果，确认每项任务仅对应一次有效执行且结果已回收。\n\nAMOS-OPS-20261212-69584f47",
+       "artifacts": [],
+       "evidence": [
+        {
+         "kind": "manus_task",
+         "reference": "manus://task/dTxmctzOmfzDs4dmjLqQ1N",
+         "quote_or_observation": "Result collected from task.listMessages via Manus API v2."
+        }
+       ],
+       "warnings": [],
+       "usage": {},
+       "completed_at": "2026-12-11T17:40:31.714000Z"
+      },
+      "error": null
+     }
+    ],
+    "provenance": [
+     {
+      "task_id": "8280a8970039464794343983594aff85",
+      "agent_id": "cue",
+      "verification_state": "unverified",
+      "verified_result": false
+     }
+    ],
+    "verification": {
+     "states": {
+      "8280a8970039464794343983594aff85": "unverified"
+     },
+     "summary": {
+      "unverified": 1
+     },
+     "all_verified": false
+    },
+    "note": "Synthesis preserves each child's own status, result and verification state; unverified or unknown child outcomes are never upgraded."
+   }
+  },
+  {
+   "task_id": "8280a8970039464794343983594aff85",
+   "parent_task_id": "9dc83bf72166496ca818649ebca883a4",
+   "title": "请写一段说明：恰好一次对账的三路证据（数据库路、全局增量路、provider 路）各核对什么，每路一句话。只输出说明本身 → cue",
+   "objective": "请写一段说明：恰好一次对账的三路证据（数据库路、全局增量路、provider 路）各核对什么，每路一句话。只输出说明本身，不要执行任何操作。工单号 AMOS-OPS-20261212-69584f47，请在末尾单独一行注明工单号。",
+   "requester": "cue-expansion-batch4",
+   "status": "succeeded",
+   "agent_id": "cue",
+   "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+   "result": {
+    "protocol_version": "1.0",
+    "task_id": "8280a8970039464794343983594aff85",
+    "agent_id": "cue",
+    "provider_ref": "dTxmctzOmfzDs4dmjLqQ1N",
+    "status": "succeeded",
+    "summary": "1. 数据库路：按唯一任务 ID 核对任务记录、派发尝试、状态迁移与持久化结果，确认只有一条有效终局记录且无重复副作用。\n2. 全局增量路：按游标/时间窗核对全局增量事件流中的创建、派发、完成和确认事件，确认无缺口、重复或计数漂移。\n3. provider 路：按 provider 请求/执行 ID 对照任务 ID、执行次数与返回结果，确认每项任务仅对应一次有效执行且结果已回收。\n\nAMOS-OPS-20261212-69584f47",
+    "artifacts": [],
+    "evidence": [
+     {
+      "kind": "manus_task",
+      "reference": "manus://task/dTxmctzOmfzDs4dmjLqQ1N",
+      "quote_or_observation": "Result collected from task.listMessages via Manus API v2."
+     }
+    ],
+    "warnings": [],
+    "usage": {},
+    "completed_at": "2026-12-11T17:40:31.714000Z"
+   }
+  }
+ ]
+}

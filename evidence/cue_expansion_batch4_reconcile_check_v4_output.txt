@@ -1,0 +1,11 @@
+wave1 problems: []
+negative extra-running-turn: FAIL as required (turn x1 unknown/unallowed status running)
+negative extra-failed-turn-with-rid: FAIL as required (turn x2 unknown/unallowed status failed)
+negative unknown-status-turn: FAIL as required (turn x3 unknown/unallowed status mystery)
+negative outside-child-turn: FAIL as required (scoped turn x4 child outside mappings)
+negative duplicate-request-id-global: FAIL as required (bed43d150b5d4db895bbc6f3ef114e8e request_id 1217f283-6271-4323-b372-0679c6300f99 global count 2)
+negative wrong-defer-type: FAIL as required (deferred eadcfcee5fab44b5b2d3d1b5a4006d90 typed pairing candidates=0)
+negative chronological-window: FAIL as required (AMOS-OPS-20261212-af986097 window newest-first sequence [('user_message', None), ('status_update', 'running'), ('assistant_message', None), ('status_update', 'stopped')])
+negative extra-noncompleted-dispatch: FAIL as required (bed43d150b5d4db895bbc6f3ef114e8e dispatch rows [('bed43d150b5d4db895bbc6f3ef114e8e', 'completed'), ('bed43d150b5d4db895bbc6f3ef114e8e', 'failed')])
+negative cross-ticket-window-swap: FAIL as required (AMOS-OPS-20261212-af986097 user_message not bound to delivered turn)
+{"wave1_pass": true, "negative_controls": 9, "turn_set": "closed", "source": "raw rows"}
