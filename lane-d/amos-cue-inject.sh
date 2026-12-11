@@ -1,0 +1,170 @@
+#!/bin/bash
+# AMOS Cue credential injection + real verification. Run as root ON the VPS.
+# R3 (post independent review): hidden read, key via stdin only (never argv,
+# never child env, never history/log/temp file), atomic .env replace 600,
+# .env type/owner/mode/symlink checks, explicit failure report + rollback.
+# Usage: amos-cue-inject.sh [--rollback /root/amos-backups/env.<ts>.bak]
+set -euo pipefail
+umask 077
+cd /opt/amos
+BACKUP=""
+
+report_state() {
+  echo "== state =="
+  docker ps --format '{{.Names}}|{{.Status}}' 2>/dev/null | grep amos || true
+  curl -s -m 5 http://127.0.0.1:8080/health || echo "health: unreachable"
+  echo
+  if [ -n "$BACKUP" ]; then
+    echo "backup: $BACKUP"
+    echo "rollback: /root/amos-cue-inject.sh --rollback $BACKUP"
+    echo "then revoke the amos-vps key in Manus settings."
+  fi
+}
+fail() { echo "FAILED: $1" >&2; report_state; exit 3; }
+
+auto_rollback() {
+  # Restore this run's backup atomically; only api/worker recreated.
+  # Never touches DB/Redis/object-storage volumes.
+  echo "auto-rollback from $BACKUP"
+  local tmp
+  tmp=$(mktemp /opt/amos/.env.tmp.XXXXXX) || return 1
+  chmod 600 "$tmp"
+  cat "$BACKUP" > "$tmp" || { rm -f "$tmp"; return 1; }
+  mv -f "$tmp" .env || return 1
+  chmod 600 .env || return 1
+  docker compose up -d amos-api worker || return 1
+  echo "auto-rollback done: .env restored, api/worker recreated"
+}
+fail_with_rollback() {
+  echo "FAILED: $1" >&2
+  if [ -n "$BACKUP" ] && auto_rollback; then
+    report_state
+  else
+    echo "ROLLBACK FAILED backup=$BACKUP" >&2
+    report_state
+  fi
+  exit 3
+}
+
+check_env_file() {
+  [ -L .env ] && fail ".env is a symlink; refusing"
+  [ -f .env ] || fail ".env is not a regular file; refusing"
+  local owner mode
+  owner=$(stat -c '%U' .env); mode=$(stat -c '%a' .env)
+  [ "$owner" = "root" ] || fail ".env owner is $owner, expected root; refusing"
+  if [ "$mode" != "600" ]; then
+    echo ".env mode $mode -> fixing to 600"; chmod 600 .env
+  fi
+  echo ".env check ok: regular file, owner root, mode 600, not a symlink"
+}
+
+if [ "${1:-}" = "--rollback" ]; then
+  SRC="${2:-}"
+  [ -n "$SRC" ] && [ -f "$SRC" ] && [ ! -L "$SRC" ] || fail "rollback source invalid"
+  check_env_file
+  TMP=$(mktemp /opt/amos/.env.tmp.XXXXXX); chmod 600 "$TMP"
+  cat "$SRC" > "$TMP"; mv -f "$TMP" .env; chmod 600 .env
+  echo "restored $SRC -> /opt/amos/.env (atomic, 600)"
+  docker compose up -d amos-api worker || { echo "ROLLBACK FAILED backup=$SRC" >&2; report_state; exit 3; }
+  report_state; echo "rollback done; DB/object-storage volumes untouched."
+  exit 0
+fi
+
+check_env_file
+TS=$(date +%Y%m%d-%H%M%S)
+mkdir -p /root/amos-backups && chmod 700 /root/amos-backups
+BACKUP="/root/amos-backups/env.$TS.bak"
+cp -a .env "$BACKUP"
+cp -a docker-compose.yml "/root/amos-backups/docker-compose.$TS.bak"
+chmod 600 "$BACKUP"
+echo "backup: $BACKUP (+ compose)"
+
+DUP=$(grep -c '^MANUS_API_KEY=' .env || true)
+[ "$DUP" -le 1 ] || fail "duplicate MANUS_API_KEY definitions ($DUP); refusing"
+printf 'Paste the new Manus API Key (hidden, then Enter): '
+read -r -s K; echo
+if [ ${#K} -lt 20 ] || printf '%s' "$K" | grep -q '[[:space:]]'; then
+  unset K; fail "key looks empty/invalid; nothing changed"
+fi
+# Key travels ONLY on stdin into python; not argv, not environment.
+set +e
+printf '%s\n' "$K" | python3 -c '
+import os, sys, tempfile
+key = sys.stdin.readline().rstrip("\n")
+assert len(key) >= 20 and not any(c.isspace() for c in key)
+path = "/opt/amos/.env"
+fd0 = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)  # TOCTOU: refuse symlink at open
+st = os.fstat(fd0)
+import stat as _stat
+assert _stat.S_ISREG(st.st_mode), ".env not regular file"
+assert st.st_uid == 0, ".env owner not root"
+with os.fdopen(fd0) as _f:
+    lines = _f.read().splitlines()
+assert sum(1 for ln in lines if ln.startswith("MANUS_API_KEY=")) <= 1, \
+    "duplicate MANUS_API_KEY definitions"
+out, done = [], False
+for ln in lines:
+    if ln.startswith("MANUS_API_KEY="):
+        out.append("MANUS_API_KEY=" + key); done = True
+    else:
+        out.append(ln)
+if not done:
+    out.append("MANUS_API_KEY=" + key)
+fd, tmp = tempfile.mkstemp(dir="/opt/amos", prefix=".env.tmp.")
+replaced = False
+try:
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write("\n".join(out) + "\n"); f.flush(); os.fsync(f.fileno())
+    os.replace(tmp, path)  # atomic, same filesystem
+    replaced = True
+    os.chmod(path, 0o600)
+    dfd = os.open("/opt/amos", os.O_DIRECTORY)
+    try: os.fsync(dfd)
+    finally: os.close(dfd)
+except BaseException as e:
+    try: os.unlink(tmp)
+    except OSError: pass
+    # exit 10 = replace already happened (caller must auto-rollback);
+    # exit 11 = failed before replace (original config unchanged)
+    print(f".env write failed replaced={replaced}: {type(e).__name__}")
+    sys.exit(10 if replaced else 11)
+print(".env updated atomically, mode 600 (value not shown)")
+'
+rc=$?
+set -e
+if [ "$rc" -eq 10 ]; then unset K; fail_with_rollback ".env replaced then write step failed"; fi
+if [ "$rc" -ne 0 ]; then unset K; fail "writing .env before replace; original unchanged"; fi
+unset K
+check_env_file
+
+docker compose up -d amos-api worker || fail_with_rollback "compose up amos-api worker"
+ok=""
+for _ in $(seq 1 30); do
+  if curl -sf -m 3 http://127.0.0.1:8080/health >/dev/null; then ok=1; break; fi
+  sleep 2
+done
+[ -n "$ok" ] || fail_with_rollback "api health did not recover in 60s"
+report_state
+LOG=/root/amos-cue-verify.log
+[ -L "$LOG" ] && fail "log path is a symlink; refusing"
+if [ -e "$LOG" ]; then [ -f "$LOG" ] || fail "log path not a regular file"; fi
+touch "$LOG"; chmod 600 "$LOG"
+echo "== real Cue verification =="
+set +e
+python3 /root/amos-cue-verify.py 2>&1 | tee "$LOG"
+rc=${PIPESTATUS[0]}
+set -e
+echo "verify exit=$rc log=/root/amos-cue-verify.log"
+# Failure policy: exit 3 = definitive failure -> auto-rollback config.
+# exit 4/5 = waiting/outcome_unknown -> KEEP key+config, original task
+# may still exist; recovery needs the key. Never delete DB/Redis/Silo.
+if grep -q "REGISTRY REVERT FAILED" "$LOG"; then
+  echo "WARNING: registry revert failed; PROVISIONAL may remain, see log" >&2
+fi
+if [ "$rc" -eq 3 ]; then
+  fail_with_rollback "verification definitively failed (see log)"
+elif [ "$rc" -ne 0 ]; then
+  fail "verification waiting/unknown exit=$rc; config kept for recovery, do NOT re-inject or resubmit"
+fi
+echo "ALL DONE"

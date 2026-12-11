@@ -16,3 +16,11 @@
 2. 复审 PASS + 用户批准后，用户本人 VPS 注入（新 Key 名 amos-vps，与连接器分开）。
 3. L1 绑定→L2 派发→L3 回收→L4 异常（错 Key/429/取消/SIGKILL）→L5 三次 E2E，口径见 cue-adapter.md。
 - 当前阻塞：脚本独立复审未过、生产注入未授权。今日到「一键注入就绪」为止。
+
+## Revision 1 补交（2026-12-11，REVISE 证据链修复）
+- 脚本原文入仓：`lane-d/amos-cue-inject.sh`（170 行，sha256 a6a850105f8607e7bee98eae2f893e548e71509fe084095be3e0ed87328ca39d）、`lane-d/amos-cue-verify.py`（530 行，sha256 57a754889dfbdec45e5920ebd47eef7acb466e57083c6e364d6e3c7b89aa2c41），VPS 只读取回，与上文锁定哈希一致。
+- 入仓前扫描：无硬编码 Key（仅变量插值写 MANUS_API_KEY=），bash -n / py_compile 通过。
+- Adapter 源码 `impl-snapshot/app/adapters/`（5 文件）与 50 测源码 `impl-snapshot/tests/test_manus_adapter.py + test_adapters.py` 已在仓，与实现仓 HEAD 22b88eb 逐字节一致（cmp 验证）。
+- 原始输出 `evidence/lane_d_adapter_tests.txt`：Python 3.12.3 / pytest 9.2.0，50 passed 重跑。
+- 清单 `lane-d/MANIFEST_LANE_D_REV1.sha256`。
+- 状态不变：未注入 Key、未调用真实 Manus、未改生产；脚本独立复审+生产注入授权仍为阻塞。
