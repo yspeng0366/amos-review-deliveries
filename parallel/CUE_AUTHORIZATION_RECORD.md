@@ -38,3 +38,12 @@ CST = Asia/Shanghai = UTC+8。换算：CST 时间减 8 小时 = UTC。
 - 助手据此于当前 ChatGPT 复审对话（6b1bfbbb）以用户口吻发送 scoped 授权句，注明系用户授权助手代发：仅 Cue 注入+绑定+marker 验证，排除生产接线/部署/其他 agent，不扩大到后续凭据处理或生产写操作。
 - GPT 已确认授权项关闭，补充记录 `REVIEWS/CUE_REAL_CLOSED_LOOP_AUTHORIZATION_SUPPLEMENT_20261211.md`（commit 5895fe67d59938dcdd054c546c8607ae53ee9fd3）。其保留边界：transition-route 补丁与 API/Worker 重建不在本次授权范围、不予追认；Rev11 整体 BLOCKED 不自动改 PASS。
 - Rev12 请求：在授权项已关闭、技术证据（manifest 15/15、614 事件分页游标链、marker 1+1、Cue-only provisional 门禁、82 passed）已窄口径接受的基础上，给出 Cue 真实闭环整体 verdict，并明确未追认项的处置口径。
+
+## Rev14：生产最小补丁追认（2026-12-11 22:06 CST 用户决定）
+
+- Rev12 verdict（fd3aed9）CUE-R12-1 要求用户处置未追认的生产服务重建+transition-route patch；Rev13 处置审计 `parallel/CUE_UNRATIFIED_PATCH_DISPOSITION.md` 列出 A 追认保留 / B 保留不追认 / C 回滚三选项。
+- 2026-12-11 22:06 CST（14:06Z）用户原话：「追认生产最小补丁」，即选择 A 追认保留。
+- 追认范围：注入闭环期间必需的最小补丁——transition 路由补丁（schemas/registry/api CAS transition）、coordinator provisional 放行（Cue-only 门禁）、worker provisional marker 白名单轮询+task_state `waiting_user->verifying` 迁移、API/Worker 服务重建/重创（force-recreate 使 .env 与补丁生效）。均有备份，清单见处置审计文件。
+- 追认不扩大授权：生产接线/部署/其他 agent 仍未授权；不重复注入；后续凭据处理/生产写仍须单独明确授权。本次追认后生产不再写入。
+- 助手据用户授权在当前 ChatGPT 复审对话（6b1bfbbb）以用户口吻发送追认句，注明系用户授权助手代发。
+- Rev14 请求：CUE-R12-1 追认已补、manifest 已按固定 SHA 重建并附 sha256sum -c（CUE-R12-2），请给出 Cue 真实闭环整体 verdict。

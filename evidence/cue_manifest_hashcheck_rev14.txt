@@ -1,0 +1,21 @@
+Rev14 manifest hashcheck (17 entries, regenerated after ratification record update)
+command: sha256sum -c evidence/MANIFEST_CUE_CLOSED_LOOP.sha256
+parallel/CUE_REAL_CLOSED_LOOP_REPORT.md: OK
+parallel/CUE_AUTHORIZATION_RECORD.md: OK
+evidence/cue_provider_evidence.json: OK
+evidence/cue_provider_paginated_minimal.json: OK
+evidence/cue_provider_cursor_chain.json: OK
+evidence/cue_closed_loop_tests.txt: OK
+evidence/cue_baseline_failures.txt: OK
+evidence/cue_l1_l3_raw.txt: OK
+impl-snapshot/app/coordinator.py: OK
+impl-snapshot/app/worker.py: OK
+impl-snapshot/app/task_state.py: OK
+impl-snapshot/app/adapters/manus_cue.py: OK
+impl-snapshot/tests/test_manus_adapter.py: OK
+impl-snapshot/tests/test_coordinator.py: OK
+impl-snapshot/tests/test_provisional_cue_only.py: OK
+REVIEWS/CUE_REAL_CLOSED_LOOP_AUTHORIZATION_SUPPLEMENT_20261211.md: OK
+parallel/CUE_UNRATIFIED_PATCH_DISPOSITION.md: OK
+exit=0
+manifest_sha256: 2b4bec26a4594864a8706efa0c3a0d8d6882cbd5cf287228f41c3a32afbd6727
