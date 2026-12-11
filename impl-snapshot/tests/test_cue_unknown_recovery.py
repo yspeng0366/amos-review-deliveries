@@ -184,3 +184,37 @@ def test_unknown_resume_never_resubmits(db):
                         adapter_factory=lambda aid: shared) == "unknown"
     assert shared.submits == 1  # exactly one external submission, ever
     assert shared.polls >= 6    # both drives kept polling read-only
+
+# --- 5. Provisional marker gate is Cue-only (R1 review regression) ----------
+
+def test_provisional_marker_gate_rejects_non_cue_agent(db):
+    # The [AMOS-CUE-VERIFY-...] provisional path is Cue-specific: a
+    # configured non-Cue agent with unverified submit must NOT qualify
+    # in either the worker gate or coordinator planning, while Cue in
+    # the same state still does.
+    from types import SimpleNamespace
+
+    from app.coordinator import Coordinator
+    from app.models import Agent, AgentCapability
+    from app.worker import is_provisional_marker_task
+
+    marker = ("[AMOS-CUE-VERIFY-0123456789ab] Reply with exactly this marker "
+              "and one short sentence confirming you received this task via AMOS. "
+              "Do not use tools, do not browse, do not create files.")
+    for aid in ("cue", "other-agent"):
+        db.add(Agent(agent_id=aid, display_name=aid, provider="test",
+                     adapter_type="rest", status="configured"))
+        db.add(AgentCapability(agent_id=aid, name="submit",
+                               direction="inbound_to_agent", verified=False))
+    db.commit()
+
+    cue_task = SimpleNamespace(agent_id="cue", objective=marker)
+    other_task = SimpleNamespace(agent_id="other-agent", objective=marker)
+    assert is_provisional_marker_task(db, cue_task) is True
+    assert is_provisional_marker_task(db, other_task) is False
+
+    coord = Coordinator(db)
+    facts = {a.agent_id: coord._agent_facts(a, marker)
+             for a in db.query(Agent).all()}
+    assert facts["cue"]["provisional_dispatchable"] is True
+    assert facts["other-agent"]["provisional_dispatchable"] is False

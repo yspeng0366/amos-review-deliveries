@@ -64,3 +64,15 @@
 - `evidence/cue_unknown_recovery_hashcheck.txt`
 - `evidence/cue_unknown_recovery_log_binding.txt`（绑定 impl commit / 测试数 / 基线说明）
 - 快照：`impl-snapshot/app/adapters/manus_cue.py`、`impl-snapshot/app/worker.py`、`impl-snapshot/tests/test_cue_unknown_recovery.py`、`impl-snapshot/tests/test_r1_regressions.py`
+
+## Revision 2（R1 REVISE 逐项回应，2026-12-12）
+
+R1 verdict（`REVIEWS/cue-unknown-recovery-fix-20261211-r1-run-cue-unknown-recovery-fix-20261211-r1-1.md`，交付 SHA `85cf4c2042a1e5c0e3501256c3e7dadea7521b74`）唯一阻塞项：快照 `app/worker.py::is_provisional_marker_task` 的 Cue-only 守卫被放宽为任意非空 `agent_id`，使其他 configured 未验 submit 的 agent 也能走 Cue 专用 provisional marker 路径，超出本修复范围。核心 unknown 续驱逻辑与证据口径 R1 已接受。
+
+处置（实现仓新 commit `3c53e1b6317384d84f8c97644744f058282238b8`，父 `faeb1571a71e0ca803a7bafcff4f91231e15ac6e`，仍未 push 实现仓、生产未部署）：
+
+1. **恢复 Cue-only 守卫（worker）**：`is_provisional_marker_task` 首条件改回 `task.agent_id != "cue"` 直接拒绝；注释/docstring 明示 marker 路径 Cue 专属。
+2. **同类收紧（coordinator，主动补齐）**：`Coordinator._agent_facts` 的 `provisional_dispatchable` 同样缺 Cue 身份条件（R1 未点名，但与 worker 是同一扇门的两侧），一并加 `agent.agent_id == "cue"`，避免 plan 选中非 Cue agent 后 worker 拒驱的不一致。`app/coordinator.py` 原文已入快照。
+3. **跨 agent 负例回归测试**：新 `test_provisional_marker_gate_rejects_non_cue_agent`——cue 与 other-agent 同为 configured+submit 未验、同一 marker objective：worker 门 cue=True / other=False，coordinator facts cue provisional=True / other=False。该测试在 R1 代码（faeb157）上 **1 failed**（红），修复后绿。
+4. **复跑**：相关套件（cue_unknown 现 6 + manus_adapter 44 + adapters 6 + r2_worker_queue 3 = 59）+ ack policy 1 = **60 passed，exit 0**。全套口径不变（R1 已接受 387/22/11 基线说明；本轮改动仅收紧门+加测试，相关套件全绿）。
+5. 快照刷新：`impl-snapshot/app/worker.py`、`impl-snapshot/app/coordinator.py`、`impl-snapshot/tests/test_cue_unknown_recovery.py` 与实现仓 3c53e1b 逐字节 cmp 一致；manifest/hashcheck/log-binding 已按 Revision 2 重新生成并绑定新 impl commit。

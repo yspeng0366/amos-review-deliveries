@@ -1,9 +1,10 @@
 command: sha256sum -c evidence/MANIFEST_CUE_UNKNOWN_RECOVERY.sha256
-2026-12-11T16:04:30Z
+2026-12-11T16:07:38Z
 parallel/CUE_UNKNOWN_RECOVERY_FIX_REPORT.md: OK
 evidence/cue_unknown_recovery_tests.txt: OK
 impl-snapshot/app/adapters/manus_cue.py: OK
 impl-snapshot/app/worker.py: OK
+impl-snapshot/app/coordinator.py: OK
 impl-snapshot/tests/test_cue_unknown_recovery.py: OK
 impl-snapshot/tests/test_r1_regressions.py: OK
 EXIT=0

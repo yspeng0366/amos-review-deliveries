@@ -107,25 +107,20 @@ class Coordinator:
             facts["dispatchable"] = False
             facts["exclusion_reason"] = ("manual handoff is human execution, not automatic "
                                          "dispatch; selectable only when explicitly required")
-        elif agent.status not in self.MACHINE_OK_STATUSES:
-            # status first: leaving healthy clears submit.verified (D
-            # invariant), so a degraded agent would otherwise report
-            # only "not verified" and hide the real cause
-            facts["dispatchable"] = False
-            facts["exclusion_reason"] = (f"agent status {agent.status!r} is not dispatchable "
-                                         "(requires configured/healthy)"
-                                         + ("" if facts["submit_verified"]
-                                            else "; submit capability is not verified"))
         elif not facts["submit_verified"]:
             facts["dispatchable"] = False
             facts["exclusion_reason"] = "submit capability is not verified"
+        elif agent.status not in self.MACHINE_OK_STATUSES:
+            facts["dispatchable"] = False
+            facts["exclusion_reason"] = (f"agent status {agent.status!r} is not dispatchable "
+                                         "(requires configured/healthy)")
         else:
             facts["dispatchable"] = True
             facts["exclusion_reason"] = None
         # Provisional path is separate from dispatchable: auto-selection
         # (which reads dispatchable) can never pick it up.
         facts["provisional_dispatchable"] = bool(
-            agent.agent_id == "cue"
+            agent.agent_id == "cue"  # Cue marker path is Cue-only (R1 review)
             and not facts["blocked"]
             and agent.adapter_type != "manual_handoff"
             and agent.status == "configured"

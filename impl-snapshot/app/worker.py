@@ -17,19 +17,21 @@ from .task_state import is_terminal
 POLL_ROUNDS = 3
 POLL_INTERVAL = 2.0
 
-# Provisional verification whitelist: a configured agent whose submit
-# capability is not yet verified may be leased/driven by the worker ONLY
-# for this exact marker objective. This mirrors coordinator.plan's
-# provisional gate; it does not make the agent generally dispatchable.
+# Provisional verification whitelist: Cue (agent_id == "cue" ONLY),
+# while configured with submit not yet verified, may be leased/driven
+# by the worker ONLY for this exact marker objective. This mirrors
+# coordinator.plan's provisional gate; it does not make Cue generally
+# dispatchable, and no other agent may use the Cue marker path.
 _PROVISIONAL_MARKER_RE = re.compile(
     r"^\[AMOS-CUE-VERIFY-[0-9a-f]{12}\] Reply with exactly this marker "
     r"and one short sentence confirming you received this task via AMOS\. "
     r"Do not use tools, do not browse, do not create files\.$")
 
 def is_provisional_marker_task(db, task) -> bool:
-    """True only for the strict verification-marker child of a
-    configured, not-yet-submit-verified machine agent."""
-    if not task.agent_id or not _PROVISIONAL_MARKER_RE.fullmatch(task.objective or ""):
+    """True only for the strict Cue verification-marker child of Cue
+    itself while configured and not yet submit-verified. The marker
+    is Cue-specific; a non-Cue agent can never qualify."""
+    if task.agent_id != "cue" or not _PROVISIONAL_MARKER_RE.fullmatch(task.objective or ""):
         return False
     from .models import Agent, AgentCapability
     agent = db.get(Agent, task.agent_id)
