@@ -94,3 +94,15 @@
 - 新增 9 项回归（8 类不支持 schema 形态参数化 + 受支持 schema 仍接受）：旧代码 **8 failed, 1 passed**（红），修复后全过；每类断言 plan/deliver/mark_delivered fail-closed 且 send_fn 调用次数为 0。
 - orchestration **108 passed, 29 subtests**；channel+watcher+orchestration **389 passed, 1 skipped, 160 subtests，EXIT=0**。原始输出 `evidence/p1_diehao_rev4_orchestration_tests.txt`、`evidence/p1_diehao_rev4_full_tests.txt`，清单 `evidence/MANIFEST_P1_DIEHAO_REV4.sha256`。
 - 边界不变：Mock/离线，未接真实账号、未改生产、未注入密钥、零费用；P2 不在本轮。
+
+## Revision 5（2026-12-11，关闭复审 REVISE f3f9998 / generated column 与 schema 对象）
+
+### table_xinfo + schema 对象 allowlist
+- 列签名改用 `PRAGMA table_xinfo` 并把 hidden 标志纳入签名（普通列须为 0）：stored/virtual generated column 不再能绕过 allowlist 在 send 后才让位置 INSERT 失败。
+- schema 对象正向检查：只允许两张应用表、PK autoindex 与两个已知 attempts 索引（名/表/列/非 unique 精确核对）；trigger、view、额外/unique index 一律 send 前 `ledger_schema_missing` fail-closed。表 DDL 含 CHECK/DEFAULT/COLLATE/REFERENCES/GENERATED/STRICT/WITHOUT ROWID、或存在 foreign key，同样拒绝——均不在受支持 schema 内。
+- 旧 intent 故障注入测试随之更新：trigger 本身即不支持对象，存在期间 pending_delivery 亦 fail-closed，删除后恢复正常投递。
+
+### Rev5 实测
+- 新增 7 项回归（stored/virtual generated、trigger、extra UNIQUE index、CHECK、DEFAULT、view）：旧代码 **7 failed**（红），修复后全过；每类断言 plan/deliver/mark_delivered fail-closed 且 send_fn 调用次数为 0。
+- orchestration **115 passed, 29 subtests**；channel+watcher+orchestration **396 passed, 1 skipped, 160 subtests，EXIT=0**。原始输出 `evidence/p1_diehao_rev5_orchestration_tests.txt`、`evidence/p1_diehao_rev5_full_tests.txt`，清单 `evidence/MANIFEST_P1_DIEHAO_REV5.sha256`。
+- 边界不变：Mock/离线，未接真实账号、未改生产、未注入密钥、零费用；P2 不在本轮。

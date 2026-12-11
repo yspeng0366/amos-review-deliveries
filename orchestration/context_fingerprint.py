@@ -548,14 +548,19 @@ class ContextDeduper:
             # unidentified schema is operator-confirmed
             # discard_untrusted_history.
             def signature(table):
+                # table_xinfo, not table_info: the latter hides
+                # generated/hidden columns, which still change
+                # positional-INSERT column counts (Rev5, r4).
+                # r[6] is the hidden flag: 0 ordinary, 2/3 generated.
                 return tuple(
-                    (r[1], (r[2] or "").upper(), r[3], r[5])
+                    (r[1], (r[2] or "").upper(), r[3], r[5], r[6])
                     for r in conn.execute(
-                        f"PRAGMA table_info({table})"))
+                        f"PRAGMA table_xinfo({table})"))
 
             def cols(*spec):
-                # spec: (name, type, notnull, pk) per column
-                return tuple(spec)
+                # spec: (name, type, notnull, pk) per ordinary
+                # column; hidden flag must be 0 for every column.
+                return tuple(c + (0,) for c in spec)
 
             legacy_deliveries = cols(
                 ("task_id", "TEXT", 1, 1), ("agent_id", "TEXT", 1, 2),
@@ -595,6 +600,54 @@ class ContextDeduper:
                     has_attempts = True
                 else:
                     raise indeterminate("ledger_schema_missing")
+                # Other schema objects can change write semantics
+                # (Rev5, r4): only the two known attempts indexes
+                # and PK autoindexes may exist; no triggers, views,
+                # extra/unique indexes. Table DDL must not carry
+                # CHECK/DEFAULT/COLLATE/REFERENCES/GENERATED or
+                # WITHOUT ROWID/STRICT -- none are in a supported
+                # schema.
+                known_indexes = {
+                    "idx_ctxfp_attempts_task":
+                        ("context_delivery_attempts",
+                         ("task_id", "agent_id", "state")),
+                    "idx_ctxfp_attempts_key":
+                        ("context_delivery_attempts",
+                         ("idempotency_key",)),
+                }
+                for obj_type, name, tbl, sql in conn.execute(
+                        "SELECT type, name, tbl_name, sql"
+                        " FROM sqlite_master"
+                        " WHERE name NOT LIKE 'sqlite_%'"):
+                    if obj_type == "table":
+                        if re.search(
+                                r"\b(CHECK|DEFAULT|COLLATE|REFERENCES"
+                                r"|GENERATED|STRICT)\b"
+                                r"|WITHOUT\s+ROWID",
+                                (sql or "").upper()):
+                            raise indeterminate(
+                                "ledger_schema_missing")
+                    elif obj_type == "index" \
+                            and name in known_indexes:
+                        want_tbl, want_cols = known_indexes[name]
+                        info = [r for r in conn.execute(
+                            f"PRAGMA index_list({tbl})")
+                            if r[1] == name]
+                        got_cols = tuple(
+                            r[2] for r in conn.execute(
+                                f"PRAGMA index_info({name})"))
+                        if tbl != want_tbl or len(info) != 1 \
+                                or info[0][2] != 0 \
+                                or got_cols != want_cols:
+                            raise indeterminate(
+                                "ledger_schema_missing")
+                    else:
+                        raise indeterminate("ledger_schema_missing")
+                for tbl in tables:
+                    if conn.execute(
+                            f"PRAGMA foreign_key_list({tbl})"
+                    ).fetchone() is not None:
+                        raise indeterminate("ledger_schema_missing")
             except sqlite3.Error:
                 raise indeterminate("ledger_unreadable")
             has_deliveries = True

@@ -450,8 +450,10 @@ def test_intent_persistence_failure_never_calls_send(ledger):
         ContextDeduper(ledger).deliver(
             "task-1", "agent-a", bundle(), sent.append)
     assert sent == []
-    assert ContextDeduper(ledger).pending_delivery(
-        "task-1", "agent-a") is None
+    # Rev5: a trigger is itself an unsupported schema object, so
+    # reads fail closed before any send while it exists.
+    with pytest.raises(HistoryIndeterminateError):
+        ContextDeduper(ledger).pending_delivery("task-1", "agent-a")
     conn = sqlite3.connect(ledger)
     conn.execute("DROP TRIGGER fail_intent")
     conn.commit(); conn.close()
@@ -923,3 +925,47 @@ def test_supported_schemas_still_accepted(tmp_path):
     assert dec.action == "full" and len(sent) == 1
     assert ContextDeduper(leg).plan(
         "task-1", "agent-a", bundle()).action == "reference"
+
+
+# -- Rev5 (review r4): generated/hidden columns + schema objects ----
+
+@pytest.mark.parametrize("ddl", [
+    # Stored generated column: invisible to PRAGMA table_info,
+    # breaks positional INSERT after send.
+    _DELIVERIES_DDL.replace(
+        "idempotency_key TEXT,",
+        "idempotency_key TEXT,"
+        " surprise TEXT GENERATED ALWAYS AS (task_id) STORED,")
+    + ";" + _ATTEMPTS_DDL,
+    # Virtual generated column on attempts.
+    _DELIVERIES_DDL + ";" + _ATTEMPTS_DDL.replace(
+        "updated_at TEXT NOT NULL)",
+        "updated_at TEXT NOT NULL,"
+        " surprise TEXT GENERATED ALWAYS AS (task_id) VIRTUAL)"),
+    # Trigger that can alter write semantics.
+    _DELIVERIES_DDL + ";" + _ATTEMPTS_DDL
+    + ";CREATE TRIGGER trg AFTER INSERT ON context_deliveries"
+      " BEGIN SELECT 1; END",
+    # Extra UNIQUE index changes insert semantics.
+    _DELIVERIES_DDL + ";" + _ATTEMPTS_DDL
+    + ";CREATE UNIQUE INDEX ux_fp ON context_deliveries"
+      " (fingerprint)",
+    # CHECK constraint not in any supported schema.
+    _DELIVERIES_DDL.replace(
+        "PRIMARY KEY (task_id, agent_id, context_revision))",
+        "PRIMARY KEY (task_id, agent_id, context_revision),"
+        " CHECK (length(task_id) > 3))") + ";" + _ATTEMPTS_DDL,
+    # DEFAULT on a column.
+    _DELIVERIES_DDL.replace("delivered_at TEXT NOT NULL",
+                            "delivered_at TEXT NOT NULL"
+                            " DEFAULT 'x'") + ";" + _ATTEMPTS_DDL,
+    # View alongside valid tables.
+    _DELIVERIES_DDL + ";" + _ATTEMPTS_DDL
+    + ";CREATE VIEW v AS SELECT task_id FROM context_deliveries",
+])
+def test_hidden_columns_and_schema_objects_fail_closed(tmp_path, ddl):
+    path = tmp_path / "objects.sqlite3"
+    conn = sqlite3.connect(path)
+    conn.executescript(ddl)
+    conn.commit(); conn.close()
+    _assert_fail_closed_no_send(path)
