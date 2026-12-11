@@ -1,32 +1,37 @@
 {
- "schema_version": "1.1",
- "task_id": "hark-live-verify-plan-20261212",
- "delivery_sha": "6c47488004b0fc92ac2b870ca44b3d11054911b8",
- "review_round": 10,
- "artifact_refs": [
-  "parallel/HARK_LIVE_VERIFY_PLAN_REV10_20261212.md",
-  "evidence/MANIFEST_HARK_LIVE_VERIFY_PLAN_REV10_20261212.sha256",
-  "evidence/hark_live_verify_plan_rev10_20261212_hashcheck.txt",
-  "evidence/hark_plan_rev10_dispatch_input.md",
-  "evidence/hark_plan_rev10_dispatch_gate.txt",
-  "evidence/dispatch_gate_script_snapshot.py",
-  "evidence/hark_stageA_evidence_validator.py",
-  "evidence/hark_stageA_evidence_test_runner.py",
-  "evidence/hark_stageA_evidence_validation.txt",
-  "evidence/hark_stageA_evidence_schema.json",
-  "evidence/hark_stageA_evidence_sample.json",
-  "evidence/hark_stageA_evidence_sample_README.md",
-  "evidence/sample_artifacts/baseline.png",
-  "evidence/sample_artifacts/submit.png",
-  "evidence/sample_artifacts/end.png"
- ],
- "requested_at": "2026-12-11T19:55:32Z",
- "status": "pending",
- "attempt": 0,
- "run_id": null,
- "result_ref": null,
- "review_commit_sha": null,
- "submission": null,
- "last_error": null,
- "updated_at": "2026-12-11T19:55:32Z"
+  "schema_version": "1.1",
+  "task_id": "hark-live-verify-plan-20261212",
+  "delivery_sha": "6c47488004b0fc92ac2b870ca44b3d11054911b8",
+  "review_round": 10,
+  "artifact_refs": [
+    "parallel/HARK_LIVE_VERIFY_PLAN_REV10_20261212.md",
+    "evidence/MANIFEST_HARK_LIVE_VERIFY_PLAN_REV10_20261212.sha256",
+    "evidence/hark_live_verify_plan_rev10_20261212_hashcheck.txt",
+    "evidence/hark_plan_rev10_dispatch_input.md",
+    "evidence/hark_plan_rev10_dispatch_gate.txt",
+    "evidence/dispatch_gate_script_snapshot.py",
+    "evidence/hark_stageA_evidence_validator.py",
+    "evidence/hark_stageA_evidence_test_runner.py",
+    "evidence/hark_stageA_evidence_validation.txt",
+    "evidence/hark_stageA_evidence_schema.json",
+    "evidence/hark_stageA_evidence_sample.json",
+    "evidence/hark_stageA_evidence_sample_README.md",
+    "evidence/sample_artifacts/baseline.png",
+    "evidence/sample_artifacts/submit.png",
+    "evidence/sample_artifacts/end.png"
+  ],
+  "requested_at": "2026-12-11T19:55:32Z",
+  "status": "replied",
+  "attempt": 1,
+  "run_id": "run-hark-live-verify-plan-20261212-r10-review-1",
+  "result_ref": "REVIEWS/hark-live-verify-plan-20261212-r10-run-hark-live-verify-plan-20261212-r10-review-1.md",
+  "review_commit_sha": "4fca770d29c341baa7dd94e438e7c7fbd4f8168d",
+  "submission": {
+    "evidence": {
+      "kind": "chat_message",
+      "detail": "Review pointer was submitted by the user in this ChatGPT conversation. No resident-runner UI submission receipt was available; this records the actual submission channel."
+    }
+  },
+  "last_error": null,
+  "updated_at": "2026-12-11T19:57:16.996Z"
 }
