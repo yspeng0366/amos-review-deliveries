@@ -62,17 +62,93 @@ def test_claim_then_crash_restart_unknown_zero_repost():
     assert posts(calls) == []
 
 
-# P0-3: directory entry fsynced after claim commit.
-def test_claim_fsyncs_directory():
+# P0-2b (R1-1): real post-POST/pre-result-persistence crash.
+# Child process performs health + mock POST (accepted), then dies
+# via os._exit before any result persistence. Parent restarts with
+# a new client/ledger on the same key: explicit unknown, and the
+# aggregate POST count across both processes stays exactly one.
+def test_post_post_crash_restart_unknown_zero_second_post():
+    import subprocess
     path = fresh_ledger()
-    seen = []
+    counter = os.path.join(os.path.dirname(path), "posts.log")
+    here = os.path.dirname(os.path.abspath(__file__))
+    child = (
+        "import os, sys\n"
+        f"sys.path.insert(0, {here!r})\n"
+        "from hark_stageB_transport_mock import OfflineClient\n"
+        f"counter = {counter!r}\n"
+        "def transport(method, path_, headers, body):\n"
+        "    if method == 'POST':\n"
+        "        with open(counter, 'a') as fh:\n"
+        "            fh.write('POST\\n'); fh.flush(); os.fsync(fh.fileno())\n"
+        "        return (200, {'task_ref': 't1', 'state': 'queued'})\n"
+        "    return (200, {'ok': True})\n"
+        "client = OfflineClient(transport, lambda: 'fake-secret',\n"
+        "                       clock=lambda: 0.0, sleep=lambda s: None,\n"
+        f"                       ledger_path={path!r})\n"
+        "assert client.health() is True\n"
+        "out = client.send_once('marker', 'k-post-crash')\n"
+        "assert out['state'] == 'accepted', out\n"
+        "os._exit(0)  # death after POST, before result persistence\n")
+    proc = subprocess.run([sys.executable, "-c", child],
+                          capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    with open(counter) as fh:
+        assert fh.read().splitlines() == ["POST"]  # exactly one POST
+    # Restart: new client + ledger instance, same key.
+    client, calls, _, _ = make([HEALTH_OK, SEND_OK], path)
+    assert client.health() is True
+    out = client.send_once("marker", "k-post-crash")
+    assert out["state"] == "unknown"  # not falsely recovered success
+    assert out["reason"] == "duplicate_suppressed"
+    assert posts(calls) == []  # zero second POST after restart
+    with open(counter) as fh:
+        assert fh.read().splitlines() == ["POST"]  # aggregate still 1
+
+
+# P0-3: directory entry fsynced after claim commit (R1-2:
+# descriptor identity + ordering asserted, not just call count).
+def test_claim_fsyncs_directory():
+    import stat as stat_mod
+    path = fresh_ledger()
+    dir_stat = os.stat(os.path.dirname(path))
+    events = []
     real_fsync = os.fsync
-    transport_mod.os.fsync = lambda fd: seen.append(fd)
+    real_fsync_dir = AttemptLedger._fsync_dir
+
+    def fsync_spy(fd):
+        st = os.fstat(fd)
+        events.append(("fsync", stat_mod.S_ISDIR(st.st_mode),
+                       st.st_dev, st.st_ino))
+        return real_fsync(fd)
+
+    def fsync_dir_spy(dir_fd):
+        # At directory-fsync time the claim row must already be
+        # visible to an independent connection: fsync is after
+        # the SQLite COMMIT, not before it.
+        conn = sqlite3.connect(path)
+        try:
+            rows = conn.execute(
+                "SELECT COUNT(*) FROM attempts").fetchone()[0]
+        finally:
+            conn.close()
+        events.append(("dir_fsync_row_visible", rows))
+        return real_fsync_dir(dir_fd)
+
+    transport_mod.os.fsync = fsync_spy
+    AttemptLedger._fsync_dir = staticmethod(fsync_dir_spy)
     try:
         assert AttemptLedger(path).claim("k2") is True
+        events.append(("claim_returned", True))
     finally:
         transport_mod.os.fsync = real_fsync
-    assert len(seen) >= 1
+        AttemptLedger._fsync_dir = staticmethod(real_fsync_dir)
+    # Descriptor identity: an fsync on the ledger directory itself.
+    assert ("fsync", True, dir_stat.st_dev, dir_stat.st_ino) in events
+    # Ordering: row visible at dir-fsync (post-commit), and the
+    # dir fsync precedes claim() returning True.
+    assert events.index(("dir_fsync_row_visible", 1)) < \
+        events.index(("claim_returned", True))
 
 
 # P0-4: concurrent same-key claims, exactly one winner.
