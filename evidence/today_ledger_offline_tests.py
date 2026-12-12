@@ -28,10 +28,12 @@ class Ledger:
             return "not_accepted"
         if row["state"] != "sent":
             return "not_accepted"
-        if text.strip() != row["marker"]:
+        # Byte-for-byte exact comparison: no trimming or normalization.
+        # Preserve the received value verbatim for evidence.
+        row["reply"] = text
+        if text != row["marker"]:
             row["state"] = "unknown"
             return "unknown_marker_mismatch"
-        row["reply"] = text.strip()
         row["state"] = "succeeded"
         return "succeeded"
     def reconcile(self, key):
@@ -69,6 +71,20 @@ class TestLedger(unittest.TestCase):
         l = Ledger(); l.prepare("k1", "M"); l.send("k1", "r")
         self.assertEqual(l.reply("k1", "M", late=True), "not_accepted")
         self.assertEqual(l.reconcile("k1"), "partial")
+    def test_leading_whitespace_rejected(self):
+        l = Ledger(); l.prepare("k1", "AMOS-TODAY-X1"); l.send("k1", "r")
+        self.assertEqual(l.reply("k1", " AMOS-TODAY-X1"), "unknown_marker_mismatch")
+        self.assertEqual(l.reconcile("k1"), "unknown")
+        self.assertEqual(l.rows["k1"]["reply"], " AMOS-TODAY-X1")
+    def test_trailing_whitespace_rejected(self):
+        l = Ledger(); l.prepare("k1", "AMOS-TODAY-X1"); l.send("k1", "r")
+        self.assertEqual(l.reply("k1", "AMOS-TODAY-X1 "), "unknown_marker_mismatch")
+        self.assertEqual(l.reconcile("k1"), "unknown")
+    def test_both_whitespace_and_newline_tab_rejected(self):
+        for variant in (" AMOS-TODAY-X1 ", "\nAMOS-TODAY-X1", "AMOS-TODAY-X1\t", "\u00a0AMOS-TODAY-X1"):
+            l = Ledger(); l.prepare("k1", "AMOS-TODAY-X1"); l.send("k1", "r")
+            self.assertEqual(l.reply("k1", variant), "unknown_marker_mismatch", repr(variant))
+            self.assertNotEqual(l.reconcile("k1"), "reconciled")
     def test_partial_when_reply_missing(self):
         l = Ledger(); l.prepare("k1", "M"); l.send("k1", "r")
         self.assertEqual(l.reconcile("k1"), "partial")

@@ -1,0 +1,6 @@
+预判风险 LOW（24 分）信号：外部动作8/状态改变6/批量自动10；缺护栏：边界段过短疑似空转
+attempt_id=4f4de609668d-050528
+三分判定：授权与范围=满足 材料完整性=待修复 平台接受预测=LOW（24分）
+PASS  evidence/today_rev2_gate_input.md（sha256:4f4de609668d，五段齐全、无凭据形态、只读/执行已分开、载荷 0 个已扫）
+dispatch-gate: PASS scope=dispatch：本次仅允许按草稿边界派发，不授权超出草稿的动作
+发送后回填：dispatch-gate.py --record-outcome=delivered|blocked|approval|platform-error --for-hash=4f4de609668d [--layer=...]
