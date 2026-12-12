@@ -1,22 +1,19 @@
 {
   "artifact_refs": [
-    "parallel/XIAODOU_TRANSPORT_OFFLINE_20261212.md",
-    "evidence/MANIFEST_XIAODOU_TRANSPORT_20261212.sha256"
+    "parallel/XIAODOU_TRANSPORT_OFFLINE_REV2_20261212.md",
+    "evidence/MANIFEST_XIAODOU_TRANSPORT_REV2_20261212.sha256"
   ],
-  "attempt": 1,
-  "delivery_sha": "85bd8cd124b7af202d3187439b3bd3d5fb388051",
+  "attempt": 0,
+  "delivery_sha": "567f034a8491cc7f31ebf4b0ba8334f56197e74b",
   "last_error": null,
-  "requested_at": "2026-12-12T05:10:00Z",
-  "result_ref": "REVIEWS/xiaodou-transport-20261212-r1-run-xiaodou-transport-20261212-r1-review-1.md",
-  "review_commit_sha": "acaf6436cec406e7e55032f5b6eafbf0c191f271",
-  "review_round": 1,
-  "run_id": "run-xiaodou-transport-20261212-r1-review-1",
+  "requested_at": "2026-12-12T05:11:29Z",
+  "result_ref": null,
+  "review_commit_sha": null,
+  "review_round": 2,
+  "run_id": null,
   "schema_version": "1.1",
-  "status": "replied",
-  "submission": {
-    "kind": "chat_message",
-    "detail": "Review pointer received as a user message in this ChatGPT conversation; review report committed. No resident-runner UI submission evidence is claimed."
-  },
+  "status": "pending",
+  "submission": null,
   "task_id": "xiaodou-transport-20261212",
-  "updated_at": "2026-12-12T05:12:00Z"
+  "updated_at": "2026-12-12T05:11:29Z"
 }
