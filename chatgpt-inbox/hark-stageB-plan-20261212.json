@@ -16,12 +16,15 @@
     "evidence/hark_stageB_dispatch_gate_evidence_rev5.txt"
   ],
   "requested_at": "2026-12-12T04:37:25Z",
-  "status": "pending",
-  "attempt": 0,
-  "run_id": null,
-  "result_ref": null,
-  "review_commit_sha": null,
-  "submission": null,
+  "status": "replied",
+  "attempt": 1,
+  "run_id": "run-hark-stageB-plan-20261212-r5-review-1",
+  "result_ref": "REVIEWS/hark-stageB-plan-20261212-r5-run-hark-stageB-plan-20261212-r5-review-1.md",
+  "review_commit_sha": "96f5e9168b4062490263f4596168a75e1b1ae972",
+  "submission": {
+    "kind": "chat_message",
+    "detail": "Review pointer received as a user message in this ChatGPT conversation; review report committed. No resident-runner UI submission evidence is claimed."
+  },
   "last_error": null,
-  "updated_at": "2026-12-12T04:37:25Z"
+  "updated_at": "2026-12-12T04:49:00Z"
 }
