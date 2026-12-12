@@ -13,12 +13,20 @@
     "evidence/hark_p0_hardening_rev3_hashcheck.txt"
   ],
   "requested_at": "2026-12-12T05:14:34Z",
-  "status": "pending",
-  "attempt": 0,
-  "run_id": null,
-  "result_ref": null,
-  "review_commit_sha": null,
-  "submission": null,
+  "status": "replied",
+  "attempt": 1,
+  "run_id": "run-hark-p0-hardening-20261212-r3-review-1",
+  "result_ref": "REVIEWS/hark-p0-hardening-20261212-r3-run-hark-p0-hardening-20261212-r3-review-1.md",
+  "review_commit_sha": "bf18e48511d3f0f37c2315d3284c2a8a82151ea6",
+  "submission": {
+    "phase": "submitted",
+    "attempt_id": "run-hark-p0-hardening-20261212-r3-review-1",
+    "evidence": {
+      "kind": "chat_message",
+      "at": "2026-12-12T05:17:21.518Z",
+      "detail": "The user submitted this review pointer in this ChatGPT conversation, and this review is the resulting reply. No resident AMOS runner UI composer-clear confirmation or generation-completion evidence is available; ui_confirmed is not claimed."
+    }
+  },
   "last_error": null,
-  "updated_at": "2026-12-12T05:14:34Z"
+  "updated_at": "2026-12-12T05:17:21.518Z"
 }
