@@ -1,0 +1,10 @@
+# Standalone raw isolated-proof output (extracted verbatim from cue_turnid_rev3_verify_raw.txt, collected 2026-12-12T05:19:29+00:00)
+# exact command: ssh <host> docker exec -i amos-amos-api-1 python3 - < evidence/cue_turnid_rev3_isolated_proof.py
+# test identity: evidence/cue_turnid_rev3_isolated_proof.py sha256 5ab86a23bcf83ce5833de9ba9af19ecf108438cea066cce76529513ad390f9c9
+$ ssh <host> docker exec -i amos-amos-api-1 python3 - < evidence/cue_turnid_rev3_isolated_proof.py
+agent seed note: TypeError
+task_status= queued
+defer_detail= {'agent_id': 'cue', 'turn_id': 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'}
+turn_pk= bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb delivery_status= deferred
+ISOLATED_PROOF_OK detail.turn_id == adapter_turns.id
+isolated_proof_exit=0

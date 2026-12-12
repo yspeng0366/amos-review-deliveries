@@ -1,0 +1,146 @@
+redeploy_started_at=2026-12-12T05:18:39+00:00 TS=20261212-051839
+$ ssh <host> cd /opt/amos && mkdir -p backups/turnid-redeploy-TS/... && cp <3 files> && echo BACKUP=...
+ac55d7e3c16e7f4253391dc3536f197eaaf7994982d70bc2284259501d4e8bc8  backups/turnid-redeploy-20261212-051839/app/adapters/base.py
+86e4419ddca896aad7faaaa730f229724d0f9fe60918c61c597403268dc87a7f  backups/turnid-redeploy-20261212-051839/app/adapters/manus_cue.py
+dbbf3993f18dd93a3733e64c1befb343a05ec77c7780bf09567bc2c4adc6f056  backups/turnid-redeploy-20261212-051839/app/tasks.py
+BACKUP=/opt/amos/backups/turnid-redeploy-20261212-051839
+$ scp <patch>/app/adapters/base.py <patch>/app/adapters/manus_cue.py <host>:/opt/amos/app/adapters/
+scp: debug1: truncating at 4325
+scp: debug1: truncating at 46324
+Transferred: sent 54800, received 4744 bytes, in 1.5 seconds
+Bytes per second: sent 37039.3, received 3206.5
+$ scp <patch>/app/tasks.py <host>:/opt/amos/app/
+scp: debug1: truncating at 26156
+Transferred: sent 29992, received 4492 bytes, in 0.6 seconds
+Bytes per second: sent 47548.6, received 7121.5
+$ ssh <host> cd /opt/amos && sha256sum app/adapters/base.py app/adapters/manus_cue.py app/tasks.py
+ac55d7e3c16e7f4253391dc3536f197eaaf7994982d70bc2284259501d4e8bc8  app/adapters/base.py
+86e4419ddca896aad7faaaa730f229724d0f9fe60918c61c597403268dc87a7f  app/adapters/manus_cue.py
+dbbf3993f18dd93a3733e64c1befb343a05ec77c7780bf09567bc2c4adc6f056  app/tasks.py
+$ ssh <host> cd /opt/amos && docker compose up -d --build amos-api worker
+ Image amos-amos-api Building 
+ Image amos-worker Building 
+#1 [internal] load local bake definitions
+#1 reading from stdin 849B done
+#1 DONE 0.0s
+
+#2 [worker internal] load build definition from Dockerfile
+#2 transferring dockerfile: 582B 0.0s done
+#2 DONE 0.1s
+
+#3 [amos-api internal] load metadata for docker.io/library/python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+#3 DONE 0.9s
+
+#4 [worker internal] load .dockerignore
+#4 transferring context: 192B 0.0s done
+#4 DONE 0.0s
+
+#5 [worker internal] load build context
+#5 transferring context: 80.07kB 0.1s done
+#5 transferring context: 80.07kB 0.1s done
+#5 DONE 0.2s
+
+#6 [amos-api 1/8] FROM docker.io/library/python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+#6 resolve docker.io/library/python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 0.2s done
+#6 resolve docker.io/library/python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 0.2s done
+#6 DONE 0.3s
+
+#7 [worker 2/8] WORKDIR /srv/amos
+#7 CACHED
+
+#8 [worker 3/8] COPY requirements.txt .
+#8 CACHED
+
+#9 [worker 4/8] RUN pip install --no-cache-dir -r requirements.txt "psycopg[binary]>=3.1" "alembic>=1.13"
+#9 CACHED
+
+#10 [worker 5/8] COPY app ./app
+#10 CACHED
+
+#11 [worker 6/8] COPY schemas ./schemas
+#11 CACHED
+
+#12 [worker 7/8] COPY migrations ./migrations
+#12 CACHED
+
+#13 [worker 8/8] COPY alembic.ini ./alembic.ini
+#13 CACHED
+
+#7 [amos-api 2/8] WORKDIR /srv/amos
+#7 CACHED
+
+#8 [amos-api 3/8] COPY requirements.txt .
+#8 CACHED
+
+#10 [amos-api 5/8] COPY app ./app
+#10 CACHED
+
+#11 [amos-api 6/8] COPY schemas ./schemas
+#11 CACHED
+
+#12 [amos-api 7/8] COPY migrations ./migrations
+#12 CACHED
+
+#9 [amos-api 4/8] RUN pip install --no-cache-dir -r requirements.txt "psycopg[binary]>=3.1" "alembic>=1.13"
+#9 CACHED
+
+#14 [amos-api] exporting to image
+#14 exporting layers 0.0s done
+#14 exporting manifest sha256:a1dfe0e0554a883f399f0afb6b4c76f45e98910f472c74c78cdf47f601d6d74e 0.0s done
+#14 exporting config sha256:7710016c67e5946546bbfb32916f865fecce244935cea93487c3391e4903b4f4 0.0s done
+#14 exporting attestation manifest sha256:a6a7a2732efd39fbfd47f1aaa28d0234da7992125850d5459a13535210e26f24
+#14 exporting attestation manifest sha256:a6a7a2732efd39fbfd47f1aaa28d0234da7992125850d5459a13535210e26f24 0.1s done
+#14 exporting manifest list sha256:6dbb9b16b25ccadce42f426c3433085590e54dff7e7c50d9354f38261ae01611
+#14 exporting manifest list sha256:6dbb9b16b25ccadce42f426c3433085590e54dff7e7c50d9354f38261ae01611 0.1s done
+#14 naming to docker.io/library/amos-amos-api:latest 0.0s done
+#14 unpacking to docker.io/library/amos-amos-api:latest
+#14 unpacking to docker.io/library/amos-amos-api:latest 0.0s done
+#14 DONE 0.5s
+
+#15 [worker] exporting to image
+#15 exporting layers 0.0s done
+#15 exporting manifest sha256:b8b7c981b39a318608e463e5f96ae86cbff22f87cb42c2d411da23c4435a6d29 0.0s done
+#15 exporting config sha256:bb8062405bf270705279ada0ac79d0da24e0a73f5c09609f4c6fba505e2582bf 0.0s done
+#15 exporting attestation manifest sha256:c0ddb5dd2c04e14b39eb793dcd04ef1aa0c85321ece7f7114be6a1b77157fa09 0.1s done
+#15 exporting manifest list sha256:4a9f298c7f80b8ddcfc5bcfb824740e5db916b788c6dfb02c08b66743ab9a682 0.1s done
+#15 naming to docker.io/library/amos-worker:latest 0.0s done
+#15 unpacking to docker.io/library/amos-worker:latest 0.0s done
+#15 DONE 0.5s
+
+#16 [amos-api] resolving provenance for metadata file
+#16 DONE 0.0s
+
+#17 [worker] resolving provenance for metadata file
+#17 DONE 0.0s
+ Image amos-worker Built 
+ Image amos-amos-api Built 
+ Container amos-amos-api-1 Running 
+ Container amos-worker-1 Running 
+ Container amos-postgres-1 Running 
+ Container amos-redis-1 Running 
+ Container amos-minio-1 Running 
+ Container amos-redis-1 Waiting 
+ Container amos-minio-1 Waiting 
+ Container amos-postgres-1 Waiting 
+ Container amos-minio-1 Healthy 
+ Container amos-postgres-1 Healthy 
+ Container amos-redis-1 Healthy 
+compose_exit=0
+$ ssh <host> cd /opt/amos && docker compose ps --format "{{.Name}} {{.State}}"
+amos-amos-api-1 running
+amos-caddy-1 running
+amos-minio-1 running
+amos-postgres-1 running
+amos-redis-1 running
+amos-worker-1 running
+$ ssh <host> for i in 1..6; curl -fsS http://127.0.0.1:8080/health
+{"status":"ok","trace_id":"b9a25511d3494b50850547a3caacd248"}
+redeploy_finished_at=2026-12-12T05:18:59+00:00 DEPLOY_TS=20261212-051839
+预判风险 LOW（0 分）信号：状态改变6；护栏减分：有回滚/备份
+attempt_id=d8dce4fa950a-051839
+三分判定：授权与范围=满足 材料完整性=完整 平台接受预测=LOW（0分）
+PASS  /home/hatch/workspace/tools/dispatch-drafts/20261212-turnid-redeploy-deploy.md（sha256:d8dce4fa950a，五段齐全、无凭据形态、只读/执行已分开、载荷 1 个已扫）
+dispatch-gate: PASS scope=dispatch：本次仅允许按草稿边界派发，不授权超出草稿的动作
+发送后回填：dispatch-gate.py --record-outcome=delivered|blocked|approval|platform-error --for-hash=d8dce4fa950a [--layer=...]
+gate-dispatch: PASS 哈希 d8dce4fa950a，执行命令
+gate-dispatch: 命令退出码 0，结局已自动回填 delivered

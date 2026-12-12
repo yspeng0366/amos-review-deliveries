@@ -1,0 +1,17 @@
+parallel/CUE_TURNID_DEPLOY_REV3_20261212.md: OK
+evidence/cue_turnid_rev3_deploy_raw.txt: OK
+evidence/cue_turnid_rev3_gate_input_deploy.md: OK
+evidence/cue_turnid_rev3_gate_input_probe.md: OK
+evidence/cue_turnid_rev3_gate_input_restart.md: OK
+evidence/cue_turnid_rev3_gate_input_self.md: OK
+evidence/cue_turnid_rev3_gate_input_verify.md: OK
+evidence/cue_turnid_rev3_gate_self.txt: OK
+evidence/cue_turnid_rev3_isolated_proof.py: OK
+evidence/cue_turnid_rev3_isolated_proof_raw.txt: OK
+evidence/cue_turnid_rev3_probe_raw.txt: OK
+evidence/cue_turnid_rev3_restart_raw.txt: OK
+evidence/cue_turnid_rev3_script_deploy.sh: OK
+evidence/cue_turnid_rev3_script_probe.sh: OK
+evidence/cue_turnid_rev3_script_restart.sh: OK
+evidence/cue_turnid_rev3_script_verify.sh: OK
+evidence/cue_turnid_rev3_verify_raw.txt: OK

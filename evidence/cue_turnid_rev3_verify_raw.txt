@@ -1,0 +1,49 @@
+collected_at=2026-12-12T05:19:29+00:00
+$ ssh <host> cd /opt/amos && docker compose ps --format "{{.Name}} {{.State}}"
+amos-amos-api-1 running
+amos-caddy-1 running
+amos-minio-1 running
+amos-postgres-1 running
+amos-redis-1 running
+amos-worker-1 running
+$ ssh <host> curl -fsS http://127.0.0.1:8080/health
+{"status":"ok","trace_id":"5bffc5527ec94df0a78c1306c6a136ec"}
+$ ssh <host> cd /opt/amos && sha256sum app/adapters/base.py app/adapters/manus_cue.py app/tasks.py
+ac55d7e3c16e7f4253391dc3536f197eaaf7994982d70bc2284259501d4e8bc8  app/adapters/base.py
+86e4419ddca896aad7faaaa730f229724d0f9fe60918c61c597403268dc87a7f  app/adapters/manus_cue.py
+dbbf3993f18dd93a3733e64c1befb343a05ec77c7780bf09567bc2c4adc6f056  app/tasks.py
+$ ssh <host> grep -n turn_id=self._turn_id /opt/amos/app/adapters/manus_cue.py; grep -n "turn_id.*getattr(busy" /opt/amos/app/tasks.py
+387:                                  turn_id=self._turn_id)
+393:                turn_id=self._turn_id, agent_id=self.agent_id)
+401:            self._turn_store.mark(bound, "outcome_unknown", {"reason": "transport_failure"}, turn_id=self._turn_id)
+408:                self._turn_store.mark(bound, "outcome_unknown", {"reason": "http_5xx", "http_status": e.http_status}, turn_id=self._turn_id)
+413:            self._turn_store.mark(bound, "failed", {"reason": "rejected", "http_status": e.http_status}, turn_id=self._turn_id)
+418:            self._turn_store.mark(bound, "delivered", {"request_id": resp.get("request_id")}, turn_id=self._turn_id)
+421:            self._turn_store.mark(bound, "waiting_user", {"request_id": resp.get("request_id")}, turn_id=self._turn_id)
+426:                                  turn_id=self._turn_id)
+804:                                  turn_id=self._turn_id)
+808:                turn_id=self._turn_id, agent_id=self.agent_id)
+813:            self._turn_store.mark(bound, "outcome_unknown", {"reason": "transport_failure", "via": "continue"}, turn_id=self._turn_id)
+818:                self._turn_store.mark(bound, "outcome_unknown", {"reason": "http_5xx", "via": "continue"}, turn_id=self._turn_id)
+822:            self._turn_store.mark(bound, "failed", {"reason": "rejected", "via": "continue"}, turn_id=self._turn_id)
+826:            self._turn_store.mark(bound, "delivered", {"request_id": resp.get("request_id")}, turn_id=self._turn_id)
+830:            self._turn_store.mark(bound, "waiting_user", {"request_id": resp.get("request_id")}, turn_id=self._turn_id)
+835:                              turn_id=self._turn_id)
+321:                         "turn_id": getattr(busy, "turn_id", None)})
+$ sha256sum evidence/cue_turnid_rev3_isolated_proof.py
+5ab86a23bcf83ce5833de9ba9af19ecf108438cea066cce76529513ad390f9c9  /home/hatch/workspace/amos-turnid-rev3-wt/evidence/cue_turnid_rev3_isolated_proof.py
+$ ssh <host> docker exec -i amos-amos-api-1 python3 - < evidence/cue_turnid_rev3_isolated_proof.py
+agent seed note: TypeError
+task_status= queued
+defer_detail= {'agent_id': 'cue', 'turn_id': 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'}
+turn_pk= bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb delivery_status= deferred
+ISOLATED_PROOF_OK detail.turn_id == adapter_turns.id
+isolated_proof_exit=0
+预判风险 LOW（3 分）信号：状态改变3；缺护栏：边界段过短疑似空转
+attempt_id=67907fc694f5-051929
+三分判定：授权与范围=满足 材料完整性=待修复 平台接受预测=LOW（3分）
+PASS  /home/hatch/workspace/tools/dispatch-drafts/20261212-turnid-redeploy-verify.md（sha256:67907fc694f5，五段齐全、无凭据形态、只读/执行已分开、载荷 2 个已扫）
+dispatch-gate: PASS scope=dispatch：本次仅允许按草稿边界派发，不授权超出草稿的动作
+发送后回填：dispatch-gate.py --record-outcome=delivered|blocked|approval|platform-error --for-hash=67907fc694f5 [--layer=...]
+gate-dispatch: PASS 哈希 67907fc694f5，执行命令
+gate-dispatch: 命令退出码 0，结局已自动回填 delivered
