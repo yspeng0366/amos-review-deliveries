@@ -1,0 +1,3 @@
+ac55d7e3c16e7f4253391dc3536f197eaaf7994982d70bc2284259501d4e8bc8  app/adapters/base.py
+86e4419ddca896aad7faaaa730f229724d0f9fe60918c61c597403268dc87a7f  app/adapters/manus_cue.py
+dbbf3993f18dd93a3733e64c1befb343a05ec77c7780bf09567bc2c4adc6f056  app/tasks.py

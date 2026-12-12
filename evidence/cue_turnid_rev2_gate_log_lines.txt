@@ -1,0 +1,6 @@
+2026-12-12T05:01:48+00:00	dispatch	PASS	sha256:ec8b8faf6ca8	/home/hatch/workspace/tools/dispatch-drafts/20261212-turnid-remote-probe.md	-	risk=LOW:0	payloads=1	gate=v4.1
+2026-12-12T05:01:59+00:00	dispatch	PASS	sha256:e904b83a374e	/home/hatch/workspace/tools/dispatch-drafts/20261212-turnid-remote-deploy.md	-	risk=LOW:0	payloads=1	gate=v4.1
+2026-12-12T05:02:49+00:00	dispatch	PASS	sha256:c83d754ededb	/home/hatch/workspace/tools/dispatch-drafts/20261212-turnid-verify.md	-	risk=LOW:3	payloads=1	gate=v4.1
+2026-12-12T05:08:08+00:00	dispatch	PASS	sha256:9f7b94c32a75	/home/hatch/workspace/tools/dispatch-drafts/20261212-turnid-evidence-rev2-self.md	-	risk=LOW:19	payloads=0	gate=v4.1
+2026-12-12T05:08:09+00:00	dispatch	PASS	sha256:53567c275472	/home/hatch/workspace/tools/dispatch-drafts/20261212-turnid-readback-rev2.md	-	risk=LOW:0	payloads=1	gate=v4.1
+2026-12-12T05:08:25+00:00	dispatch	PASS	sha256:e904b83a374e	/home/hatch/workspace/tools/dispatch-drafts/20261212-turnid-remote-deploy.md	-	risk=LOW:0	payloads=1	gate=v4.1

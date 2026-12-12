@@ -1,0 +1,90 @@
+commit e6a46c94bbf64c617db5402443230257e777bd49
+Author: yspeng0366 <yspeng0366@users.noreply.github.com>
+Date:   Sat Dec 12 05:02:59 2026 +0000
+
+    Cue defer event detail.turn_id correlation (Rev18/19 production gate)
+
+diff --git a/app/adapters/base.py b/app/adapters/base.py
+index b34f072..aeefcc2 100644
+--- a/app/adapters/base.py
++++ b/app/adapters/base.py
+@@ -51,6 +51,14 @@ class ConversationBusyError(Exception):
+     external request was made), so the caller may safely retry later —
+     unlike outcome_unknown, nothing needs verification first."""
+ 
++    def __init__(self, message: str = "", *, turn_id: str | None = None,
++                 agent_id: str | None = None):
++        super().__init__(message)
++        # Deferred adapter_turns primary key, so the caller can persist
++        # detail.turn_id on the defer event (Rev18 correlation gate).
++        self.turn_id = turn_id
++        self.agent_id = agent_id
++
+ 
+ class BaseAdapter(ABC):
+     adapter_type: str = "base"
+diff --git a/app/adapters/manus_cue.py b/app/adapters/manus_cue.py
+index 091215e..bc21898 100644
+--- a/app/adapters/manus_cue.py
++++ b/app/adapters/manus_cue.py
+@@ -389,7 +389,8 @@ class ManusCueAdapter(BaseAdapter):
+             raise ConversationBusyError(
+                 f"agent {self.agent_id} conversation is busy with turn "
+                 f"{holder.get('turn_id')} (amos task {holder.get('amos_task_id')}); "
+-                "submission not started, safe to retry later")
++                "submission not started, safe to retry later",
++                turn_id=self._turn_id, agent_id=self.agent_id)
+         try:
+             resp = self._request("task.sendMessage", http="POST",
+                                  body={"task_id": bound, "message": {"content": objective}})
+@@ -803,7 +804,8 @@ class ManusCueAdapter(BaseAdapter):
+                                   turn_id=self._turn_id)
+             raise ConversationBusyError(
+                 f"agent {self.agent_id} conversation is busy with another task's turn; "
+-                "continuation not started, safe to retry later")
++                "continuation not started, safe to retry later",
++                turn_id=self._turn_id, agent_id=self.agent_id)
+         try:
+             resp = self._request("task.sendMessage", http="POST",
+                                  body={"task_id": bound, "message": {"content": content}})
+diff --git a/app/tasks.py b/app/tasks.py
+index 7a42ba8..a42796a 100644
+--- a/app/tasks.py
++++ b/app/tasks.py
+@@ -309,7 +309,7 @@ class TaskService:
+         adapter = self.adapter_for(task.agent_id, task.task_id)
+         try:
+             result = adapter.submit(self._envelope_for(task))
+-        except ConversationBusyError:
++        except ConversationBusyError as busy:
+             # The external conversation is busy with another task's
+             # turn; the submission PROVABLY did not start. Restore the
+             # intent to "prepared" and leave the task queued — a later
+@@ -317,7 +317,8 @@ class TaskService:
+             # safely. This is NOT outcome_unknown: nothing was sent.
+             record.submit_status = "prepared"
+             self._event(task, "dispatch_deferred_conversation_busy",
+-                        {"agent_id": task.agent_id})
++                        {"agent_id": task.agent_id,
++                         "turn_id": getattr(busy, "turn_id", None)})
+             self.db.commit()
+             return self.get(task_id)
+         except Exception as e:
+diff --git a/tests/test_r2_turn_isolation.py b/tests/test_r2_turn_isolation.py
+index 4ac2742..e3ebcbb 100644
+--- a/tests/test_r2_turn_isolation.py
++++ b/tests/test_r2_turn_isolation.py
+@@ -82,6 +82,13 @@ def test_busy_serialization_and_result_isolation(cue_ready, manus_server):
+     assert rec_b.submit_status == "prepared"
+     events = [e.event_type for e in svc.events(tb.task_id)]
+     assert "dispatch_deferred_conversation_busy" in events
++    defer = [e for e in svc.events(tb.task_id)
++             if e.event_type == "dispatch_deferred_conversation_busy"][0]
++    deferred_turns = [t for t in cue_ready.query(AdapterTurn).all()
++                      if t.delivery_status == "deferred"]
++    assert len(deferred_turns) == 1
++    assert defer.detail["turn_id"] == deferred_turns[0].id
++    assert defer.detail["agent_id"] == "cue"
+     # A finishes with A's own reply; the conversation lock is released
+     ta = _drive_to_success(svc, ta.task_id, "w1")
+     assert ta.status == "succeeded" and "TASK-A" in ta.result["summary"]

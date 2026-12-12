@@ -1,0 +1,15 @@
+== 20261212-turnid-remote-probe rerun 2026-12-12T05:08:25+00:00
+三分判定：授权与范围=满足 材料完整性=完整 平台接受预测=LOW（0分）
+PASS  /home/hatch/workspace/tools/dispatch-drafts/20261212-turnid-remote-probe.md（sha256:50328128629d，五段齐全、无凭据形态、只读/执行已分开、载荷 1 个已扫）
+dispatch-gate: PASS scope=dispatch：本次仅允许按草稿边界派发，不授权超出草稿的动作
+发送后回填：dispatch-gate.py --record-outcome=delivered|blocked|approval|platform-error --for-hash=50328128629d [--layer=...]
+== 20261212-turnid-remote-deploy rerun 2026-12-12T05:08:25+00:00
+三分判定：授权与范围=满足 材料完整性=完整 平台接受预测=LOW（0分）
+PASS  /home/hatch/workspace/tools/dispatch-drafts/20261212-turnid-remote-deploy.md（sha256:e904b83a374e，五段齐全、无凭据形态、只读/执行已分开、载荷 1 个已扫）
+dispatch-gate: PASS scope=dispatch：本次仅允许按草稿边界派发，不授权超出草稿的动作
+发送后回填：dispatch-gate.py --record-outcome=delivered|blocked|approval|platform-error --for-hash=e904b83a374e [--layer=...]
+== 20261212-turnid-verify rerun 2026-12-12T05:08:25+00:00
+三分判定：授权与范围=满足 材料完整性=完整 平台接受预测=LOW（3分）
+PASS  /home/hatch/workspace/tools/dispatch-drafts/20261212-turnid-verify.md（sha256:52a7cb23f213，五段齐全、无凭据形态、只读/执行已分开、载荷 1 个已扫）
+dispatch-gate: PASS scope=dispatch：本次仅允许按草稿边界派发，不授权超出草稿的动作
+发送后回填：dispatch-gate.py --record-outcome=delivered|blocked|approval|platform-error --for-hash=52a7cb23f213 [--layer=...]

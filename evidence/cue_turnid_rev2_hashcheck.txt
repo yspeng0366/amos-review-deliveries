@@ -1,0 +1,11 @@
+parallel/CUE_TURNID_DEPLOY_REV2_20261212.md: OK
+evidence/cue_turnid_rev2_gate_log_lines.txt: OK
+evidence/cue_turnid_rev2_gate_reruns.txt: OK
+evidence/cue_turnid_rev2_patch_hashes.txt: OK
+evidence/cue_turnid_rev2_readback_raw.txt: OK
+evidence/cue_turnid_rev2_gate_input_20261212-turnid-evidence-rev2-self.md: OK
+evidence/cue_turnid_rev2_gate_input_20261212-turnid-readback-rev2.md: OK
+evidence/cue_turnid_rev2_gate_input_20261212-turnid-remote-deploy.md: OK
+evidence/cue_turnid_rev2_gate_input_20261212-turnid-remote-probe.md: OK
+evidence/cue_turnid_rev2_gate_input_20261212-turnid-verify.md: OK
+evidence/cue_turnid_rev2_impl_diff.patch: OK
