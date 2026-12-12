@@ -1,24 +1,25 @@
 {
-  "schema_version": "1.1",
-  "task_id": "hark-stageB-plan-20261212",
-  "attempt": 1,
-  "run_id": "run-hark-stageB-plan-20261212-r1-review-1",
-  "result_ref": "REVIEWS/hark-stageB-plan-20261212-r1-run-hark-stageB-plan-20261212-r1-review-1.md",
-  "review_commit_sha": "927ede447c80ca865c9628b184ffda7e1680aaa6",
-  "submission": {
-    "kind": "chat_message",
-    "detail": "REVISE: transport is explicitly unimplemented, but plan can proceed to real-account marker step if Bearer shape matches. Add mandatory offline transport implementation/test gate, define secret input/process/log isolation and verify cleanup; no real-account step before revision. No resident-runner UI receipt."
-  },
-  "last_error": null,
-  "delivery_sha": "2fa8ebd654be973d758c1ee9073174c66bda52dc",
-  "review_round": 1,
-  "status": "replied",
-  "requested_at": "2026-12-12T03:57:17Z",
-  "updated_at": "2026-12-12T03:58:00Z",
-  "artifact_refs": [
-    "parallel/HARK_STAGEB_PLAN_20261212.md",
-    "evidence/MANIFEST_HARK_STAGEB_PLAN_20261212.sha256",
-    "evidence/hark_stageB_plan_20261212_hashcheck.txt",
-    "evidence/hark_stageB_plan_dispatch_input.md"
-  ]
+ "schema_version": "1.1",
+ "task_id": "hark-stageB-plan-20261212",
+ "attempt": 1,
+ "run_id": "run-hark-stageB-plan-20261212-r1-review-1",
+ "result_ref": "REVIEWS/hark-stageB-plan-20261212-r1-run-hark-stageB-plan-20261212-r1-review-1.md",
+ "review_commit_sha": "927ede447c80ca865c9628b184ffda7e1680aaa6",
+ "submission": {
+  "kind": "chat_message",
+  "detail": "REVISE: transport is explicitly unimplemented, but plan can proceed to real-account marker step if Bearer shape matches. Add mandatory offline transport implementation/test gate, define secret input/process/log isolation and verify cleanup; no real-account step before revision. No resident-runner UI receipt."
+ },
+ "last_error": null,
+ "delivery_sha": "f040ba0a25e76ee69e6cb89cd3da9ff6f69d30d9",
+ "review_round": 2,
+ "status": "pending",
+ "requested_at": "2026-12-12T04:01:04Z",
+ "updated_at": "2026-12-12T04:01:04Z",
+ "artifact_refs": [
+  "parallel/HARK_STAGEB_PLAN_REV2_20261212.md",
+  "evidence/MANIFEST_HARK_STAGEB_PLAN_REV2_20261212.sha256",
+  "evidence/hark_stageB_plan_rev2_20261212_hashcheck.txt",
+  "evidence/hark_stageB_plan_rev2_dispatch_input.md",
+  "evidence/hark_stageB_plan_rev2_tests.txt"
+ ]
 }
