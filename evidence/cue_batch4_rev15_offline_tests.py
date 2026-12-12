@@ -1,0 +1,392 @@
+#!/usr/bin/env python3
+"""Rev15 offline negative-control tests for Cue batch4 remaining-6 plan.
+
+Runnable from the delivery repo:  python3 evidence/cue_batch4_rev15_offline_tests.py
+Loads the shipped orchestrator/helper snapshots next to this file, stubs the
+credential import, and exercises validate_resume_ledger / request_id_problems /
+provider_scan / helper SQL binding with fixtures only. No network, no VPS,
+no provider API, no dispatch.
+
+Schema basis for detail field paths (production source, amos-hub-impl):
+- adapter_turns.detail->>'request_id': manus_cue.py mark delivered with
+  detail={"request_id": resp.get("request_id")}; real delivered rows carry a
+  UUID there (batch4 wave1 evidence rows).
+- task_events submitted detail->'detail'->>'request_id' and
+  detail->>'provider_ref': tasks.py _event(task, "submitted",
+  {"provider_ref": ..., "submit_status": ..., "detail": result.detail}) and
+  manus_cue SubmitResult.detail carries "request_id".
+"""
+import copy, importlib.util, pathlib, shutil, subprocess, sys, tempfile, types
+
+HERE = pathlib.Path(__file__).resolve().parent
+RESULTS = []
+
+def case(name, fn):
+    try:
+        fn()
+        RESULTS.append((name, True, ""))
+        print(f"PASS {name}")
+    except Exception as e:
+        RESULTS.append((name, False, repr(e)))
+        print(f"FAIL {name}: {e!r}")
+
+def load_orchestrator():
+    # stub credential import so the snapshot imports offline
+    stub = types.ModuleType("dynamic_credentials")
+    stub.add_surrogate_to_request = lambda *a, **k: None
+    stub.read_json_response = lambda r: {}
+    pkg = types.ModuleType("dynamic_credentials_pkg")
+    sys.modules["dynamic_credentials"] = stub
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="cue-rev15-"))
+    shutil.copy(HERE / "cue_batch4_orchestrator_snapshot.py", tmp / "orchestrator.py")
+    (tmp / "vps_helper.py").write_text("# offline fixture placeholder\n")
+    spec = importlib.util.spec_from_file_location("orch_rev15", tmp / "orchestrator.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+def load_helper():
+    spec = importlib.util.spec_from_file_location(
+        "helper_rev15", HERE / "cue_batch4_vps_helper_snapshot.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+orch = load_orchestrator()
+helper = load_helper()
+
+# Realistic anchor snapshot shape (batch4 wave1 ledger magnitudes): each wave
+# adds tasks+4/dispatches+2/turns+3/delivered+2/succeeded+4, credits drop 100.
+COUNTS = {"tasks": 40, "dispatches": 18, "turns": 24, "delivered": 15,
+          "succeeded": 34, "unknown": 0, "in_flight": 0, "alembic": "005"}
+def counts_after(c):
+    d = dict(c)
+    for k, v in {"tasks": 4, "dispatches": 2, "turns": 3, "delivered": 2, "succeeded": 4}.items():
+        d[k] += v
+    return d
+def scan_ok(ref, ticket):
+    return {"provider_ref": ref, "ticket": ticket, "pages": 1,
+            "total_events": 4, "unique_event_ids": 4, "last_has_more": False,
+            "marker_events": [
+                {"id": f"{ref}-u", "type": "user_message", "sha256": "b" * 64},
+                {"id": f"{ref}-a", "type": "assistant_message", "sha256": "c" * 64}],
+            "user_count": 1, "assistant_count": 1,
+            "task_detail_http": 200, "task_status": "stopped"}
+
+def make_ledger(n_done):
+    idxs = list(range(3, 3 + n_done))
+    tasks = []
+    for i in idxs:
+        tasks.append({
+            "index": i, "wave": orch.WAVE_OF_INDEX[i], "ticket": orch.FIXED_TICKETS[i],
+            "title": orch.TASKS[i - 1][0], "reconciliation_pass": True,
+            "reconciliation_problems": [], "parent": f"parent{i}", "child": f"child{i}",
+            "provider_ref": f"ref{i}",
+            "confirmation": {"task_index": i, "wave": orch.WAVE_OF_INDEX[i],
+                             "ticket": orch.FIXED_TICKETS[i]},
+            "provider_scan_final": scan_ok(f"ref{i}", orch.FIXED_TICKETS[i]),
+        })
+    waves = []
+    cur, cred = dict(COUNTS), 5100
+    for w in ([2] if n_done == 2 else [2, 3]):
+        after = counts_after(cur)
+        waves.append({"wave": w, "wave_pass": True, "problems": [],
+                      "counts_before": dict(cur), "credits_before": cred,
+                      "baseline_after": {"counts": dict(after), "health": [200, "ok"],
+                                         "ready": [200, "ready"],
+                                         "cue": {"status": "healthy", "revision": 6},
+                                         "containers": {f"c{k}": {"restart_count": 0} for k in range(6)}},
+                      "credits_after": {"http": 200, "total": cred - 100},
+                      "global_delta": {"tasks": 4, "dispatches": 2, "turns": 3,
+                                       "delivered": 2, "succeeded": 4,
+                                       "unknown": 0, "in_flight": 0}})
+        cur, cred = after, cred - 100
+    return {"batch": orch.BATCH_ID, "ledger_schema": orch.LEDGER_SCHEMA,
+            "authorization": "user 2026-12-12 02:44 CST relayed",
+            "stop": None, "tasks": tasks, "waves": waves,
+            "credits_segment_start": 5100,
+            "baseline": {"counts": dict(COUNTS), "health": [200, "ok"],
+                         "ready": [200, "ready"],
+                         "cue": {"status": "healthy", "revision": 6},
+                         "containers": {f"c{k}": {"restart_count": 0} for k in range(6)}},
+            "backup": {"path": "/root/amos-backups/amos-db-cue-batch4-20261212T010203Z.dump",
+                       "bytes": 75528, "mode": "0o600",
+                       "sha256": "a" * 64, "pg_restore_list_exit": 0,
+                       "toc_entries_line": ";     TOC Entries: 45",
+                       "table_data_entries": 11,
+                       "at_utc": "2026-12-12T01:02:03+00:00"}}
+
+def expect_refuse(name, mutate, n=2):
+    def fn():
+        led = make_ledger(n)
+        mutate(led)
+        try:
+            orch.validate_resume_ledger(led)
+        except ValueError:
+            return
+        raise AssertionError("ledger was accepted, expected refusal")
+    case(name, fn)
+
+# --- 1. resume guard ---
+case("resume_valid_prefix_3_4", lambda: (_ for _ in ()).throw(AssertionError())
+     if orch.validate_resume_ledger(make_ledger(2))[0] != 2 else None)
+case("resume_valid_prefix_3_4_5_6", lambda: (_ for _ in ()).throw(AssertionError())
+     if orch.validate_resume_ledger(make_ledger(4))[0] != 4 else None)
+expect_refuse("resume_refuse_out_of_order_index", lambda l: l["tasks"].reverse())
+expect_refuse("resume_refuse_duplicate_index", lambda l: l["tasks"][1].update(index=3))
+expect_refuse("resume_refuse_wrong_ticket", lambda l: l["tasks"][0].update(ticket="AMOS-OPS-20261212-00000000"))
+expect_refuse("resume_refuse_wrong_batch", lambda l: l.update(batch="cue-expansion-batch3"))
+expect_refuse("resume_refuse_unknown_schema", lambda l: l.update(ledger_schema="v1"))
+expect_refuse("resume_refuse_missing_schema", lambda l: l.pop("ledger_schema"))
+expect_refuse("resume_refuse_wave_record_missing", lambda l: l.update(waves=[]))
+expect_refuse("resume_refuse_wave_list_mismatch", lambda l: l["waves"][0].update(wave=3))
+expect_refuse("resume_refuse_task_wave_mismatch", lambda l: l["tasks"][0].update(wave=3))
+expect_refuse("resume_refuse_wave_pass_false", lambda l: l["waves"][0].update(wave_pass=False))
+expect_refuse("resume_refuse_baseline_after_missing", lambda l: l["waves"][0].pop("baseline_after"))
+expect_refuse("resume_refuse_credits_after_missing", lambda l: l["waves"][0].pop("credits_after"))
+expect_refuse("resume_refuse_counts_anchor_missing", lambda l: l["waves"][0]["baseline_after"]["counts"].pop("unknown"))
+expect_refuse("resume_refuse_backup_missing", lambda l: l.pop("backup"))
+expect_refuse("resume_refuse_stop_set", lambda l: l.update(stop={"reason": "x"}))
+expect_refuse("resume_refuse_partial_one", lambda l: (l.update(tasks=l["tasks"][:1]), l.update(waves=[])))
+expect_refuse("resume_refuse_unreconciled", lambda l: l["tasks"][1].update(reconciliation_pass=False))
+expect_refuse("resume_refuse_confirmation_mismatch", lambda l: l["tasks"][0]["confirmation"].update(ticket="x"))
+expect_refuse("resume_refuse_duplicate_provider_ref", lambda l: l["tasks"][1].update(provider_ref="ref3"))
+expect_refuse("resume_refuse_title_mismatch", lambda l: l["tasks"][0].update(title="other"))
+def complete6():
+    led = make_ledger(4)
+    for i in (7, 8):
+        t = copy.deepcopy(led["tasks"][0])
+        t.update(index=i, wave=4, ticket=orch.FIXED_TICKETS[i], title=orch.TASKS[i - 1][0],
+                 parent=f"parent{i}", child=f"child{i}", provider_ref=f"ref{i}",
+                 confirmation={"task_index": i, "wave": 4, "ticket": orch.FIXED_TICKETS[i]})
+        led["tasks"].append(t)
+    w = copy.deepcopy(led["waves"][0]); w["wave"] = 4; led["waves"].append(w)
+    try:
+        orch.validate_resume_ledger(led)
+    except ValueError:
+        return
+    raise AssertionError("complete-6 ledger accepted")
+case("resume_refuse_complete_6", complete6)
+
+# --- 2. helper SQL binding / format rejection ---
+RID = "1217f283-6271-4323-b372-0679c6300f99"
+case("helper_accept_uuid_request_id", lambda: helper.validate_request_id(RID))
+for name, bad in [("quote_injection", RID + "' OR '1'='1"),
+                  ("semicolon_drop", RID + "; DROP TABLE adapter_turns"),
+                  ("empty", ""), ("none", None), ("spaces", " " + RID),
+                  ("backslash", RID + "\\"), ("not_uuid", "request-123"),
+                  ("comment", RID + "--")]:
+    def make(bad=bad):
+        try:
+            helper.validate_request_id(bad)
+        except SystemExit:
+            return
+        raise AssertionError(f"accepted bad request_id {bad!r}")
+    case(f"helper_reject_request_id_{name}", make)
+
+def binding_capture():
+    calls = []
+    class FakeOut:
+        returncode = 0; stdout = "1\n"; stderr = ""
+    orig = helper.subprocess.run
+    helper.subprocess.run = lambda argv, **kw: (calls.append((argv, kw)), FakeOut())[1]
+    try:
+        rows = helper.psql("SELECT count(*) FROM adapter_turns WHERE detail->>'request_id'=:'rid'",
+                           {"rid": RID})
+    finally:
+        helper.subprocess.run = orig
+    assert rows == ["1"], rows
+    argv, kw = calls[0]
+    assert ":'rid'" in kw["input"], kw["input"]
+    assert RID not in kw["input"], "value leaked into SQL text"
+    assert f"rid={RID}" in argv, argv
+case("helper_psql_value_bound_not_in_sql_text", binding_capture)
+
+def malicious_never_reaches_subprocess():
+    calls = []
+    orig = helper.subprocess.run
+    helper.subprocess.run = lambda *a, **kw: calls.append(a)
+    try:
+        try:
+            helper.validate_request_id("x' OR '1'='1")
+            raise AssertionError("accepted")
+        except SystemExit:
+            pass
+    finally:
+        helper.subprocess.run = orig
+    assert calls == [], calls
+case("helper_malicious_request_id_rejected_before_query", malicious_never_reaches_subprocess)
+
+# --- 3. request_id reconciliation negative controls ---
+TICKET3 = orch.FIXED_TICKETS[3]
+SCAN_OK = scan_ok("ref3", TICKET3)
+def ch_ok():
+    return {"turn_request_ids": [f"delivered|{RID}"],
+            "submitted_request_ids": [f"{RID}|ref3"],
+            "global_request_id_counts": {RID: 1}}
+case("rid_positive_passes", lambda: (_ for _ in ()).throw(AssertionError(orch.request_id_problems(ch_ok(), "ref3", SCAN_OK, TICKET3)))
+     if orch.request_id_problems(ch_ok(), "ref3", SCAN_OK, TICKET3) else None)
+def expect_problem(name, mutate, scan=SCAN_OK, ref="ref3"):
+    def fn():
+        ch = ch_ok(); mutate(ch)
+        probs = orch.request_id_problems(ch, ref, scan, TICKET3)
+        assert probs, "expected problems, got none"
+    case(name, fn)
+expect_problem("rid_submitted_differs_from_delivered",
+               lambda c: c.update(submitted_request_ids=[f"68ab2033-2341-4942-ae8f-e609156c978c|ref3"]))
+expect_problem("rid_submitted_provider_ref_mismatch",
+               lambda c: c.update(submitted_request_ids=[f"{RID}|otherref"]))
+expect_problem("rid_global_duplicate",
+               lambda c: c.update(global_request_id_counts={RID: 2}))
+expect_problem("rid_global_count_missing",
+               lambda c: c.update(global_request_id_counts={}))
+expect_problem("rid_delivered_missing", lambda c: c.update(turn_request_ids=[]))
+expect_problem("rid_delivered_empty", lambda c: c.update(turn_request_ids=["delivered|"]))
+expect_problem("rid_delivered_multiple",
+               lambda c: c.update(turn_request_ids=[f"delivered|{RID}", f"delivered|{RID}"]))
+expect_problem("rid_submitted_missing", lambda c: c.update(submitted_request_ids=[]))
+expect_problem("rid_submitted_empty", lambda c: c.update(submitted_request_ids=["|ref3"]))
+expect_problem("rid_submitted_multiple",
+               lambda c: c.update(submitted_request_ids=[f"{RID}|ref3", f"{RID}|ref3"]))
+def scan_mut(**kw):
+    d = copy.deepcopy(SCAN_OK); d.update(kw); return d
+expect_problem("rid_scan_incomplete_pagination", lambda c: None,
+               scan=scan_mut(last_has_more=True, unique_event_ids=40, total_events=40))
+expect_problem("rid_scan_duplicate_event_ids", lambda c: None,
+               scan=scan_mut(unique_event_ids=3))
+expect_problem("rid_scan_missing", lambda c: None, scan=None)
+
+# provider_scan pagination fail-closed via monkeypatched manus()
+def scan_case(name, pages, expect_raise):
+    def fn():
+        seq = list(pages)
+        orig = orch.manus
+        orch.manus = lambda q: seq.pop(0) if seq else (200, {"task": {"status": "stopped"}})
+        try:
+            out = orch.provider_scan("ref3", "TICKET-X")
+        except RuntimeError:
+            assert expect_raise, "unexpected raise"
+            return
+        finally:
+            orch.manus = orig
+        assert not expect_raise, f"expected raise, got {out}"
+    case(name, fn)
+scan_case("scan_40_pages_still_has_cursor_raises",
+          [(200, {"messages": [{"id": f"m{i}", "type": "x"}], "next_cursor": f"c{i}"}) for i in range(40)], True)
+scan_case("scan_duplicate_event_id_raises",
+          [(200, {"messages": [{"id": "m1", "type": "x"}, {"id": "m1", "type": "y"}], "next_cursor": None})], True)
+scan_case("scan_normal_two_pages_ok",
+          [(200, {"messages": [{"id": "m1", "type": "user_message"}], "next_cursor": "c1"}),
+           (200, {"messages": [{"id": "m2", "type": "assistant_message"}], "next_cursor": None})], False)
+
+def main_refuses_bad_ledger_no_fresh_fallback():
+    import json as _json
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="cue-rev15-main-"))
+    shutil.copy(HERE / "cue_batch4_orchestrator_snapshot.py", tmp / "orchestrator.py")
+    (tmp / "vps_helper.py").write_text("# offline fixture placeholder\n")
+    bad = make_ledger(2); bad["tasks"][0]["ticket"] = "AMOS-OPS-20261212-00000000"
+    (tmp / "ledger.json").write_text(_json.dumps(bad))
+    # stub credential module on PYTHONPATH so import succeeds offline
+    (tmp / "dynamic_credentials.py").write_text(
+        "def add_surrogate_to_request(*a, **k): pass\ndef read_json_response(r): return {}\n")
+    env = dict(__import__("os").environ, PYTHONPATH=str(tmp))
+    p = subprocess.run([sys.executable, str(tmp / "orchestrator.py")],
+                       capture_output=True, text=True, timeout=60, env=env)
+    assert p.returncode == 2, (p.returncode, p.stdout, p.stderr)
+    assert "REFUSE" in p.stdout and "no fresh fallback" in p.stdout, p.stdout
+case("main_bad_ledger_refuses_no_fresh_fallback", main_refuses_bad_ledger_no_fresh_fallback)
+
+
+# --- 4. provider-route binding negative controls (CUE-R14-1) ---
+# Each exercises the actual reconciliation predicate request_id_problems.
+expect_problem("prov_wrong_provider_ref", lambda c: None, scan=scan_mut(provider_ref="otherref"))
+expect_problem("prov_wrong_ticket", lambda c: None, scan=scan_mut(ticket=orch.FIXED_TICKETS[4]))
+expect_problem("prov_task_detail_404", lambda c: None, scan=scan_mut(task_detail_http=404, task_status=None))
+expect_problem("prov_task_detail_500", lambda c: None, scan=scan_mut(task_detail_http=500))
+expect_problem("prov_task_status_nonterminal", lambda c: None, scan=scan_mut(task_status="running"))
+expect_problem("prov_task_status_missing", lambda c: None, scan=scan_mut(task_status=None))
+expect_problem("prov_task_status_unverified_terminal", lambda c: None, scan=scan_mut(task_status="completed"))
+expect_problem("prov_empty_marker_events", lambda c: None,
+               scan=scan_mut(marker_events=[], user_count=0, assistant_count=0))
+expect_problem("prov_missing_user_marker", lambda c: None,
+               scan=scan_mut(marker_events=[SCAN_OK["marker_events"][1]], user_count=0))
+expect_problem("prov_missing_assistant_marker", lambda c: None,
+               scan=scan_mut(marker_events=[SCAN_OK["marker_events"][0]], assistant_count=0))
+expect_problem("prov_duplicate_user_marker", lambda c: None,
+               scan=scan_mut(marker_events=SCAN_OK["marker_events"] + [{"id": "x2", "type": "user_message", "sha256": "d" * 64}], user_count=2))
+expect_problem("prov_marker_count_field_lies", lambda c: None, scan=scan_mut(user_count=0))
+expect_problem("prov_marker_id_duplicate", lambda c: None,
+               scan=scan_mut(marker_events=[SCAN_OK["marker_events"][0],
+                                            dict(SCAN_OK["marker_events"][1], id=SCAN_OK["marker_events"][0]["id"])]))
+expect_problem("prov_marker_sha_invalid", lambda c: None,
+               scan=scan_mut(marker_events=[dict(SCAN_OK["marker_events"][0], sha256="zz"),
+                                            SCAN_OK["marker_events"][1]]))
+expect_problem("prov_empty_scan_object", lambda c: None, scan={})
+expect_problem("prov_pagination_only_scan_rev14_fixture", lambda c: None,
+               scan={"last_has_more": False, "unique_event_ids": 4, "total_events": 4})
+expect_problem("prov_total_events_too_small", lambda c: None,
+               scan=scan_mut(total_events=1, unique_event_ids=1))
+expect_problem("prov_last_has_more_missing", lambda c: None,
+               scan={k: v for k, v in SCAN_OK.items() if k != "last_has_more"})
+
+# --- 5. resume anchor semantic mutations on realistic snapshot (CUE-R14-2) ---
+expect_refuse("anchor_global_delta_wrong_value",
+              lambda l: l["waves"][0]["global_delta"].update(tasks=3), n=4)
+expect_refuse("anchor_global_delta_contradicts_counts",
+              lambda l: l["waves"][0]["baseline_after"]["counts"].update(tasks=99), n=4)
+expect_refuse("anchor_global_delta_missing_key",
+              lambda l: l["waves"][0]["global_delta"].pop("turns"), n=4)
+expect_refuse("anchor_global_delta_extra_key",
+              lambda l: l["waves"][0]["global_delta"].update(bogus=1), n=4)
+expect_refuse("anchor_turns_delta_too_small",
+              lambda l: (l["waves"][0]["global_delta"].update(turns=1),
+                         l["waves"][0]["baseline_after"]["counts"].update(turns=l["waves"][0]["counts_before"]["turns"] + 1),
+                         l["waves"][1].update(counts_before=dict(l["waves"][0]["baseline_after"]["counts"]))), n=4)
+expect_refuse("anchor_counts_continuity_break_wave3",
+              lambda l: l["waves"][1]["counts_before"].update(tasks=41), n=4)
+expect_refuse("anchor_counts_before_not_baseline",
+              lambda l: l["waves"][0]["counts_before"].update(tasks=41), n=4)
+expect_refuse("anchor_alembic_changed",
+              lambda l: l["waves"][0]["baseline_after"]["counts"].update(alembic="006"), n=4)
+expect_refuse("anchor_credits_increase_in_wave",
+              lambda l: l["waves"][0].update(credits_after={"http": 200, "total": 5200}), n=4)
+expect_refuse("anchor_credits_drop_over_200",
+              lambda l: l["waves"][0].update(credits_after={"http": 200, "total": 4800}), n=4)
+expect_refuse("anchor_credits_continuity_break",
+              lambda l: l["waves"][1].update(credits_before=4999), n=4)
+expect_refuse("anchor_credits_before_not_segment_start",
+              lambda l: l["waves"][0].update(credits_before=5099), n=4)
+expect_refuse("anchor_credits_after_http_not_200",
+              lambda l: l["waves"][0]["credits_after"].update(http=500), n=4)
+expect_refuse("anchor_credits_below_floor",
+              lambda l: (l.update(credits_segment_start=1200),
+                         l["waves"][0].update(credits_before=1200, credits_after={"http": 200, "total": 1100}),
+                         l["waves"][1].update(credits_before=1100, credits_after={"http": 200, "total": 900})), n=4)
+expect_refuse("anchor_cumulative_negative_drop",
+              lambda l: l.update(credits_segment_start=4000), n=4)
+expect_refuse("anchor_backup_path_wrong",
+              lambda l: l["backup"].update(path="/tmp/x.dump"), n=4)
+expect_refuse("anchor_backup_mode_wrong",
+              lambda l: l["backup"].update(mode="0o644"), n=4)
+expect_refuse("anchor_backup_mode_missing",
+              lambda l: l["backup"].pop("mode"), n=4)
+expect_refuse("anchor_backup_toc_zero",
+              lambda l: l["backup"].update(toc_entries_line=";     TOC Entries: 0"), n=4)
+expect_refuse("anchor_backup_table_data_zero",
+              lambda l: l["backup"].update(table_data_entries=0), n=4)
+expect_refuse("anchor_baseline_health_abnormal",
+              lambda l: l["baseline"].update(health=[500, "err"]), n=4)
+expect_refuse("anchor_baseline_cue_revision_wrong",
+              lambda l: l["baseline"]["cue"].update(revision=5), n=4)
+expect_refuse("anchor_baseline_after_restart_changed",
+              lambda l: l["waves"][0]["baseline_after"]["containers"]["c0"].update(restart_count=1), n=4)
+expect_refuse("anchor_task_scan_wrong_ref",
+              lambda l: l["tasks"][0]["provider_scan_final"].update(provider_ref="other"), n=4)
+expect_refuse("anchor_task_scan_empty_markers",
+              lambda l: l["tasks"][1]["provider_scan_final"].update(marker_events=[], user_count=0, assistant_count=0), n=4)
+expect_refuse("anchor_task_scan_missing",
+              lambda l: l["tasks"][0].pop("provider_scan_final"), n=4)
+
+failed = [r for r in RESULTS if not r[1]]
+print(f"SUMMARY {len(RESULTS) - len(failed)}/{len(RESULTS)} passed")
+sys.exit(1 if failed else 0)

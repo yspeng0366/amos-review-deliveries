@@ -205,49 +205,149 @@ def validate_resume_ledger(prior):
             if not isinstance(v, str) or not v or v in seen:
                 raise ValueError(f"task{idx} {key} missing/empty/duplicate")
             seen.add(v)
+        scan_probs = provider_scan_problems(t.get("provider_scan_final"),
+                                             t.get("provider_ref"), FIXED_TICKETS[idx])
+        if scan_probs:
+            raise ValueError(f"task{idx} provider_scan_final not bound: {scan_probs}")
     expect_waves = [2] if len(tasks) == 2 else [2, 3]
     if [w.get("wave") if isinstance(w, dict) else None for w in waves] != expect_waves:
         raise ValueError(f"wave sequence != {expect_waves}")
-    for w in waves:
-        if w.get("wave_pass") is not True or w.get("problems") != []:
-            raise ValueError(f"wave{w.get('wave')} not cleanly passed")
-        _check_counts(w.get("counts_before"), f"wave{w['wave']}.counts_before")
-        ba = w.get("baseline_after")
-        if not isinstance(ba, dict):
-            raise ValueError(f"wave{w['wave']} baseline_after missing")
-        _check_counts(ba.get("counts"), f"wave{w['wave']}.baseline_after")
-        for k in ("credits_before",):
-            if not _is_num(w.get(k)):
-                raise ValueError(f"wave{w['wave']} {k} anchor missing")
-        ca = w.get("credits_after")
-        if not isinstance(ca, dict) or not _is_num(ca.get("total")):
-            raise ValueError(f"wave{w['wave']} credits_after.total anchor missing")
-        if not isinstance(w.get("global_delta"), dict):
-            raise ValueError(f"wave{w['wave']} global_delta missing")
-    seg = prior.get("credits_segment_start")
-    if not _is_num(seg):
-        raise ValueError("credits_segment_start anchor missing")
-    prev_credits = waves[-1]["credits_after"]["total"]
-    if prev_credits < 1000 or seg - prev_credits > 600:
-        raise ValueError("credits anchors out of bounds")
     base = prior.get("baseline")
     if not isinstance(base, dict) or not isinstance(base.get("containers"), dict) or len(base["containers"]) != 6:
         raise ValueError("baseline/containers anchor missing")
     _check_counts(base.get("counts"), "baseline")
+    if base.get("health") != [200, "ok"] or base.get("ready") != [200, "ready"]:
+        raise ValueError("baseline health/ready anchor abnormal")
+    bcue = base.get("cue")
+    if not isinstance(bcue, dict) or bcue.get("status") != "healthy" or bcue.get("revision") != 6:
+        raise ValueError("baseline cue registry anchor abnormal")
     ref_restarts = {}
     for name, c in base["containers"].items():
-        if not isinstance(c, dict) or not isinstance(c.get("restart_count"), int):
+        if not isinstance(c, dict) or not isinstance(c.get("restart_count"), int) or isinstance(c.get("restart_count"), bool) or c["restart_count"] < 0:
             raise ValueError(f"baseline container {name} restart_count missing")
         ref_restarts[name] = c["restart_count"]
+    seg = prior.get("credits_segment_start")
+    if not _is_num(seg):
+        raise ValueError("credits_segment_start anchor missing")
+    # Semantic anchor continuity (Rev15, CUE-R14-2): shape alone never passes.
+    expect_delta = {"tasks": 4, "dispatches": 2, "delivered": 2,
+                    "succeeded": 4, "unknown": 0, "in_flight": 0}
+    prev_counts, prev_credits = base["counts"], seg
+    for w in waves:
+        wn = w["wave"]
+        if w.get("wave_pass") is not True or w.get("problems") != []:
+            raise ValueError(f"wave{wn} not cleanly passed")
+        _check_counts(w.get("counts_before"), f"wave{wn}.counts_before")
+        ba = w.get("baseline_after")
+        if not isinstance(ba, dict):
+            raise ValueError(f"wave{wn} baseline_after missing")
+        _check_counts(ba.get("counts"), f"wave{wn}.baseline_after")
+        if w["counts_before"] != prev_counts:
+            raise ValueError(f"wave{wn} counts_before breaks continuity with prior anchor")
+        if ba["counts"]["alembic"] != base["counts"]["alembic"]:
+            raise ValueError(f"wave{wn} alembic anchor changed")
+        if ba.get("health") != [200, "ok"] or ba.get("ready") != [200, "ready"]:
+            raise ValueError(f"wave{wn} baseline_after health/ready abnormal")
+        acue = ba.get("cue")
+        if not isinstance(acue, dict) or acue.get("status") != "healthy" or acue.get("revision") != 6:
+            raise ValueError(f"wave{wn} baseline_after cue registry abnormal")
+        acont = ba.get("containers")
+        if not isinstance(acont, dict) or set(acont) != set(ref_restarts) or any(
+                not isinstance(acont[n], dict) or acont[n].get("restart_count") != ref_restarts[n]
+                for n in ref_restarts):
+            raise ValueError(f"wave{wn} baseline_after container restarts break continuity")
+        delta = w.get("global_delta")
+        if not isinstance(delta, dict) or set(delta) != set(expect_delta) | {"turns"}:
+            raise ValueError(f"wave{wn} global_delta keys invalid")
+        for k, v in expect_delta.items():
+            if delta[k] != v or delta[k] != ba["counts"][k] - w["counts_before"][k]:
+                raise ValueError(f"wave{wn} global_delta.{k}={delta[k]!r} contradicts counts anchors")
+        if not isinstance(delta["turns"], int) or isinstance(delta["turns"], bool) or delta["turns"] < 2 or delta["turns"] != ba["counts"]["turns"] - w["counts_before"]["turns"]:
+            raise ValueError(f"wave{wn} global_delta.turns contradicts counts anchors")
+        if not _is_num(w.get("credits_before")) or w["credits_before"] != prev_credits:
+            raise ValueError(f"wave{wn} credits_before breaks continuity with prior anchor")
+        ca = w.get("credits_after")
+        if not isinstance(ca, dict) or ca.get("http") != 200 or not _is_num(ca.get("total")):
+            raise ValueError(f"wave{wn} credits_after anchor missing/invalid")
+        drop = w["credits_before"] - ca["total"]
+        if drop < 0 or drop > 200 or ca["total"] < 1000:
+            raise ValueError(f"wave{wn} credits drop {drop} impossible/out of bounds")
+        prev_counts, prev_credits = ba["counts"], ca["total"]
+    if prev_credits < 1000 or not (0 <= seg - prev_credits <= 600):
+        raise ValueError("credits anchors out of bounds")
     bk = prior.get("backup")
     if not isinstance(bk, dict) or bk.get("pg_restore_list_exit") != 0 or not _is_num(bk.get("bytes")) or bk["bytes"] <= 0:
         raise ValueError("backup anchor missing/invalid")
     sha = bk.get("sha256")
     if not isinstance(sha, str) or len(sha) != 64 or any(ch not in "0123456789abcdef" for ch in sha):
         raise ValueError("backup sha256 anchor invalid")
+    import re as _re
+    if not isinstance(bk.get("path"), str) or not _re.match(
+            r"^/root/amos-backups/amos-db-cue-batch4-\d{8}T\d{6}Z\.dump$", bk["path"]):
+        raise ValueError("backup path anchor invalid")
+    if bk.get("mode") != "0o600":
+        raise ValueError("backup mode anchor invalid")
+    toc = bk.get("toc_entries_line")
+    m = _re.search(r"TOC Entries:\s*(\d+)", toc) if isinstance(toc, str) else None
+    if not m or int(m.group(1)) <= 0:
+        raise ValueError("backup toc_entries anchor invalid")
+    if not isinstance(bk.get("table_data_entries"), int) or bk["table_data_entries"] <= 0:
+        raise ValueError("backup table_data_entries anchor invalid")
+    if not isinstance(bk.get("at_utc"), str) or not bk["at_utc"]:
+        raise ValueError("backup at_utc anchor missing")
     return len(tasks), waves[-1]["baseline_after"]["counts"], prev_credits, ref_restarts
 
-def request_id_problems(ch, provider_ref, scan):
+PROVIDER_TERMINAL_STATUSES = {"stopped"}
+# Evidence basis: every accepted provider task in batch3/batch4 wave1 scans
+# reported task_status "stopped". Any other status (including unverified
+# terminal-looking strings) fails closed until evidenced and reviewed.
+
+def provider_scan_problems(scan, provider_ref, ticket):
+    """Bind a provider scan to the exact task/ticket/marker conversation.
+
+    Pagination/event-ID uniqueness alone is not acceptance: the scan must
+    prove it belongs to provider_ref, carries this ticket, task.detail
+    succeeded with an accepted terminal status, and contains exactly one
+    user and one assistant marker event for the ticket.
+    """
+    problems = []
+    if not isinstance(scan, dict) or not scan:
+        return ["provider scan missing"]
+    if not provider_ref or scan.get("provider_ref") != provider_ref:
+        problems.append(f"provider scan provider_ref {scan.get('provider_ref')!r} != {provider_ref!r}")
+    if not ticket or scan.get("ticket") != ticket:
+        problems.append(f"provider scan ticket {scan.get('ticket')!r} != {ticket!r}")
+    if scan.get("task_detail_http") != 200:
+        problems.append(f"provider task.detail http {scan.get('task_detail_http')!r} != 200")
+    if scan.get("task_status") not in PROVIDER_TERMINAL_STATUSES:
+        problems.append(f"provider task_status {scan.get('task_status')!r} not accepted terminal {sorted(PROVIDER_TERMINAL_STATUSES)}")
+    if scan.get("last_has_more") is not False:
+        problems.append("provider pagination incomplete")
+    total, unique = scan.get("total_events"), scan.get("unique_event_ids")
+    if not isinstance(total, int) or isinstance(total, bool) or total < 2 or unique != total:
+        problems.append(f"provider event id duplication/total {unique!r}/{total!r}")
+    markers = scan.get("marker_events")
+    if not isinstance(markers, list) or not markers:
+        problems.append("provider marker_events empty/missing")
+        markers = []
+    types = [e.get("type") if isinstance(e, dict) else None for e in markers]
+    ids = [e.get("id") if isinstance(e, dict) else None for e in markers]
+    if sorted(types) != ["assistant_message", "user_message"]:
+        problems.append(f"provider marker event types {types} != one user + one assistant")
+    if any(not isinstance(i, str) or not i for i in ids) or len(set(ids)) != len(ids):
+        problems.append(f"provider marker event ids invalid/duplicate {ids}")
+    for e in markers:
+        sha = e.get("sha256") if isinstance(e, dict) else None
+        if not isinstance(sha, str) or len(sha) != 64 or any(c not in "0123456789abcdef" for c in sha):
+            problems.append("provider marker event sha256 invalid")
+            break
+    if scan.get("user_count") != types.count("user_message") or scan.get("user_count") != 1:
+        problems.append(f"provider user_count {scan.get('user_count')!r} != 1")
+    if scan.get("assistant_count") != types.count("assistant_message") or scan.get("assistant_count") != 1:
+        problems.append(f"provider assistant_count {scan.get('assistant_count')!r} != 1")
+    return problems
+
+def request_id_problems(ch, provider_ref, scan, ticket):
     """R7 v5 request_id binding checks; returns problem strings (empty = pass).
 
     Field paths (production schema): delivered turn detail->>'request_id'
@@ -273,12 +373,7 @@ def request_id_problems(ch, provider_ref, scan):
             problems.append(f"request_id global count {cnt!r} != 1")
     if sub_refs != [provider_ref] or not provider_ref:
         problems.append(f"submitted provider_ref {sub_refs} != {provider_ref}")
-    if not scan:
-        problems.append("provider scan missing")
-    elif scan.get("last_has_more"):
-        problems.append("provider pagination incomplete")
-    elif scan.get("unique_event_ids") != scan.get("total_events"):
-        problems.append(f"provider event id duplication {scan.get('unique_event_ids')}/{scan.get('total_events')}")
+    problems += provider_scan_problems(scan, provider_ref, ticket)
     return problems
 
 def main():
@@ -456,7 +551,7 @@ def run_waves(start0, prev_counts, prev_credits, ref_restarts):
                 problems.append(f"deferred turns {len(deferred_turns)} != defer events {len(defer_events)}")
             if len(submitted_events) != 1:
                 problems.append(f"submitted events {len(submitted_events)}")
-            problems += request_id_problems(ch, rec["provider_ref"], scan)
+            problems += request_id_problems(ch, rec["provider_ref"], scan, rec["ticket"])
             rec["reconciliation_problems"] = problems
             rec["reconciliation_pass"] = not problems
             save()

@@ -1,0 +1,13 @@
+command: dispatch-gate.py evidence/cue_batch4_gate_input_rev15.md --kind=dispatch --scope=dispatch --carrier=subagent --destination=own
+python: Python 3.12.3
+dispatch-gate.py sha256: 457ba97b097c1e02acfe1ec07c37daf9253ef45c813ca73f397e19d633a80df0
+gate input sha256: f28673cd4fc39dd9ae5691d93535e0d164249b84a4d0b0abf99075773ff81851
+--- stdout/stderr ---
+预判风险 LOW（0 分）信号：外部动作8；护栏减分：有回滚/备份
+attempt_id=f28673cd4fc3-042647
+三分判定：授权与范围=满足 材料完整性=完整 平台接受预测=LOW（0分）
+WARN  全文 1415 字符过长——细节可进台账，但不删授权/边界/停止条件/证据（完整性齐全，瘦身退让）
+PASS  evidence/cue_batch4_gate_input_rev15.md（sha256:f28673cd4fc3，五段齐全、无凭据形态、只读/执行已分开、载荷 0 个已扫）
+dispatch-gate: PASS scope=dispatch：本次仅允许按草稿边界派发，不授权超出草稿的动作
+发送后回填：dispatch-gate.py --record-outcome=delivered|blocked|approval|platform-error --for-hash=f28673cd4fc3 [--layer=...]
+EXIT=0
