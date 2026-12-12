@@ -135,14 +135,17 @@ TASKS = [
 WAVE = 2
 FIXED_TICKETS = {3: "AMOS-OPS-20261212-4db0544d", 4: "AMOS-OPS-20261212-cd746276", 5: "AMOS-OPS-20261212-803110ee", 6: "AMOS-OPS-20261212-6b9752e9", 7: "AMOS-OPS-20261212-665df2bf", 8: "AMOS-OPS-20261212-3f1019e4"}
 
-ledger = {"batch": "cue-expansion-batch4-20261212", "ledger_schema": "cue-batch4-remaining6/v3", "started_cst": now_cst(),
+BATCH_ID = "cue-expansion-batch4-20261212"
+LEDGER_SCHEMA = "cue-batch4-remaining6/v4"
+
+# Fresh ledger must carry the current schema from construction (Rev19,
+# CUE-R18-1): the fresh path saves this dict as-is, and strict resume
+# validation accepts only LEDGER_SCHEMA. Initializing with an older
+# literal would make every fresh ledger unresumable after interruption.
+ledger = {"batch": BATCH_ID, "ledger_schema": LEDGER_SCHEMA, "started_cst": now_cst(),
           "authorization": "user 2026-12-12 02:44 CST authorization relayed in review conversation (remaining 6, batch hard cap 8, PASS-then-dispatch)",
           "fix_status": "batch3 6/6 zero-manual PASS r1 (7071423); batch4 = 8 real tasks in 4 waves of concurrency 2 (both planned before either waited), zero-manual standard, manual coordinator/run FORBIDDEN, hard cap 8 no re-dispatch",
           "tasks": [], "waves": [], "stop": None}
-
-
-BATCH_ID = "cue-expansion-batch4-20261212"
-LEDGER_SCHEMA = "cue-batch4-remaining6/v4"
 WAVE_OF_INDEX = {3: 2, 4: 2, 5: 3, 6: 3, 7: 4, 8: 4}
 COUNT_KEYS = ("tasks", "dispatches", "turns", "delivered", "succeeded", "unknown", "in_flight")
 
