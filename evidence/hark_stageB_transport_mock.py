@@ -49,6 +49,7 @@ import os
 import re
 import sqlite3
 import stat
+import time
 
 
 class TransportError(Exception):
@@ -137,6 +138,12 @@ class AttemptLedger:
                 raise LedgerError("ledger_wrong_owner")
             if stat.S_IMODE(st.st_mode) != 0o600:
                 raise LedgerError("ledger_mode_not_0600")
+            if not created and st.st_size == 0:
+                # A pre-existing zero-byte file is corruption (or a
+                # crash before first schema write), never a fresh
+                # ledger: silently initialising it would drop every
+                # historical key and re-send. Fail closed.
+                raise LedgerError("ledger_corrupt_empty")
         except BaseException:
             os.close(fd)
             raise
@@ -218,7 +225,9 @@ class AttemptLedger:
             raise LedgerError("ledger_integrity")
         bad = conn.execute(
             "SELECT COUNT(*) FROM attempts WHERE"
-            " length(key_hash) != 64"
+            " typeof(key_hash) != 'text'"
+            " OR typeof(state) != 'text'"
+            " OR length(key_hash) != 64"
             " OR key_hash GLOB '*[^0-9a-f]*'"
             " OR state != ?", (self._STATE,)).fetchone()[0]
         if bad:
@@ -228,6 +237,13 @@ class AttemptLedger:
             # inside this transaction. Wrong schema already failed
             # above regardless of version.
             conn.execute(f"PRAGMA user_version={self.SCHEMA_VERSION}")
+
+    @staticmethod
+    def _fsync_dir(dir_fd):
+        try:
+            os.fsync(dir_fd)
+        except OSError:
+            raise LedgerError("ledger_dir_fsync_failed") from None
 
     def claim(self, idempotency_key):
         """Atomically record the attempt before dispatch.
@@ -241,6 +257,20 @@ class AttemptLedger:
             raise LedgerError("bad_idempotency_key")
         key_hash = hashlib.sha256(
             idempotency_key.encode("utf-8")).hexdigest()
+        for attempt in range(40):
+            try:
+                return self._claim_once(key_hash)
+            except LedgerError as exc:
+                # A concurrent creator may have created the file
+                # but not yet written the schema; that transient
+                # zero-byte state resolves in milliseconds. A
+                # genuinely corrupt empty ledger still fails
+                # closed after the bounded wait.
+                if str(exc) != "ledger_corrupt_empty" or attempt == 39:
+                    raise
+                time.sleep(0.05)
+
+    def _claim_once(self, key_hash):
         dir_fd = self._open_dir()
         try:
             file_fd, name, identity = self._open_file(dir_fd)
@@ -264,6 +294,8 @@ class AttemptLedger:
             self._verify_identity(dir_fd, name, identity)
             conn.execute("PRAGMA busy_timeout=5000")
             conn.execute("PRAGMA synchronous=FULL")
+            if conn.execute("PRAGMA synchronous").fetchone()[0] != 2:
+                raise LedgerError("ledger_synchronous_not_full")
             conn.execute("BEGIN IMMEDIATE")
             self._verify_identity(dir_fd, name, identity)
             self._validate_schema(conn)
@@ -276,6 +308,7 @@ class AttemptLedger:
                 # schema-version stamp from validation persists;
                 # no row was inserted by this claim.
                 conn.execute("COMMIT")
+                self._fsync_dir(dir_fd)
                 return False
             if cursor.rowcount != 1:
                 # Defence in depth: a no-op insert (e.g. an IGNORE
@@ -284,6 +317,10 @@ class AttemptLedger:
                 raise LedgerError("ledger_insert_noop")
             self._verify_identity(dir_fd, name, identity)
             conn.execute("COMMIT")
+            # synchronous=FULL fsyncs the DB/WAL, but the directory
+            # entry of a newly created ledger file needs its own
+            # fsync or a power loss can drop the whole ledger.
+            self._fsync_dir(dir_fd)
             return True
         except LedgerError:
             try:
@@ -311,7 +348,8 @@ class OfflineClient:
 
     def __init__(self, transport, secret_provider, clock, sleep,
                  deadline_s=180, poll_interval_s=15, max_polls=12,
-                 ledger_path=None, health_window_s=60):
+                 ledger_path=None, health_window_s=60,
+                 wall_clock=None):
         self._transport = transport
         self._secret_provider = secret_provider
         self._clock = clock
@@ -322,8 +360,14 @@ class OfflineClient:
         self.health_window_s = health_window_s
         self._ledger = (AttemptLedger(ledger_path)
                         if ledger_path is not None else None)
+        # Dual-clock deadline: monotonic alone excludes suspend
+        # time, wall alone is moved by NTP. Expiry if either
+        # source passes the bound; a forward wall jump therefore
+        # fails closed (unknown), never extends the window.
+        self._wall_clock = time.time if wall_clock is None else wall_clock
         self._health_ok = False
         self._health_at = None
+        self._health_wall_at = None
         self.log = []  # metadata only: event names + states, never values
 
     def __repr__(self):
@@ -332,12 +376,15 @@ class OfflineClient:
     def _invalidate_health(self):
         self._health_ok = False
         self._health_at = None
+        self._health_wall_at = None
 
     def _health_valid(self):
         if not self._health_ok or self._health_at is None:
             return False
-        # Valid while age <= window; older than the window is expired.
-        return self._clock() - self._health_at <= self.health_window_s
+        mono_age = self._clock() - self._health_at
+        wall_age = self._wall_clock() - self._health_wall_at
+        return 0 <= mono_age <= self.health_window_s \
+            and 0 <= wall_age <= self.health_window_s
 
     def _authorization_header(self):
         """One explicit secret interface (Rev4, HARK-R3-2).
@@ -396,6 +443,7 @@ class OfflineClient:
         if ok:
             self._health_ok = True
             self._health_at = self._clock()
+            self._health_wall_at = self._wall_clock()
             self.log.append("health:ok")
         else:
             self._invalidate_health()
@@ -454,15 +502,21 @@ class OfflineClient:
         succeeded.
         """
         deadline = self._clock() + self.deadline_s
+        wall_deadline = self._wall_clock() + self.deadline_s
+
+        def expired():
+            return self._clock() >= deadline \
+                or self._wall_clock() >= wall_deadline
+
         polls_done = 0
         for attempt in range(1, self.max_polls + 1):
-            if self._clock() >= deadline:
+            if expired():
                 break
             try:
                 payload = self._call("GET", f"/poll?task_ref={task_ref}")
             except TransportError as exc:
                 polls_done = attempt
-                if self._clock() >= deadline:
+                if expired():
                     self.log.append("poll:unknown")
                     return {"state": "unknown",
                             "reason": "deadline_exceeded",
@@ -471,7 +525,7 @@ class OfflineClient:
                 return {"state": "unknown", "reason": str(exc),
                         "polls": polls_done}
             polls_done = attempt
-            if self._clock() >= deadline:
+            if expired():
                 # Slow in-flight request crossed the deadline: the
                 # returned state/reply must not be accepted.
                 self.log.append("poll:unknown")
