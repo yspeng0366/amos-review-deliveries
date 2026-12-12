@@ -1,0 +1,11 @@
+$ python3 evidence/test_hark_stageB_transport_mock.py
+PASS test_auth_failure_fail_closed
+PASS test_happy_path
+PASS test_late_reply_after_limit_not_accepted
+PASS test_malformed_and_empty
+PASS test_poll_limit_and_deadline
+PASS test_reply_and_ref_mismatch
+PASS test_secret_never_in_log_or_repr
+PASS test_send_response_lost_no_resend
+8 passed
+exit_code=0

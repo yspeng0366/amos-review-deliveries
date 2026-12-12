@@ -1,0 +1,5 @@
+parallel/HARK_STAGEB_PLAN_REV2_20261212.md: OK
+evidence/hark_stageB_transport_mock.py: OK
+evidence/test_hark_stageB_transport_mock.py: OK
+evidence/hark_stageB_plan_rev2_tests.txt: OK
+evidence/hark_stageB_plan_rev2_dispatch_input.md: OK
