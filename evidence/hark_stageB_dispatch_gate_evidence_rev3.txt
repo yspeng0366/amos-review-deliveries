@@ -1,0 +1,14 @@
+gate evidence Rev3 (reproducible: run the command below in the delivery repo root)
+command: python3 ~/workspace/custom-skills/mechanical-gates/scripts/dispatch-gate.py --kind=dispatch --scope=dispatch --carrier=subagent --destination=own evidence/hark_stageB_gate_input_rev3.md
+runner: Python 3.12.3
+dispatch-gate.py sha256: 3a9484fa30acbc681d7632dbc8a5ece0756eabde34c5c6a0eca5c8841216b30c
+gate input: evidence/hark_stageB_gate_input_rev3.md
+gate input sha256: bb82b547827e4f39c271e355bde13779f871cfd8991fcb1b7609dedefb0e2fc5
+--- stdout+stderr ---
+预判风险 LOW（12 分）信号：外部动作8/状态改变6/批量自动10；护栏减分：模拟/假材料
+attempt_id=bb82b547827e-042150
+三分判定：授权与范围=满足 材料完整性=完整 平台接受预测=LOW（12分）
+PASS  evidence/hark_stageB_gate_input_rev3.md（sha256:bb82b547827e，五段齐全、无凭据形态、只读/执行已分开、载荷 0 个已扫）
+dispatch-gate: PASS scope=dispatch：本次仅允许按草稿边界派发，不授权超出草稿的动作
+发送后回填：dispatch-gate.py --record-outcome=delivered|blocked|approval|platform-error --for-hash=bb82b547827e [--layer=...]
+EXIT=0
