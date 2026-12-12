@@ -118,9 +118,17 @@ def test_claim_fsyncs_directory():
 
     def fsync_spy(fd):
         st = os.fstat(fd)
-        events.append(("fsync", stat_mod.S_ISDIR(st.st_mode),
-                       st.st_dev, st.st_ino))
-        return real_fsync(fd)
+        is_dir = stat_mod.S_ISDIR(st.st_mode)
+        events.append(("fsync", is_dir, st.st_dev, st.st_ino))
+        result = real_fsync(fd)
+        if is_dir and (st.st_dev, st.st_ino) == \
+                (dir_stat.st_dev, dir_stat.st_ino):
+            # Distinct completion event, recorded only after the
+            # real os.fsync(dir_fd) has returned, bound to the
+            # verified ledger-directory descriptor identity.
+            events.append(("dir_fsync_completed", True,
+                           st.st_dev, st.st_ino))
+        return result
 
     def fsync_dir_spy(dir_fd):
         # At directory-fsync time the claim row must already be
@@ -145,9 +153,15 @@ def test_claim_fsyncs_directory():
         AttemptLedger._fsync_dir = staticmethod(real_fsync_dir)
     # Descriptor identity: an fsync on the ledger directory itself.
     assert ("fsync", True, dir_stat.st_dev, dir_stat.st_ino) in events
-    # Ordering: row visible at dir-fsync (post-commit), and the
-    # dir fsync precedes claim() returning True.
+    # Explicit event order (r2 requirement): the committed row is
+    # visible first, then the directory-fd fsync completes (event
+    # recorded after real os.fsync(dir_fd) returns, bound to the
+    # directory dev/ino), then claim() returns True.
+    completed = ("dir_fsync_completed", True,
+                 dir_stat.st_dev, dir_stat.st_ino)
+    assert completed in events
     assert events.index(("dir_fsync_row_visible", 1)) < \
+        events.index(completed) < \
         events.index(("claim_returned", True))
 
 
