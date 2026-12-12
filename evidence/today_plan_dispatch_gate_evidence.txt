@@ -1,0 +1,6 @@
+预判风险 LOW（9 分）信号：账号身份7/外部动作8/状态改变6；护栏减分：模拟/假材料
+attempt_id=2413f2235e80-045916
+三分判定：授权与范围=满足 材料完整性=完整 平台接受预测=LOW（9分）
+PASS  evidence/today_plan_gate_input.md（sha256:2413f2235e80，五段齐全、无凭据形态、只读/执行已分开、载荷 0 个已扫）
+dispatch-gate: PASS scope=dispatch：本次仅允许按草稿边界派发，不授权超出草稿的动作
+发送后回填：dispatch-gate.py --record-outcome=delivered|blocked|approval|platform-error --for-hash=2413f2235e80 [--layer=...]

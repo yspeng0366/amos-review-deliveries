@@ -1,0 +1,13 @@
+test_duplicate_key_suppressed (__main__.TestLedger.test_duplicate_key_suppressed) ... ok
+test_happy_path (__main__.TestLedger.test_happy_path) ... ok
+test_late_reply_not_accepted (__main__.TestLedger.test_late_reply_not_accepted) ... ok
+test_lost_response_unknown_no_resend (__main__.TestLedger.test_lost_response_unknown_no_resend) ... ok
+test_marker_mismatch_unknown (__main__.TestLedger.test_marker_mismatch_unknown) ... ok
+test_partial_when_reply_missing (__main__.TestLedger.test_partial_when_reply_missing) ... ok
+test_unregistered_send_rejected (__main__.TestLedger.test_unregistered_send_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.000s
+
+OK
+exit_code=0
