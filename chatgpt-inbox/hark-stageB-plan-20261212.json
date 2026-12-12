@@ -1,30 +1,27 @@
 {
   "schema_version": "1.1",
   "task_id": "hark-stageB-plan-20261212",
-  "delivery_sha": "f8c267c25a33b31dca611a261931d166ebb7bbc8",
-  "review_round": 3,
+  "delivery_sha": "61adda7e466073da1855f43ac062f8d56c120a57",
+  "review_round": 4,
   "artifact_refs": [
-    "parallel/HARK_STAGEB_PLAN_REV3_20261212.md",
+    "parallel/HARK_STAGEB_PLAN_REV4_20261212.md",
     "evidence/hark_stageB_transport_mock.py",
     "evidence/hark_stageB_secret_file.py",
     "evidence/test_hark_stageB_transport_mock.py",
     "evidence/test_hark_stageB_secret_file.py",
-    "evidence/hark_stageB_plan_rev3_tests.txt",
-    "evidence/MANIFEST_HARK_STAGEB_PLAN_REV3_20261212.sha256",
-    "evidence/hark_stageB_plan_rev3_20261212_hashcheck.txt",
-    "evidence/hark_stageB_gate_input_rev3.md",
-    "evidence/hark_stageB_dispatch_gate_evidence_rev3.txt"
+    "evidence/hark_stageB_plan_rev4_tests.txt",
+    "evidence/MANIFEST_HARK_STAGEB_PLAN_REV4_20261212.sha256",
+    "evidence/hark_stageB_plan_rev4_20261212_hashcheck.txt",
+    "evidence/hark_stageB_gate_input_rev4.md",
+    "evidence/hark_stageB_dispatch_gate_evidence_rev4.txt"
   ],
-  "requested_at": "2026-12-12T04:22:18Z",
-  "status": "replied",
-  "attempt": 1,
-  "run_id": "run-hark-stageB-plan-20261212-r3-review-1",
-  "result_ref": "REVIEWS/hark-stageB-plan-20261212-r3-run-hark-stageB-plan-20261212-r3-review-1.md",
-  "review_commit_sha": "7aa9c74f84d9c387f8eefddff46c7175a9b5ad8d",
-  "submission": {
-    "kind": "chat_message",
-    "detail": "REVISE: AttemptLedger trusts an existing attempts table without validating its PK/schema, so a valid SQLite DB lacking uniqueness can permit duplicate POSTs. read_secret returns bytes but OfflineClient concatenates a string header. Path-based symlink checks have check/use races. No Stage B execution clearance."
-  },
+  "requested_at": "2026-12-12T04:27:35Z",
+  "status": "pending",
+  "attempt": 0,
+  "run_id": null,
+  "result_ref": null,
+  "review_commit_sha": null,
+  "submission": null,
   "last_error": null,
-  "updated_at": "2026-12-12T04:24:33Z"
+  "updated_at": "2026-12-12T04:27:35Z"
 }
