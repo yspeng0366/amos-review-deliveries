@@ -1,27 +1,24 @@
 {
   "schema_version": "1.1",
   "task_id": "hark-p0-hardening-20261212",
-  "delivery_sha": "334cf8bf23e46bee66fb843b1bcfb2ba443ad781",
-  "review_round": 2,
+  "delivery_sha": "145b48fc52eaf7cf9fa48fc6f798f9486e432c50",
+  "review_round": 3,
   "artifact_refs": [
-    "parallel/HARK_CONNECTOR_P0_HARDENING_REV2_20261212.md",
-    "evidence/MANIFEST_HARK_P0_HARDENING_REV2_20261212.sha256",
+    "parallel/HARK_CONNECTOR_P0_HARDENING_REV3_20261212.md",
+    "evidence/MANIFEST_HARK_P0_HARDENING_REV3_20261212.sha256",
     "evidence/test_hark_stageB_p0_hardening.py",
-    "evidence/hark_p0_hardening_rev2_tests.txt",
-    "evidence/hark_p0_hardening_rev2_gate_input.md",
-    "evidence/hark_p0_hardening_rev2_gate_output.txt",
-    "evidence/hark_p0_hardening_rev2_hashcheck.txt"
+    "evidence/hark_p0_hardening_rev3_tests.txt",
+    "evidence/hark_p0_hardening_rev3_gate_input.md",
+    "evidence/hark_p0_hardening_rev3_gate_output.txt",
+    "evidence/hark_p0_hardening_rev3_hashcheck.txt"
   ],
-  "requested_at": "2026-12-12T05:08:22Z",
-  "status": "replied",
-  "attempt": 1,
-  "run_id": "run-hark-p0-hardening-20261212-r2-review-1",
-  "result_ref": "REVIEWS/hark-p0-hardening-20261212-r2-run-hark-p0-hardening-20261212-r2-review-1.md",
-  "review_commit_sha": "5228a63b73e3a56ee26adc5e465f7363cdc93fba",
-  "submission": {
-    "kind": "chat_message",
-    "detail": "Review pointer received as a user message in this ChatGPT conversation; review report committed. No resident-runner UI submission evidence is claimed."
-  },
+  "requested_at": "2026-12-12T05:14:34Z",
+  "status": "pending",
+  "attempt": 0,
+  "run_id": null,
+  "result_ref": null,
+  "review_commit_sha": null,
+  "submission": null,
   "last_error": null,
-  "updated_at": "2026-12-12T05:18:00Z"
+  "updated_at": "2026-12-12T05:14:34Z"
 }
