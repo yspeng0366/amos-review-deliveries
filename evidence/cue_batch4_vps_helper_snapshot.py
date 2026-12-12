@@ -140,11 +140,11 @@ def task_detail(parent):
         cid, status, agent, pref, requester, completed, error = (r.split("|") + [""] * 7)[:7]
         validate_task_id(cid)
         disp = psql("SELECT agent_id,coalesce(provider_ref,''),submit_status FROM dispatches WHERE task_id=:'cid'", {"cid": cid})
-        turns = psql("SELECT agent_id,coalesce(provider_ref,''),delivery_status FROM adapter_turns WHERE amos_task_id=:'cid'", {"cid": cid})
+        turns = psql("SELECT id,agent_id,coalesce(provider_ref,''),delivery_status FROM adapter_turns WHERE amos_task_id=:'cid' ORDER BY created_at,id", {"cid": cid})
         events = psql("SELECT event_type,created_at::text FROM task_events WHERE task_id=:'cid' ORDER BY created_at,id", {"cid": cid})
         turn_rids = psql("SELECT delivery_status,coalesce(detail->>'request_id','') FROM adapter_turns WHERE amos_task_id=:'cid'", {"cid": cid})
         submitted_rids = psql("SELECT coalesce(detail->'detail'->>'request_id',''),coalesce(detail->>'provider_ref','') FROM task_events WHERE task_id=:'cid' AND event_type='submitted'", {"cid": cid})
-        defer_rows = psql("SELECT id,event_type,created_at::text FROM task_events WHERE task_id=:'cid' AND event_type='dispatch_deferred_conversation_busy' ORDER BY created_at,id", {"cid": cid})
+        defer_rows = psql("SELECT id,event_type,created_at::text,coalesce(detail->>'turn_id',''),coalesce(detail->>'agent_id','') FROM task_events WHERE task_id=:'cid' AND event_type='dispatch_deferred_conversation_busy' ORDER BY created_at,id", {"cid": cid})
         global_rid_counts = {}
         for row in turn_rids:
             rid = row.split("|")[-1]

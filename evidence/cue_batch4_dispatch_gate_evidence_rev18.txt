@@ -1,0 +1,10 @@
+command: dispatch-gate.py evidence/cue_batch4_gate_input_rev18.md --kind=dispatch --scope=dispatch --carrier=subagent --destination=own
+script_sha256: 457ba97b097c1e02acfe1ec07c37daf9253ef45c813ca73f397e19d633a80df0
+input_sha256: 98ee67aaa303930b408aa00441075a5fecc60dbc5548c774451dfe3ac6ec69ea
+预判风险 LOW（16 分）信号：外部动作8/状态改变6/批量自动10；护栏减分：有回滚/备份
+attempt_id=98ee67aaa303-044533
+三分判定：授权与范围=满足 材料完整性=完整 平台接受预测=LOW（16分）
+PASS  evidence/cue_batch4_gate_input_rev18.md（sha256:98ee67aaa303，五段齐全、无凭据形态、只读/执行已分开、载荷 0 个已扫）
+dispatch-gate: PASS scope=dispatch：本次仅允许按草稿边界派发，不授权超出草稿的动作
+发送后回填：dispatch-gate.py --record-outcome=delivered|blocked|approval|platform-error --for-hash=98ee67aaa303 [--layer=...]
+EXIT=0

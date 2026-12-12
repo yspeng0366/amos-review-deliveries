@@ -142,7 +142,7 @@ ledger = {"batch": "cue-expansion-batch4-20261212", "ledger_schema": "cue-batch4
 
 
 BATCH_ID = "cue-expansion-batch4-20261212"
-LEDGER_SCHEMA = "cue-batch4-remaining6/v3"
+LEDGER_SCHEMA = "cue-batch4-remaining6/v4"
 WAVE_OF_INDEX = {3: 2, 4: 2, 5: 3, 6: 3, 7: 4, 8: 4}
 COUNT_KEYS = ("tasks", "dispatches", "turns", "delivered", "succeeded", "unknown", "in_flight")
 
@@ -162,18 +162,20 @@ def _check_counts(c, where):
 
 DEFER_EVENT_TYPE = "dispatch_deferred_conversation_busy"
 DEFER_EVENT_KEYS = {"event_id", "event_type", "task_index", "ticket", "child",
-                    "provider_ref", "turn_ref", "created_at"}
+                    "provider_ref", "agent_id", "turn_id", "created_at"}
 _EVENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$")
+_TURN_ID_RE = re.compile(r"^[0-9a-f]{32}$")  # adapter_turns.id PK (uuid4 hex, models.new_id)
 
 def defer_event_problems(records, idx, ticket, child, provider_ref, seen_ids, seen_turns):
-    """Structured defer-event evidence (Rev17, CUE-R16-1).
+    """Structured defer-event evidence (Rev18, CUE-R17-1/R17-2).
 
-    Each deferred turn must be bound item-by-item to one structured event
-    record: stable unique event_id, exact event type, and task_index/ticket/
-    child/provider_ref association matching this task, plus a turn_ref naming
-    the deferred adapter turn (agent|provider_ref|deferred). Prefix-only
-    strings, duplicate ids/turns and mismatched association are problems.
-    seen_ids/seen_turns are ledger-global sets updated in place.
+    Each deferred adapter turn is identified by its database primary key
+    (adapter_turns.id, exported by the helper) and bound item-by-item to
+    one task_events row whose detail.turn_id carries that same key (the
+    correlation field written at defer time; see plan Rev18 production
+    pre-gate). No positional pairing, no agent|provider_ref|status tuple
+    identity. seen_ids/seen_turns are ledger-global sets shared across
+    every child/wave on BOTH fresh and resume paths, updated in place.
     """
     problems = []
     if not isinstance(records, list):
@@ -199,14 +201,15 @@ def defer_event_problems(records, idx, ticket, child, provider_ref, seen_ids, se
             problems.append("defer event child mismatch")
         if r["provider_ref"] != provider_ref:
             problems.append("defer event provider_ref mismatch")
-        tr = r["turn_ref"]
-        parts = tr.split("|") if isinstance(tr, str) else []
-        if len(parts) != 3 or not parts[0] or parts[1] != provider_ref or parts[2] != "deferred":
-            problems.append(f"defer turn_ref not bound to deferred turn: {tr!r}")
-        elif tr in seen_turns:
-            problems.append(f"defer turn_ref duplicate: {tr}")
+        if not isinstance(r["agent_id"], str) or not r["agent_id"]:
+            problems.append(f"defer event agent_id invalid: {r['agent_id']!r}")
+        tid = r["turn_id"]
+        if not isinstance(tid, str) or not _TURN_ID_RE.match(tid):
+            problems.append(f"defer turn_id not adapter_turns PK: {tid!r}")
+        elif tid in seen_turns:
+            problems.append(f"defer turn_id duplicate: {tid}")
         else:
-            seen_turns.add(tr)
+            seen_turns.add(tid)
         ca = r["created_at"]
         try:
             datetime.fromisoformat(str(ca).replace("Z", "+00:00"))
@@ -214,31 +217,71 @@ def defer_event_problems(records, idx, ticket, child, provider_ref, seen_ids, se
             problems.append(f"defer event created_at invalid: {ca!r}")
     return problems
 
-def build_defer_event_records(ch, idx, ticket, child, provider_ref):
-    """Fresh path: pair deferred adapter turns with structured defer events.
+def build_defer_event_records(ch, idx, ticket, child, provider_ref, seen_ids, seen_turns):
+    """Fresh path: bind deferred adapter turns to defer events by turn_id.
 
-    Helper exports defer_event_rows as id|event_type|created_at from
-    task_events; deferred turns are agent|provider_ref|deferred rows.
-    Pairing is by stable order; count/identity mismatches are problems.
+    Helper exports turns as id|agent_id|provider_ref|delivery_status
+    (id = adapter_turns primary key) and defer_event_rows as
+    id|event_type|created_at|detail_turn_id|detail_agent_id from the
+    same task's task_events. Binding is by detail.turn_id == turn PK
+    lookup only; row order is irrelevant. A defer event without
+    detail.turn_id (legacy rows written before the Rev18 correlation
+    field) fails closed. seen_ids/seen_turns are the caller-owned
+    ledger-global sets, so duplicates across children/waves fail the
+    fresh batch before later waves run.
     """
-    deferred_turns = [x for x in ch.get("turns", []) if isinstance(x, str) and x.endswith("|deferred")]
-    rows = ch.get("defer_event_rows")
+    deferred = {}  # turn_id -> agent_id
     problems, records = [], []
-    if not isinstance(rows, list):
-        return [], ["defer_event_rows missing/not a list"], deferred_turns
-    if len(deferred_turns) != len(rows):
-        problems.append(f"deferred turns {len(deferred_turns)} != defer events {len(rows)}")
-    for turn_ref, row in zip(deferred_turns, rows):
+    for row in ch.get("turns", []):
         parts = row.split("|") if isinstance(row, str) else []
-        if len(parts) != 3:
+        if len(parts) != 4:
+            problems.append(f"turn row malformed (want id|agent|provider_ref|status): {row!r}")
+            continue
+        tid, agent, pref, status = parts
+        if status != "deferred":
+            continue
+        if not _TURN_ID_RE.match(tid):
+            problems.append(f"deferred turn id not adapter_turns PK: {tid!r}")
+            continue
+        if tid in deferred:
+            problems.append(f"deferred turn id repeated in helper rows: {tid}")
+            continue
+        if pref != provider_ref:
+            problems.append(f"deferred turn {tid} provider_ref {pref!r} != {provider_ref!r}")
+        deferred[tid] = agent
+    rows = ch.get("defer_event_rows")
+    if not isinstance(rows, list):
+        return [], problems + ["defer_event_rows missing/not a list"], sorted(deferred)
+    if len(deferred) != len(rows):
+        problems.append(f"deferred turns {len(deferred)} != defer events {len(rows)}")
+    bound = set()
+    for row in rows:
+        parts = row.split("|") if isinstance(row, str) else []
+        if len(parts) != 5:
             problems.append(f"defer event row malformed: {row!r}")
             continue
-        eid, etype, created = parts
+        eid, etype, created, tid, agent = parts
+        if not tid:
+            problems.append(f"defer event {eid} missing detail.turn_id correlation (legacy row, fail closed)")
+            continue
+        if tid not in deferred:
+            problems.append(f"defer event {eid} detail.turn_id {tid} not a deferred turn of this task")
+            continue
+        if tid in bound:
+            problems.append(f"deferred turn {tid} bound by more than one defer event")
+            continue
+        if agent != deferred[tid]:
+            problems.append(f"defer event {eid} detail.agent_id {agent!r} != turn agent {deferred[tid]!r}")
+            continue
+        bound.add(tid)
         records.append({"event_id": eid, "event_type": etype, "task_index": idx,
                         "ticket": ticket, "child": child, "provider_ref": provider_ref,
-                        "turn_ref": turn_ref, "created_at": created})
-    problems += defer_event_problems(records, idx, ticket, child, provider_ref, set(), set())
-    return records, problems, deferred_turns
+                        "agent_id": agent, "turn_id": tid, "created_at": created})
+    for tid in sorted(set(deferred) - bound):
+        problems.append(f"deferred turn {tid} has no bound defer event")
+    problems += defer_event_problems(records, idx, ticket, child, provider_ref,
+                                     seen_ids, seen_turns)
+    return records, problems, sorted(deferred)
 
 
 def validate_resume_ledger(prior):
@@ -268,7 +311,7 @@ def validate_resume_ledger(prior):
     if [t.get("index") if isinstance(t, dict) else None for t in tasks] != expect_idx:
         raise ValueError(f"task index sequence != continuous prefix {expect_idx}")
     parents, children, refs = set(), set(), set()
-    seen_event_ids, seen_turn_refs = set(), set()
+    seen_event_ids, seen_turn_ids = set(), set()
     for t in tasks:
         idx = t["index"]
         if t.get("wave") != WAVE_OF_INDEX[idx]:
@@ -293,7 +336,7 @@ def validate_resume_ledger(prior):
         if not isinstance(de, list) or len(de) != dt:
             raise ValueError(f"task{idx} defer_events do not bind deferred_turns={dt}")
         de_probs = defer_event_problems(de, idx, FIXED_TICKETS[idx], t.get("child"),
-                                        t.get("provider_ref"), seen_event_ids, seen_turn_refs)
+                                        t.get("provider_ref"), seen_event_ids, seen_turn_ids)
         if de_probs:
             raise ValueError(f"task{idx} defer event evidence invalid: {de_probs}")
         if not isinstance(dl, int) or isinstance(dl, bool) or dl != 1:
@@ -515,6 +558,15 @@ def main():
     return run_waves(2, base["counts"], cr["total"], ref_restarts)
 
 def run_waves(start0, prev_counts, prev_credits, ref_restarts):
+    # Ledger-global defer uniqueness (CUE-R17-2): one shared pair of sets
+    # for the whole fresh batch, seeded from any strictly validated
+    # resumed prefix so cross-boundary duplicates also fail closed.
+    seen_event_ids, seen_turn_ids = set(), set()
+    for t in ledger.get("tasks", []):
+        for e in t.get("defer_events") or []:
+            if isinstance(e, dict):
+                seen_event_ids.add(e.get("event_id"))
+                seen_turn_ids.add(e.get("turn_id"))
     for w0 in range(start0, len(TASKS), WAVE):
         wave_no = w0 // WAVE + 1
         wave = {"wave": wave_no, "counts_before": prev_counts, "credits_before": prev_credits,
@@ -637,7 +689,8 @@ def run_waves(start0, prev_counts, prev_credits, ref_restarts):
                 problems.append(f"dispatches {ch['dispatches']}")
             delivered_turns = [x for x in ch["turns"] if x.endswith("|delivered")]
             defer_events, defer_probs, deferred_turns = build_defer_event_records(
-                ch, rec["index"], rec["ticket"], ch.get("child"), rec["provider_ref"])
+                ch, rec["index"], rec["ticket"], ch.get("child"), rec["provider_ref"],
+                seen_event_ids, seen_turn_ids)
             submitted_events = [e for e in ch["events"] if e.startswith("submitted|")]
             if len(delivered_turns) != 1:
                 problems.append(f"delivered turns {ch['turns']}")
