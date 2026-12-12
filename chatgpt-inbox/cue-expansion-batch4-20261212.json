@@ -15,12 +15,15 @@
     "evidence/cue_batch4_rev17_offline_tests_output.txt"
   ],
   "requested_at": "2026-12-12T04:41:33Z",
-  "status": "pending",
-  "attempt": 0,
-  "run_id": null,
-  "result_ref": null,
-  "review_commit_sha": null,
-  "submission": null,
+  "status": "replied",
+  "attempt": 1,
+  "run_id": "run-cue-expansion-batch4-20261212-r17-review-1",
+  "result_ref": "REVIEWS/cue-expansion-batch4-20261212-r17-run-cue-expansion-batch4-20261212-r17-review-1.md",
+  "review_commit_sha": "7337a0406ff98150a7225ee9315192cc5f9a66e8",
+  "submission": {
+    "kind": "chat_message",
+    "detail": "Review pointer received as a user message in this ChatGPT conversation; review report committed. No resident-runner UI submission evidence is claimed."
+  },
   "last_error": null,
-  "updated_at": "2026-12-12T04:41:33Z"
+  "updated_at": "2026-12-12T05:02:00Z"
 }
