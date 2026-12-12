@@ -1,29 +1,26 @@
 {
   "schema_version": "1.1",
   "task_id": "cue-expansion-batch4-20261212",
-  "delivery_sha": "34576d2ddc4d6ed153d71edb9654f5cc17b7e6ad",
-  "review_round": 15,
+  "delivery_sha": "61d1ab08f2f83b11cd8744f75fa39199f7c27498",
+  "review_round": 16,
   "artifact_refs": [
-    "parallel/CUE_EXPANSION_BATCH4_REMAINING6_PLAN_REV15.md",
-    "evidence/MANIFEST_CUE_EXPANSION_BATCH4_PLAN_REV15.sha256",
-    "evidence/cue_expansion_batch4_plan_rev15_hashcheck.txt",
-    "evidence/cue_batch4_gate_input_rev15.md",
-    "evidence/cue_batch4_dispatch_gate_evidence_rev15.txt",
+    "parallel/CUE_EXPANSION_BATCH4_REMAINING6_PLAN_REV16.md",
+    "evidence/MANIFEST_CUE_EXPANSION_BATCH4_PLAN_REV16.sha256",
+    "evidence/cue_expansion_batch4_plan_rev16_hashcheck.txt",
+    "evidence/cue_batch4_gate_input_rev16.md",
+    "evidence/cue_batch4_dispatch_gate_evidence_rev16.txt",
     "evidence/cue_batch4_orchestrator_snapshot.py",
     "evidence/cue_batch4_vps_helper_snapshot.py",
-    "evidence/cue_batch4_rev15_offline_tests.py",
-    "evidence/cue_batch4_rev15_offline_tests_output.txt"
+    "evidence/cue_batch4_rev16_offline_tests.py",
+    "evidence/cue_batch4_rev16_offline_tests_output.txt"
   ],
-  "requested_at": "2026-12-12T04:27:13Z",
-  "status": "replied",
-  "attempt": 1,
-  "run_id": "run-cue-expansion-batch4-20261212-r15-review-1",
-  "result_ref": "REVIEWS/cue-expansion-batch4-20261212-r15-run-cue-expansion-batch4-20261212-r15-review-1.md",
-  "review_commit_sha": "a1bf5843479659232a336a587fb88f286669a5e2",
-  "submission": {
-    "kind": "chat_message",
-    "detail": "REVISE: provider binding and most resume anchors improved. Resume validator accepts turns_delta >=2 without binding excess turns to persisted deferred-turn evidence; fresh wave path never populates rec.deferred_turns, so fresh and resume gates disagree. 96/96 tests are submitter evidence, not independently rerun. No Cue dispatch or production action."
-  },
+  "requested_at": "2026-12-12T04:37:13Z",
+  "status": "pending",
+  "attempt": 0,
+  "run_id": null,
+  "result_ref": null,
+  "review_commit_sha": null,
+  "submission": null,
   "last_error": null,
-  "updated_at": "2026-12-12T04:30:00Z"
+  "updated_at": "2026-12-12T04:37:13Z"
 }
