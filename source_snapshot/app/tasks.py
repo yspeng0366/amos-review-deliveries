@@ -153,9 +153,31 @@ class TaskService:
             expires = expires.replace(tzinfo=timezone.utc)  # SQLite returns naive; stored values are UTC
         if task.lease_owner and task.lease_owner != owner and expires and expires > now:
             raise StaleFencing(f"task {task_id} is leased by {task.lease_owner}")
-        task.lease_owner = owner
-        task.lease_expires_at = now + timedelta(seconds=ttl_seconds)
-        task.fencing_token += 1
+        # Atomic CAS claim (Rev3): the conditional UPDATE only lands
+        # when the lease is still free, ours, or expired at write
+        # time. On PostgreSQL the FOR UPDATE read above already
+        # serializes claimants; the CAS makes the same guarantee hold
+        # where row locks are advisory (SQLite) and closes the
+        # read-check-write window under competing workers.
+        from sqlalchemy import or_, update
+        # SQLite stores naive UTC; PostgreSQL timestamptz needs aware.
+        cutoff = (now.replace(tzinfo=None)
+                  if self.db.bind.dialect.name == "sqlite" else now)
+        result = self.db.execute(
+            update(Task)
+            .where(Task.task_id == task_id)
+            .where(or_(Task.lease_owner.is_(None),
+                       Task.lease_owner == owner,
+                       Task.lease_expires_at.is_(None),
+                       Task.lease_expires_at <= cutoff))
+            .values(lease_owner=owner,
+                    lease_expires_at=now + timedelta(seconds=ttl_seconds),
+                    fencing_token=Task.fencing_token + 1)
+            .execution_options(synchronize_session=False))
+        if result.rowcount != 1:
+            self.db.rollback()
+            raise StaleFencing(f"task {task_id} lease claim lost to a competing worker")
+        self.db.expire(task)
         self._event(task, "lease_acquired", {"owner": owner, "fencing_token": task.fencing_token})
         self.db.commit()
         return task.fencing_token
