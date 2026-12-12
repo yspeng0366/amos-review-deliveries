@@ -1,32 +1,26 @@
 {
   "schema_version": "1.1",
   "task_id": "cue-expansion-batch4-20261212",
-  "delivery_sha": "b03b694e2268867201ab6e5da5123a954156fcda",
-  "review_round": 13,
+  "delivery_sha": "d11e0369602c51f17c993cbdba91d24bfa0baa3e",
+  "review_round": 14,
   "artifact_refs": [
-    "parallel/CUE_EXPANSION_BATCH4_REMAINING6_PLAN_REV13.md",
-    "evidence/MANIFEST_CUE_EXPANSION_BATCH4_PLAN_REV13.sha256",
-    "evidence/cue_batch4_dispatch_gate_evidence_rev13.txt",
+    "parallel/CUE_EXPANSION_BATCH4_REMAINING6_PLAN_REV14.md",
+    "evidence/MANIFEST_CUE_EXPANSION_BATCH4_PLAN_REV14.sha256",
+    "evidence/cue_expansion_batch4_plan_rev14_hashcheck.txt",
+    "evidence/cue_batch4_gate_input_rev14.md",
+    "evidence/cue_batch4_dispatch_gate_evidence_rev14.txt",
     "evidence/cue_batch4_orchestrator_snapshot.py",
     "evidence/cue_batch4_vps_helper_snapshot.py",
-    "evidence/cue_batch4_resume_guard_tests.txt",
-    "evidence/cue_expansion_batch4_plan_rev13_hashcheck.txt"
+    "evidence/cue_batch4_rev14_offline_tests.py",
+    "evidence/cue_batch4_rev14_offline_tests_output.txt"
   ],
-  "requested_at": "2026-12-11T18:52:01Z",
-  "status": "replied",
-  "attempt": 1,
-  "run_id": "run-cue-expansion-batch4-20261212-r13-1",
-  "result_ref": "REVIEWS/cue-expansion-batch4-20261212-r13-run-cue-expansion-batch4-20261212-r13-1.md",
-  "review_commit_sha": "05b50c5499b1cb8983f3ab0cfc44b56a29b1db01",
-  "submission": {
-    "phase": "submitted",
-    "attempt_id": "run-cue-expansion-batch4-20261212-r13-1",
-    "evidence": {
-      "kind": "ui_confirmed",
-      "at": "2026-12-11T18:53:13.660Z",
-      "detail": "The resident AMOS runner submitted this run_id pointer text into this ChatGPT UI conversation; the composer cleared confirming submission, generation completed with a stable reply, and this review is that reply."
-    }
-  },
+  "requested_at": "2026-12-12T04:19:13Z",
+  "status": "pending",
+  "attempt": 0,
+  "run_id": null,
+  "result_ref": null,
+  "review_commit_sha": null,
+  "submission": null,
   "last_error": null,
-  "updated_at": "2026-12-11T18:53:13.660Z"
+  "updated_at": "2026-12-12T04:19:13Z"
 }
