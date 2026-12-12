@@ -1,0 +1,11 @@
+--- /tmp/runner-src/watcher_auto.py	2026-12-12 05:08:33.657035975 +0000
++++ /tmp/runner-fix/watcher_auto.py	2026-12-12 05:10:18.233039641 +0000
+@@ -577,6 +577,8 @@
+     "submission_unknown": ("submission_unknown", "needs_manual", False,
+                            "operator", True),
+     "failed": ("runner_failed", "needs_manual", False, "operator", True),
++    "composer_not_ready": ("composer_not_ready", "retryable", True,
++                           "watcher", False),
+     "spawn_failed": ("spawn_failed", "retryable", True, "watcher", False),
+     "timeout": ("timeout", "retryable", False, "watcher", True),
+ }

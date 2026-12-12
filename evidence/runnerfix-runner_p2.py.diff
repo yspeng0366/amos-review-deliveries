@@ -1,0 +1,30 @@
+--- /tmp/runner-src/runner_p2.py	2026-12-12 05:08:29.583035832 +0000
++++ /tmp/runner-fix/runner_p2.py	2026-12-12 05:10:16.238039571 +0000
+@@ -29,7 +29,8 @@
+ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+ from milestone_guard import MilestoneGuard, MilestoneWriteFailed  # noqa: E402
+ from runner_state import SerialLock, TaskLedger, write_heartbeat  # noqa: E402
+-from send_pointer import SubmissionUnconfirmed, send_and_wait  # noqa: E402
++from send_pointer import (  # noqa: E402
++    ComposerNotReady, SubmissionUnconfirmed, send_and_wait)
+ 
+ BASE = "/opt/chatgpt-runner"
+ 
+@@ -127,6 +128,17 @@
+                        ledger=ledger.status(*key), finished_at=_ts())
+             print(json.dumps(out, ensure_ascii=False))
+             return 1
++        except ComposerNotReady as exc:
++            # Proven pre-fill/pre-Enter: nothing was submitted, so this
++            # is retryable, never SUBMISSION_UNKNOWN.
++            ledger.mark_not_submitted_failed(*key, fencing,
++                                             error=str(exc))
++            write_heartbeat(args.heartbeat, "degraded",
++                            detail="composer not ready; retryable")
++            out.update(result="composer_not_ready", error=str(exc)[:500],
++                       ledger=ledger.status(*key), finished_at=_ts())
++            print(json.dumps(out, ensure_ascii=False))
++            return 1
+         except SubmissionUnconfirmed as exc:
+             ledger.mark_submission_unknown(*key, fencing, error=str(exc))
+             write_heartbeat(args.heartbeat, "degraded",

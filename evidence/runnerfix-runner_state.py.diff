@@ -1,0 +1,28 @@
+--- /tmp/runner-src/runner_state.py	2026-12-12 05:09:39.895038297 +0000
++++ /tmp/runner-fix/runner_state.py	2026-12-12 05:10:13.204039465 +0000
+@@ -319,6 +319,25 @@
+              delivery_sha, int(review_round), fencing, now))
+         return cur.rowcount == 1
+ 
++    def mark_not_submitted_failed(self, task_id, delivery_sha,
++                                  review_round, fencing, error=None,
++                                  now=None):
++        """Composer never became usable before any fill/Enter (proven
++        not submitted): fail retryable from submission_started instead
++        of coercing to SUBMISSION_UNKNOWN. Only the send path's
++        ComposerNotReady proof may call this."""
++        now = time.time() if now is None else now
++        cur = self.db.execute(
++            "UPDATE processed_tasks SET state='failed',"
++            "phase='claimed_not_submitted',error_code='UI_TIMEOUT',"
++            "retryable=1,next_retry_at=?,last_error=?,updated_at=? "
++            "WHERE task_id=? AND delivery_sha=? AND review_round=? "
++            "AND fencing=? AND state='claimed' "
++            "AND phase='submission_started' AND lease_until>?",
++            (now + 60, error or "composer not ready", self._now(),
++             task_id, delivery_sha, int(review_round), fencing, now))
++        return cur.rowcount == 1
++
+     def renew_lease(self, task_id, delivery_sha, review_round, fencing,
+                     lease_seconds=1800, now=None):
+         """Extend a live claim (e.g. while awaiting reply). An already

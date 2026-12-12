@@ -1,0 +1,99 @@
+--- /tmp/runner-src/send_pointer.py	2026-12-12 05:08:30.741035873 +0000
++++ /tmp/runner-fix/send_pointer.py	2026-12-12 05:10:10.670039376 +0000
+@@ -16,6 +16,7 @@
+ profile's, established by the user. If the composer never appears
+ (logged out / structure changed) it raises before any submission.
+ """
++import re
+ import sys
+ import time
+ 
+@@ -55,6 +56,53 @@
+         return self.stable >= self.needed
+ 
+ 
++class ComposerNotReady(RuntimeError):
++    """Composer never became usable BEFORE any fill/Enter: provably
++    nothing was submitted, so the caller may classify this retryable
++    (unlike SubmissionUnconfirmed, which is terminal)."""
++
++
++def _conv_id(url):
++    m = re.search(r"/c/([0-9a-fA-F-]{8,})", url or "")
++    return m.group(1) if m else None
++
++
++def _visible_composer(page):
++    loc = page.locator(COMPOSER)
++    for i in range(loc.count()):
++        try:
++            if loc.nth(i).is_visible():
++                return loc.nth(i)
++        except Exception:
++            continue
++    return None
++
++
++def _wait_composer(page, budget=150):
++    """Poll for a visible composer; reload once midway if absent.
++
++    Root cause 2026-12-12: runner URL lacked the project prefix, so
++    page.url != url on every dispatch and goto() reloaded a heavy
++    context-full conversation; the composer was not attached within
++    the old single 30s wait_for_selector. Polling with one reload
++    covers slow renders without ever touching Enter."""
++    deadline = time.time() + budget
++    reloaded = False
++    while time.time() < deadline:
++        comp = _visible_composer(page)
++        if comp is not None:
++            return comp
++        if not reloaded and time.time() > deadline - budget / 2:
++            reloaded = True
++            try:
++                page.reload(timeout=60000)
++            except Exception:
++                pass
++        page.wait_for_timeout(2000)
++    raise ComposerNotReady(
++        f"composer not visible after {budget}s at {page.url}")
++
++
+ class SubmissionUnconfirmed(RuntimeError):
+     """Enter was pressed but the composer never cleared: the message may
+     or may not have been submitted. Caller must fail closed
+@@ -69,15 +117,25 @@
+         ctx = browser.contexts[0]
+         page = next((p for p in ctx.pages if "chatgpt.com" in p.url),
+                     ctx.pages[0])
+-        if page.url != url:
+-            page.goto(url, timeout=60000)
+-            page.wait_for_timeout(6000)
+-        page.wait_for_selector(COMPOSER, state="attached", timeout=30000)
+-        _all = page.locator(COMPOSER)
+-        comp = _all.last
+-        for _i in range(_all.count()):
+-            if _all.nth(_i).is_visible():
+-                comp = _all.nth(_i)
++        # Same conversation under a project-prefixed URL is the same
++        # page: never goto() it (full reload of a heavy conversation
++        # was the 2026-12-12 composer-timeout root cause).
++        if _conv_id(page.url) != _conv_id(url) or _conv_id(url) is None:
++            if page.url != url:
++                page.goto(url, timeout=60000)
++        # If a previous reply is still generating, wait for it to
++        # finish before typing (bounded; composer stays usable).
++        for _ in range(60):
++            try:
++                if "Stop generating" not in page.evaluate(
++                        "document.body.innerText") and \
++                        "停止生成" not in page.evaluate(
++                            "document.body.innerText"):
++                    break
++            except Exception:
++                break
++            page.wait_for_timeout(3000)
++        comp = _wait_composer(page)
+ 
+         def body():
+             return page.evaluate("document.body.innerText")
