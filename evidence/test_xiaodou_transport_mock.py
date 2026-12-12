@@ -632,3 +632,54 @@ def test_poll_identity_conflict_unknown():
     assert c.send_once("abc123", "k1")["state"] == "accepted"
     r = c.poll_until("t1", "abc123")
     assert r["state"] == "unknown" and r["reason"] == "identity_conflict"
+
+
+# --- Rev2 task_ref injection hardening (r1 XIAODOU-TRANSPORT-R1-1) ---
+
+def test_poll_task_ref_adversarial_single_query_value():
+    import urllib.parse
+    refs = [
+        "t1&admin=true", "t1#fragment", "t1?x=1", "a/b/../c",
+        "t1%26admin%3Dtrue", "t1 with spaces", "任务-豆-1",
+        "t1+plus", "t1=equals", "t1&task_ref=other",
+        "..%2f..%2fetc", "t1;x=1",
+    ]
+    for ref in refs:
+        c, calls, _, _ = make([
+            HEALTH_OK,
+            (200, {"task_ref": ref, "state": "queued"}),
+            (200, {"task_ref": ref, "state": "terminal",
+                   "reply": "abc123"})])
+        assert c.health() is True
+        sent = c.send_once("abc123", "k-" + ref)
+        assert sent == {"state": "accepted", "task_ref": ref}, sent
+        r = c.poll_until(ref, "abc123")
+        assert r == {"state": "succeeded", "polls": 1}, (ref, r)
+        poll_paths = [p for m, p in calls if p.startswith("/poll")]
+        assert len(poll_paths) == 1, poll_paths
+        parsed = urllib.parse.urlsplit(poll_paths[0])
+        assert parsed.path == "/poll", poll_paths
+        assert parsed.fragment == "", poll_paths
+        params = urllib.parse.parse_qs(parsed.query)
+        assert params == {"task_ref": [ref]}, (ref, poll_paths, params)
+
+
+def test_poll_bad_task_ref_zero_requests():
+    for ref in ["", None, 123, b"t1", "t1\ninject", "t1\rinject",
+                "t1\x00x", "x" * 4097]:
+        c, calls, _, _ = make([])
+        r = c.poll_until(ref, "abc123")
+        assert r == {"state": "unknown", "reason": "bad_task_ref",
+                     "polls": 0}, (ref, r)
+        assert calls == [], (ref, calls)
+
+
+def test_poll_normal_task_ref_path_unchanged():
+    c, calls, _, _ = make([HEALTH_OK, SEND_OK,
+                           (200, {"task_ref": "t1", "state": "terminal",
+                                  "reply": "abc123"})])
+    assert c.health() is True
+    assert c.send_once("abc123", "k1")["state"] == "accepted"
+    assert c.poll_until("t1", "abc123") == {"state": "succeeded",
+                                            "polls": 1}
+    assert ("GET", "/poll?task_ref=t1") in calls, calls

@@ -1,4 +1,12 @@
-"""Offline mock transport contract for Xiaodou single-account lane (Rev1).
+"""Offline mock transport contract for Xiaodou single-account lane (Rev2).
+
+Rev2 hard gate (r1 review XIAODOU-TRANSPORT-R1-1): task_ref is
+untrusted transport output. The poll query is built with
+urllib.parse.urlencode so the reference is exactly one opaque
+query value (& # ? / % whitespace Unicode cannot inject extra
+parameters, a fragment, or a path segment); empty, non-string,
+overlong, or control-character references fail closed before any
+poll request.
 
 Derived from the reviewed Hark Stage B offline components (same
 health gate, absolute deadline, durable ledger, secret boundary),
@@ -57,6 +65,7 @@ import re
 import sqlite3
 import stat
 import time
+import urllib.parse
 
 
 class TransportError(Exception):
@@ -514,6 +523,18 @@ class OfflineClient:
         arrives at/after the deadline yields unknown, never
         succeeded.
         """
+        # task_ref is untrusted transport output: reject shapes that
+        # can never be a safe opaque reference before any request,
+        # and encode the rest as exactly one query value below.
+        if not isinstance(task_ref, str) or not task_ref \
+                or len(task_ref) > 4096 \
+                or any(ord(ch) < 32 or ord(ch) == 127
+                       for ch in task_ref):
+            self.log.append("poll:unknown")
+            return {"state": "unknown", "reason": "bad_task_ref",
+                    "polls": 0}
+        poll_path = "/poll?" + urllib.parse.urlencode(
+            {"task_ref": task_ref})
         deadline = self._clock() + self.deadline_s
         wall_deadline = self._wall_clock() + self.deadline_s
 
@@ -526,7 +547,7 @@ class OfflineClient:
             if expired():
                 break
             try:
-                payload = self._call("GET", f"/poll?task_ref={task_ref}")
+                payload = self._call("GET", poll_path)
             except TransportError as exc:
                 polls_done = attempt
                 if expired():
