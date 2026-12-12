@@ -3,17 +3,25 @@
     "parallel/XIAODOU_TRANSPORT_OFFLINE_REV2_20261212.md",
     "evidence/MANIFEST_XIAODOU_TRANSPORT_REV2_20261212.sha256"
   ],
-  "attempt": 0,
+  "attempt": 1,
   "delivery_sha": "9fa1e0dc702bf430ead885e32a64991fd834728e",
   "last_error": null,
   "requested_at": "2026-12-12T05:11:29Z",
-  "result_ref": null,
-  "review_commit_sha": null,
+  "result_ref": "REVIEWS/xiaodou-transport-20261212-r2-run-xiaodou-transport-20261212-r2-1.md",
+  "review_commit_sha": "3eeea4694e2445a9034ffbb1b12209cf5e18c375",
   "review_round": 2,
-  "run_id": null,
+  "run_id": "run-xiaodou-transport-20261212-r2-1",
   "schema_version": "1.1",
-  "status": "pending",
-  "submission": null,
+  "status": "replied",
+  "submission": {
+    "phase": "submitted",
+    "attempt_id": "run-xiaodou-transport-20261212-r2-1",
+    "evidence": {
+      "kind": "chat_message",
+      "at": "2026-12-12T05:13:40Z",
+      "detail": "The user submitted this run_id pointer text in this ChatGPT conversation, and this review is the resulting reply. No resident AMOS runner UI composer-clear confirmation is available; ui_confirmed is not claimed."
+    }
+  },
   "task_id": "xiaodou-transport-20261212",
-  "updated_at": "2026-12-12T05:11:29Z"
+  "updated_at": "2026-12-12T05:13:40Z"
 }
