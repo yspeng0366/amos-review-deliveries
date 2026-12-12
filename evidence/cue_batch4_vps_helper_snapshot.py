@@ -144,6 +144,7 @@ def task_detail(parent):
         events = psql("SELECT event_type,created_at::text FROM task_events WHERE task_id=:'cid' ORDER BY created_at,id", {"cid": cid})
         turn_rids = psql("SELECT delivery_status,coalesce(detail->>'request_id','') FROM adapter_turns WHERE amos_task_id=:'cid'", {"cid": cid})
         submitted_rids = psql("SELECT coalesce(detail->'detail'->>'request_id',''),coalesce(detail->>'provider_ref','') FROM task_events WHERE task_id=:'cid' AND event_type='submitted'", {"cid": cid})
+        defer_rows = psql("SELECT id,event_type,created_at::text FROM task_events WHERE task_id=:'cid' AND event_type='dispatch_deferred_conversation_busy' ORDER BY created_at,id", {"cid": cid})
         global_rid_counts = {}
         for row in turn_rids:
             rid = row.split("|")[-1]
@@ -157,7 +158,7 @@ def task_detail(parent):
         children.append({
             "child": cid, "status": status, "agent_id": agent, "provider_ref_db": pref,
             "requester": requester, "completed_at": completed, "error": error[:300],
-            "dispatches": disp, "turns": turns, "events": events, "turn_request_ids": turn_rids, "submitted_request_ids": submitted_rids, "global_request_id_counts": global_rid_counts,
+            "dispatches": disp, "turns": turns, "events": events, "defer_event_rows": defer_rows, "turn_request_ids": turn_rids, "submitted_request_ids": submitted_rids, "global_request_id_counts": global_rid_counts,
             "result_text": (result.get("text") or result.get("summary") or json.dumps(result, ensure_ascii=False)[:4000])
                            if isinstance(result, dict) else (str(result)[:4000] if result else None),
             "result_keys": sorted(result.keys()) if isinstance(result, dict) else None,
