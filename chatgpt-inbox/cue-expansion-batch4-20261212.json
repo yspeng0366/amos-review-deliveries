@@ -1,29 +1,26 @@
 {
   "schema_version": "1.1",
   "task_id": "cue-expansion-batch4-20261212",
-  "delivery_sha": "d11e0369602c51f17c993cbdba91d24bfa0baa3e",
-  "review_round": 14,
+  "delivery_sha": "34576d2ddc4d6ed153d71edb9654f5cc17b7e6ad",
+  "review_round": 15,
   "artifact_refs": [
-    "parallel/CUE_EXPANSION_BATCH4_REMAINING6_PLAN_REV14.md",
-    "evidence/MANIFEST_CUE_EXPANSION_BATCH4_PLAN_REV14.sha256",
-    "evidence/cue_expansion_batch4_plan_rev14_hashcheck.txt",
-    "evidence/cue_batch4_gate_input_rev14.md",
-    "evidence/cue_batch4_dispatch_gate_evidence_rev14.txt",
+    "parallel/CUE_EXPANSION_BATCH4_REMAINING6_PLAN_REV15.md",
+    "evidence/MANIFEST_CUE_EXPANSION_BATCH4_PLAN_REV15.sha256",
+    "evidence/cue_expansion_batch4_plan_rev15_hashcheck.txt",
+    "evidence/cue_batch4_gate_input_rev15.md",
+    "evidence/cue_batch4_dispatch_gate_evidence_rev15.txt",
     "evidence/cue_batch4_orchestrator_snapshot.py",
     "evidence/cue_batch4_vps_helper_snapshot.py",
-    "evidence/cue_batch4_rev14_offline_tests.py",
-    "evidence/cue_batch4_rev14_offline_tests_output.txt"
+    "evidence/cue_batch4_rev15_offline_tests.py",
+    "evidence/cue_batch4_rev15_offline_tests_output.txt"
   ],
-  "requested_at": "2026-12-12T04:19:13Z",
-  "status": "replied",
-  "attempt": 1,
-  "run_id": "run-cue-expansion-batch4-20261212-r14-review-1",
-  "result_ref": "REVIEWS/cue-expansion-batch4-20261212-r14-run-cue-expansion-batch4-20261212-r14-review-1.md",
-  "review_commit_sha": "171681560f4c7e7ae6ce6458d4326fad139e3f57",
-  "submission": {
-    "kind": "chat_message",
-    "detail": "REVISE: provider scan checks pagination/event-ID uniqueness but not provider_ref/ticket binding, task.detail success/status, or expected marker user/assistant events; empty/unrelated scan can pass. Resume credit/global-delta anchors are only shape-checked. No dispatch or production action."
-  },
+  "requested_at": "2026-12-12T04:27:13Z",
+  "status": "pending",
+  "attempt": 0,
+  "run_id": null,
+  "result_ref": null,
+  "review_commit_sha": null,
+  "submission": null,
   "last_error": null,
-  "updated_at": "2026-12-12T04:24:33Z"
+  "updated_at": "2026-12-12T04:27:13Z"
 }
