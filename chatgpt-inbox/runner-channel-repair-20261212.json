@@ -1,19 +1,27 @@
 {
- "artifact_refs": [
-  "parallel/RUNNER_CHANNEL_REPAIR_20261212.md",
-  "evidence/MANIFEST_RUNNER_CHANNEL_REPAIR_20261212.sha256"
- ],
- "attempt": 0,
- "delivery_sha": "bbb84068077ab0c9741dd5c5e433191074fe7994",
- "last_error": null,
- "requested_at": "2026-12-12T05:16:25Z",
- "result_ref": null,
- "review_commit_sha": null,
- "review_round": 2,
- "run_id": null,
- "schema_version": "1.1",
- "status": "pending",
- "submission": null,
- "task_id": "runner-channel-repair-20261212",
- "updated_at": "2026-12-12T05:16:25Z"
+  "artifact_refs": [
+    "parallel/RUNNER_CHANNEL_REPAIR_20261212.md",
+    "evidence/MANIFEST_RUNNER_CHANNEL_REPAIR_20261212.sha256"
+  ],
+  "attempt": 1,
+  "delivery_sha": "bbb84068077ab0c9741dd5c5e433191074fe7994",
+  "last_error": null,
+  "requested_at": "2026-12-12T05:16:25Z",
+  "result_ref": "REVIEWS/runner-channel-repair-20261212-r2-run-runner-channel-repair-20261212-r2-1.md",
+  "review_commit_sha": "08567fcd3cf26b1a174701814a575ae167be5019",
+  "review_round": 2,
+  "run_id": "run-runner-channel-repair-20261212-r2-1",
+  "schema_version": "1.1",
+  "status": "replied",
+  "submission": {
+    "phase": "submitted",
+    "attempt_id": "run-runner-channel-repair-20261212-r2-1",
+    "evidence": {
+      "kind": "chat_message",
+      "at": "2026-12-12T05:18:10.022Z",
+      "detail": "The user submitted this run_id pointer text in this ChatGPT conversation, and this review is the resulting reply. No resident AMOS runner UI composer-clear confirmation or generation-completion evidence is available; ui_confirmed is not claimed."
+    }
+  },
+  "task_id": "runner-channel-repair-20261212",
+  "updated_at": "2026-12-12T05:18:10.022Z"
 }
