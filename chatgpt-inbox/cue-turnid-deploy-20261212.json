@@ -1,23 +1,19 @@
 {
   "artifact_refs": [
-    "parallel/CUE_TURNID_DEPLOY_REV2_20261212.md",
-    "evidence/MANIFEST_CUE_TURNID_DEPLOY_REV2_20261212.sha256",
-    "evidence/cue_turnid_rev2_readback_raw.txt"
+    "parallel/CUE_TURNID_DEPLOY_REV3_20261212.md",
+    "evidence/MANIFEST_CUE_TURNID_DEPLOY_REV3_20261212.sha256",
+    "evidence/cue_turnid_rev3_deploy_raw.txt",
+    "evidence/cue_turnid_rev3_isolated_proof_raw.txt"
   ],
-  "attempt": 1,
-  "delivery_sha": "7786a94ecea409ad12b6d2181929c1cf77e78a78",
+  "attempt": 0,
+  "delivery_sha": "618834e993a7264dd8175e0bdd79e4fc4c1a828c",
   "last_error": null,
-  "requested_at": "2026-12-12T05:08:44Z",
-  "result_ref": "REVIEWS/cue-turnid-deploy-20261212-r2-run-cue-turnid-deploy-20261212-r2-review-1.md",
-  "review_round": 2,
-  "run_id": "run-cue-turnid-deploy-20261212-r2-review-1",
+  "requested_at": "2026-12-12T05:20:17Z",
+  "result_ref": null,
+  "review_round": 3,
+  "run_id": null,
   "schema_version": "1.1",
-  "status": "replied",
+  "status": "pending",
   "task_id": "cue-turnid-deploy-20261212",
-  "updated_at": "2026-12-12T05:18:00Z",
-  "review_commit_sha": "affeb9be8ac56ebdd2a0fd83efe2969d4271482f",
-  "submission": {
-    "kind": "chat_message",
-    "detail": "Review pointer received as a user message in this ChatGPT conversation; review report committed. No resident-runner UI submission evidence is claimed."
-  }
+  "updated_at": "2026-12-12T05:20:17Z"
 }
