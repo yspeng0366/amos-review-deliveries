@@ -7,17 +7,20 @@
     "evidence/today_rev2_gate_input.md",
     "evidence/today_rev2_dispatch_gate_evidence.txt"
   ],
-  "attempt": 0,
+  "attempt": 1,
   "delivery_sha": "b26915c35b10cbc95282a015859e3b6865f35b6e",
   "last_error": null,
   "requested_at": "2026-12-12T05:05:39Z",
-  "result_ref": null,
-  "review_commit_sha": null,
+  "result_ref": "REVIEWS/today-single-account-plan-20261212-r2-run-today-single-account-plan-20261212-r2-review-1.md",
+  "review_commit_sha": "cacf41ff2e1c20d9827c8b07608c171c03c158c6",
   "review_round": 2,
-  "run_id": null,
+  "run_id": "run-today-single-account-plan-20261212-r2-review-1",
   "schema_version": "1.1",
-  "status": "pending",
-  "submission": null,
+  "status": "replied",
+  "submission": {
+    "kind": "chat_message",
+    "detail": "Review pointer received as a user message in this ChatGPT conversation; review report committed. No resident-runner UI submission evidence is claimed."
+  },
   "task_id": "today-single-account-plan-20261212",
-  "updated_at": "2026-12-12T05:05:39Z"
+  "updated_at": "2026-12-12T05:12:00Z"
 }
