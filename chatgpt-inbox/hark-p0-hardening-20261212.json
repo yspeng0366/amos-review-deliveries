@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.1",
+  "task_id": "hark-p0-hardening-20261212",
+  "delivery_sha": "134d700c950c457a4704523649ad7b7be8e18657",
+  "review_round": 1,
+  "artifact_refs": [
+    "parallel/HARK_CONNECTOR_P0_HARDENING_20261212.md",
+    "evidence/MANIFEST_HARK_P0_HARDENING_20261212.sha256",
+    "evidence/hark_p0_hardening_gate_input.md",
+    "evidence/hark_p0_hardening_gate_output.txt"
+  ],
+  "requested_at": "2026-12-12T05:03:32Z",
+  "status": "pending",
+  "attempt": 0,
+  "run_id": null,
+  "result_ref": null,
+  "review_commit_sha": null,
+  "submission": null,
+  "last_error": null,
+  "updated_at": "2026-12-12T05:03:32Z"
+}
