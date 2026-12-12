@@ -1,0 +1,8 @@
+$ dispatch-gate.py evidence/hark_stageB_gate_input_rev5.md --kind=dispatch --scope=dispatch --carrier=subagent --destination=own
+预判风险 LOW（12 分）信号：外部动作8/状态改变6/批量自动10；护栏减分：模拟/假材料
+attempt_id=2966c7c401c9-043658
+三分判定：授权与范围=满足 材料完整性=完整 平台接受预测=LOW（12分）
+PASS  evidence/hark_stageB_gate_input_rev5.md（sha256:2966c7c401c9，五段齐全、无凭据形态、只读/执行已分开、载荷 0 个已扫）
+dispatch-gate: PASS scope=dispatch：本次仅允许按草稿边界派发，不授权超出草稿的动作
+发送后回填：dispatch-gate.py --record-outcome=delivered|blocked|approval|platform-error --for-hash=2966c7c401c9 [--layer=...]
+exit_code=0

@@ -1,4 +1,4 @@
-"""Offline mock transport contract for Hark Stage B plan review (Rev4).
+"""Offline mock transport contract for Hark Stage B plan review (Rev5).
 
 No network, no real account, no real secret. The transport is an
 injected in-memory callable; tests drive every failure mode locally.
@@ -32,11 +32,21 @@ Rev4 hard gates (r3 review HARK-R3-1..3):
   fd (dir_fd-relative, O_NOFOLLOW); the ledger file identity
   (dev+inode) is re-verified around the SQLite connect/insert so
   a name swapped between check and use fails closed.
+
+Rev5 hard gate (r4 review HARK-R4-1):
+- The ledger validates the stored table DDL itself, not only
+  column/index metadata: only the canonical definition (default
+  conflict policy, or explicit ON CONFLICT ABORT) is accepted.
+  ON CONFLICT IGNORE / REPLACE / FAIL / ROLLBACK schemas, which
+  share the same table_info/index_list shape but let a duplicate
+  claim succeed without IntegrityError, fail closed. As defence
+  in depth the INSERT must also report exactly one changed row.
 """
 from __future__ import annotations
 
 import hashlib
 import os
+import re
 import sqlite3
 import stat
 
@@ -141,6 +151,30 @@ class AttemptLedger:
                 or (st.st_dev, st.st_ino) != identity:
             raise LedgerError("ledger_identity_changed")
 
+    # Only these stored-DDL shapes are accepted, after whitespace /
+    # case / quoting normalisation: the canonical definition with
+    # the default (ABORT) conflict policy, or the same definition
+    # spelling ON CONFLICT ABORT out. IGNORE / REPLACE / FAIL /
+    # ROLLBACK -- and any other deviation -- fail closed, because
+    # they share the table_info/index_list shape checked below yet
+    # let a duplicate INSERT succeed without IntegrityError.
+    _ACCEPTED_DDL = frozenset({
+        "CREATE TABLE ATTEMPTS ( KEY_HASH TEXT PRIMARY KEY ,"
+        " STATE TEXT NOT NULL )",
+        "CREATE TABLE ATTEMPTS ( KEY_HASH TEXT PRIMARY KEY"
+        " ON CONFLICT ABORT , STATE TEXT NOT NULL )",
+    })
+
+    @classmethod
+    def _canonical_ddl(cls, sql):
+        if not isinstance(sql, str) or not sql.strip():
+            return None
+        text = sql.strip().rstrip(";").strip()
+        text = re.sub(r'["`\[\]]', "", text)
+        text = re.sub(r"\s+", " ", text).upper()
+        text = re.sub(r"\s*([(),])\s*", r" \1 ", text)
+        return re.sub(r"\s+", " ", text).strip()
+
     def _validate_schema(self, conn):
         """Fail closed unless the DB is empty or exactly our schema.
 
@@ -149,7 +183,7 @@ class AttemptLedger:
         """
         version = conn.execute("PRAGMA user_version").fetchone()[0]
         objects = conn.execute(
-            "SELECT type, name, tbl_name FROM sqlite_master"
+            "SELECT type, name, tbl_name, sql FROM sqlite_master"
             " WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name"
         ).fetchall()
         if not objects:
@@ -158,8 +192,13 @@ class AttemptLedger:
             conn.execute(self._DDL)
             conn.execute(f"PRAGMA user_version={self.SCHEMA_VERSION}")
             return
-        if objects != [("table", "attempts", "attempts")]:
+        if [(row[0], row[1], row[2]) for row in objects] != \
+                [("table", "attempts", "attempts")]:
             raise LedgerError("ledger_schema_objects")
+        if self._canonical_ddl(objects[0][3]) not in self._ACCEPTED_DDL:
+            # Covers ON CONFLICT IGNORE/REPLACE/FAIL/ROLLBACK and
+            # every other non-canonical definition.
+            raise LedgerError("ledger_schema_conflict_policy")
         if version not in (0, self.SCHEMA_VERSION):
             raise LedgerError("ledger_schema_version")
         cols = conn.execute("PRAGMA table_info(attempts)").fetchall()
@@ -229,7 +268,7 @@ class AttemptLedger:
             self._verify_identity(dir_fd, name, identity)
             self._validate_schema(conn)
             try:
-                conn.execute(
+                cursor = conn.execute(
                     "INSERT INTO attempts (key_hash, state) VALUES (?, ?)",
                     (key_hash, self._STATE))
             except sqlite3.IntegrityError:
@@ -238,6 +277,11 @@ class AttemptLedger:
                 # no row was inserted by this claim.
                 conn.execute("COMMIT")
                 return False
+            if cursor.rowcount != 1:
+                # Defence in depth: a no-op insert (e.g. an IGNORE
+                # conflict policy that somehow passed validation)
+                # must never be read as winning the attempt.
+                raise LedgerError("ledger_insert_noop")
             self._verify_identity(dir_fd, name, identity)
             conn.execute("COMMIT")
             return True

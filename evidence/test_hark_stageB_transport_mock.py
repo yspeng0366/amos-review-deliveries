@@ -451,6 +451,55 @@ def test_ledger_legacy_exact_schema_still_suppresses():
     conn.close()
 
 
+# --- Rev5 R4-1: PK conflict policy must be ABORT/default ---
+
+def test_ledger_on_conflict_ignore_fail_closed_zero_post():
+    # Same table_info/index_list shape as canonical, but a duplicate
+    # INSERT is a silent no-op: must fail closed on both claims.
+    ledger = _fixture_ledger(
+        ["CREATE TABLE attempts (key_hash TEXT PRIMARY KEY"
+         " ON CONFLICT IGNORE, state TEXT NOT NULL)"],
+        user_version=1)
+    _assert_schema_fail_closed(ledger)
+
+
+def test_ledger_on_conflict_replace_fail_closed_zero_post():
+    ledger = _fixture_ledger(
+        ["CREATE TABLE attempts (key_hash TEXT PRIMARY KEY"
+         " ON CONFLICT REPLACE, state TEXT NOT NULL)"],
+        user_version=1)
+    _assert_schema_fail_closed(ledger)
+
+
+def test_ledger_on_conflict_ignore_with_existing_row_zero_post():
+    # Even with the key already recorded, IGNORE must not let a
+    # repeat claim through to a POST.
+    import hashlib
+    key_hash = hashlib.sha256(b"k1").hexdigest()
+    ledger = _fixture_ledger(
+        ["CREATE TABLE attempts (key_hash TEXT PRIMARY KEY"
+         " ON CONFLICT IGNORE, state TEXT NOT NULL)"],
+        user_version=1,
+        rows=[(key_hash, "recorded_before_dispatch")])
+    _assert_schema_fail_closed(ledger)
+
+
+def test_ledger_on_conflict_abort_explicit_still_suppresses():
+    # Explicit ABORT is the canonical policy spelled out: accepted,
+    # duplicate suppression intact, zero POST on the repeat claim.
+    import hashlib
+    key_hash = hashlib.sha256(b"k1").hexdigest()
+    ledger = _fixture_ledger(
+        ["CREATE TABLE attempts (key_hash TEXT PRIMARY KEY"
+         " ON CONFLICT ABORT, state TEXT NOT NULL)"],
+        user_version=1,
+        rows=[(key_hash, "recorded_before_dispatch")])
+    c, calls = client_for([HEALTH_OK], ledger, [0.0])
+    assert c.health() is True
+    assert c.send_once("m", "k1")["reason"] == "duplicate_suppressed"
+    assert posts(calls) == []
+
+
 # --- Rev4 R3-2: one secret interface, bytes/str, fail closed ---
 
 def _client_with_provider(provider, script):
