@@ -1,0 +1,15 @@
+gate evidence Rev14 (reproducible: run the command below in the delivery repo root)
+command: python3 ~/workspace/custom-skills/mechanical-gates/scripts/dispatch-gate.py --kind=dispatch --scope=dispatch --carrier=subagent --destination=own evidence/cue_batch4_gate_input_rev14.md
+runner: Python 3.12.3
+dispatch-gate.py sha256: 3a9484fa30acbc681d7632dbc8a5ece0756eabde34c5c6a0eca5c8841216b30c
+gate input: evidence/cue_batch4_gate_input_rev14.md
+gate input sha256: 5f87ede6e9933cbc637a1b222441745c498c337d5d8753c2a6f987d12259416a
+--- stdout+stderr ---
+预判风险 LOW（0 分）信号：外部动作8；护栏减分：有回滚/备份
+attempt_id=5f87ede6e993-041846
+三分判定：授权与范围=满足 材料完整性=完整 平台接受预测=LOW（0分）
+WARN  全文 1284 字符过长——细节可进台账，但不删授权/边界/停止条件/证据（完整性齐全，瘦身退让）
+PASS  evidence/cue_batch4_gate_input_rev14.md（sha256:5f87ede6e993，五段齐全、无凭据形态、只读/执行已分开、载荷 0 个已扫）
+dispatch-gate: PASS scope=dispatch：本次仅允许按草稿边界派发，不授权超出草稿的动作
+发送后回填：dispatch-gate.py --record-outcome=delivered|blocked|approval|platform-error --for-hash=5f87ede6e993 [--layer=...]
+EXIT=0

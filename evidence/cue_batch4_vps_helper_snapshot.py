@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """VPS-side helper, fed via ssh stdin. Reads admin token from /opt/amos/.env
 inside the VPS process only; never prints it."""
-import hashlib, json, os, subprocess, sys, urllib.request, urllib.error
+import hashlib, json, os, re, subprocess, sys, urllib.request, urllib.error
 from datetime import datetime, timezone
 
 BASE = "http://127.0.0.1:8080"
@@ -30,12 +30,35 @@ def api(method, path, body=None):
             payload = {"raw": raw[:500]}
         return e.code, payload
 
-def psql(sql):
-    out = subprocess.run(
-        ["docker", "exec", "amos-postgres-1", "psql", "-U", "amos", "-d", "amos",
-         "-v", "ON_ERROR_STOP=1", "-At", "-F", "|",
-         "-c", "SET default_transaction_read_only=on; " + sql],
-        capture_output=True, text=True, timeout=60)
+# Strict identifier formats. Values failing these never reach SQL at all.
+# request_id is a provider UUID (production rows, e.g. delivered turn detail);
+# task ids are hex/uuid-shaped. Anything else fails closed before any query.
+REQUEST_ID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+TASK_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+def validate_request_id(rid):
+    if not isinstance(rid, str) or not REQUEST_ID_RE.match(rid):
+        raise SystemExit("request_id format rejected (not a UUID); refusing query")
+    return rid
+
+def validate_task_id(tid):
+    if not isinstance(tid, str) or not TASK_ID_RE.match(tid):
+        raise SystemExit("task id format rejected; refusing query")
+    return tid
+
+def psql(sql, params=None):
+    """Run read-only SQL fed on stdin. Dynamic values are bound as psql
+    variables and referenced in SQL only as :'name' quoted-literal
+    placeholders; Python never interpolates a value into the SQL text.
+    Callers additionally strict-format-validate every bound value."""
+    argv = ["docker", "exec", "-i", "amos-postgres-1", "psql", "-U", "amos", "-d", "amos",
+            "-v", "ON_ERROR_STOP=1", "-At", "-F", "|"]
+    for name, value in (params or {}).items():
+        if not re.match(r"^[a-z_][a-z0-9_]*$", name):
+            raise SystemExit(f"bad psql variable name {name!r}")
+        argv += ["-v", f"{name}={value}"]
+    out = subprocess.run(argv, input="SET default_transaction_read_only=on;\n" + sql + ";\n",
+                         capture_output=True, text=True, timeout=60)
     if out.returncode != 0:
         raise SystemExit(f"psql failed: {out.stderr[:500]}")
     return [l for l in out.stdout.strip().splitlines() if l and l != "SET"]
@@ -107,23 +130,28 @@ def backup():
             "at_utc": datetime.now(timezone.utc).isoformat()}
 
 def task_detail(parent):
+    validate_task_id(parent)
     ps, parent_t = api("GET", f"/tasks/{parent}")
-    rows = psql(f"SELECT task_id,status,agent_id,coalesce(provider_ref,''),requester,"
-                f"coalesce(completed_at::text,''),coalesce(error::text,'') FROM tasks "
-                f"WHERE parent_task_id='{parent}' ORDER BY created_at")
+    rows = psql("SELECT task_id,status,agent_id,coalesce(provider_ref,''),requester,"
+                "coalesce(completed_at::text,''),coalesce(error::text,'') FROM tasks "
+                "WHERE parent_task_id=:'parent' ORDER BY created_at", {"parent": parent})
     children = []
     for r in rows:
         cid, status, agent, pref, requester, completed, error = (r.split("|") + [""] * 7)[:7]
-        disp = psql(f"SELECT agent_id,coalesce(provider_ref,''),submit_status FROM dispatches WHERE task_id='{cid}'")
-        turns = psql(f"SELECT agent_id,coalesce(provider_ref,''),delivery_status FROM adapter_turns WHERE amos_task_id='{cid}'")
-        events = psql(f"SELECT event_type,created_at::text FROM task_events WHERE task_id='{cid}' ORDER BY created_at,id")
-        turn_rids = psql(f"SELECT delivery_status,coalesce(detail->>'request_id','') FROM adapter_turns WHERE amos_task_id='{cid}'")
-        submitted_rids = psql(f"SELECT coalesce(detail->'detail'->>'request_id',''),coalesce(detail->>'provider_ref','') FROM task_events WHERE task_id='{cid}' AND event_type='submitted'")
+        validate_task_id(cid)
+        disp = psql("SELECT agent_id,coalesce(provider_ref,''),submit_status FROM dispatches WHERE task_id=:'cid'", {"cid": cid})
+        turns = psql("SELECT agent_id,coalesce(provider_ref,''),delivery_status FROM adapter_turns WHERE amos_task_id=:'cid'", {"cid": cid})
+        events = psql("SELECT event_type,created_at::text FROM task_events WHERE task_id=:'cid' ORDER BY created_at,id", {"cid": cid})
+        turn_rids = psql("SELECT delivery_status,coalesce(detail->>'request_id','') FROM adapter_turns WHERE amos_task_id=:'cid'", {"cid": cid})
+        submitted_rids = psql("SELECT coalesce(detail->'detail'->>'request_id',''),coalesce(detail->>'provider_ref','') FROM task_events WHERE task_id=:'cid' AND event_type='submitted'", {"cid": cid})
         global_rid_counts = {}
         for row in turn_rids:
             rid = row.split("|")[-1]
             if rid:
-                global_rid_counts[rid] = int(psql(f"SELECT count(*) FROM adapter_turns WHERE detail->>'request_id'='{rid}'")[0])
+                validate_request_id(rid)
+                global_rid_counts[rid] = int(psql(
+                    "SELECT count(*) FROM adapter_turns WHERE detail->>'request_id'=:'rid'",
+                    {"rid": rid})[0])
         cs, child_t = api("GET", f"/tasks/{cid}")
         result = child_t.get("result") if isinstance(child_t, dict) else None
         children.append({

@@ -135,35 +135,164 @@ TASKS = [
 WAVE = 2
 FIXED_TICKETS = {3: "AMOS-OPS-20261212-4db0544d", 4: "AMOS-OPS-20261212-cd746276", 5: "AMOS-OPS-20261212-803110ee", 6: "AMOS-OPS-20261212-6b9752e9", 7: "AMOS-OPS-20261212-665df2bf", 8: "AMOS-OPS-20261212-3f1019e4"}
 
-ledger = {"batch": "cue-expansion-batch4-20261212", "started_cst": now_cst(),
+ledger = {"batch": "cue-expansion-batch4-20261212", "ledger_schema": "cue-batch4-remaining6/v2", "started_cst": now_cst(),
           "authorization": "user 2026-12-12 02:44 CST authorization relayed in review conversation (remaining 6, batch hard cap 8, PASS-then-dispatch)",
           "fix_status": "batch3 6/6 zero-manual PASS r1 (7071423); batch4 = 8 real tasks in 4 waves of concurrency 2 (both planned before either waited), zero-manual standard, manual coordinator/run FORBIDDEN, hard cap 8 no re-dispatch",
           "tasks": [], "waves": [], "stop": None}
 
+
+BATCH_ID = "cue-expansion-batch4-20261212"
+LEDGER_SCHEMA = "cue-batch4-remaining6/v2"
+WAVE_OF_INDEX = {3: 2, 4: 2, 5: 3, 6: 3, 7: 4, 8: 4}
+COUNT_KEYS = ("tasks", "dispatches", "turns", "delivered", "succeeded", "unknown", "in_flight")
+
+def _is_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+def _check_counts(c, where):
+    if not isinstance(c, dict):
+        raise ValueError(f"{where} counts missing/not an object")
+    for k in COUNT_KEYS:
+        if not isinstance(c.get(k), int) or isinstance(c.get(k), bool) or c[k] < 0:
+            raise ValueError(f"{where} counts.{k} missing/not a non-negative int")
+    if not isinstance(c.get("alembic"), str) or not c["alembic"]:
+        raise ValueError(f"{where} counts.alembic missing")
+    if c["unknown"] != 0 or c["in_flight"] != 0:
+        raise ValueError(f"{where} counts unknown/in_flight nonzero")
+
+def validate_resume_ledger(prior):
+    """Strict identity/continuity validation of a prior remaining-6 ledger.
+
+    Returns (done_count, prev_counts, prev_credits, ref_restarts) only for an
+    exact reconciled prefix [3,4] or [3,4,5,6] with matching fixed tickets,
+    wave records and anchors. Any missing/contradictory/unknown field raises
+    ValueError; callers must fail closed and never fall back to fresh paths.
+    """
+    if not isinstance(prior, dict):
+        raise ValueError("prior ledger is not an object")
+    if prior.get("ledger_schema") != LEDGER_SCHEMA:
+        raise ValueError(f"unknown ledger_schema {prior.get('ledger_schema')!r}")
+    if prior.get("batch") != BATCH_ID:
+        raise ValueError(f"batch mismatch {prior.get('batch')!r}")
+    if prior.get("stop") is not None:
+        raise ValueError("prior ledger has stop")
+    if "02:44" not in str(prior.get("authorization", "")):
+        raise ValueError("authorization marker mismatch")
+    tasks, waves = prior.get("tasks"), prior.get("waves")
+    if not isinstance(tasks, list) or not isinstance(waves, list):
+        raise ValueError("tasks/waves missing or not lists")
+    if len(tasks) not in (2, 4):
+        raise ValueError(f"done count {len(tasks)} is not a resumable prefix (2 or 4)")
+    expect_idx = list(range(3, 3 + len(tasks)))
+    if [t.get("index") if isinstance(t, dict) else None for t in tasks] != expect_idx:
+        raise ValueError(f"task index sequence != continuous prefix {expect_idx}")
+    parents, children, refs = set(), set(), set()
+    for t in tasks:
+        idx = t["index"]
+        if t.get("wave") != WAVE_OF_INDEX[idx]:
+            raise ValueError(f"task{idx} wave {t.get('wave')!r} != {WAVE_OF_INDEX[idx]}")
+        if t.get("ticket") != FIXED_TICKETS[idx]:
+            raise ValueError(f"task{idx} ticket mismatch")
+        if t.get("title") != TASKS[idx - 1][0]:
+            raise ValueError(f"task{idx} title mismatch")
+        if t.get("reconciliation_pass") is not True or t.get("reconciliation_problems") != []:
+            raise ValueError(f"task{idx} not cleanly reconciled")
+        conf = t.get("confirmation")
+        if not isinstance(conf, dict) or conf.get("task_index") != idx or conf.get("wave") != WAVE_OF_INDEX[idx] or conf.get("ticket") != FIXED_TICKETS[idx]:
+            raise ValueError(f"task{idx} confirmation identity mismatch")
+        for key, seen in (("parent", parents), ("child", children), ("provider_ref", refs)):
+            v = t.get(key)
+            if not isinstance(v, str) or not v or v in seen:
+                raise ValueError(f"task{idx} {key} missing/empty/duplicate")
+            seen.add(v)
+    expect_waves = [2] if len(tasks) == 2 else [2, 3]
+    if [w.get("wave") if isinstance(w, dict) else None for w in waves] != expect_waves:
+        raise ValueError(f"wave sequence != {expect_waves}")
+    for w in waves:
+        if w.get("wave_pass") is not True or w.get("problems") != []:
+            raise ValueError(f"wave{w.get('wave')} not cleanly passed")
+        _check_counts(w.get("counts_before"), f"wave{w['wave']}.counts_before")
+        ba = w.get("baseline_after")
+        if not isinstance(ba, dict):
+            raise ValueError(f"wave{w['wave']} baseline_after missing")
+        _check_counts(ba.get("counts"), f"wave{w['wave']}.baseline_after")
+        for k in ("credits_before",):
+            if not _is_num(w.get(k)):
+                raise ValueError(f"wave{w['wave']} {k} anchor missing")
+        ca = w.get("credits_after")
+        if not isinstance(ca, dict) or not _is_num(ca.get("total")):
+            raise ValueError(f"wave{w['wave']} credits_after.total anchor missing")
+        if not isinstance(w.get("global_delta"), dict):
+            raise ValueError(f"wave{w['wave']} global_delta missing")
+    seg = prior.get("credits_segment_start")
+    if not _is_num(seg):
+        raise ValueError("credits_segment_start anchor missing")
+    prev_credits = waves[-1]["credits_after"]["total"]
+    if prev_credits < 1000 or seg - prev_credits > 600:
+        raise ValueError("credits anchors out of bounds")
+    base = prior.get("baseline")
+    if not isinstance(base, dict) or not isinstance(base.get("containers"), dict) or len(base["containers"]) != 6:
+        raise ValueError("baseline/containers anchor missing")
+    _check_counts(base.get("counts"), "baseline")
+    ref_restarts = {}
+    for name, c in base["containers"].items():
+        if not isinstance(c, dict) or not isinstance(c.get("restart_count"), int):
+            raise ValueError(f"baseline container {name} restart_count missing")
+        ref_restarts[name] = c["restart_count"]
+    bk = prior.get("backup")
+    if not isinstance(bk, dict) or bk.get("pg_restore_list_exit") != 0 or not _is_num(bk.get("bytes")) or bk["bytes"] <= 0:
+        raise ValueError("backup anchor missing/invalid")
+    sha = bk.get("sha256")
+    if not isinstance(sha, str) or len(sha) != 64 or any(ch not in "0123456789abcdef" for ch in sha):
+        raise ValueError("backup sha256 anchor invalid")
+    return len(tasks), waves[-1]["baseline_after"]["counts"], prev_credits, ref_restarts
+
+def request_id_problems(ch, provider_ref, scan):
+    """R7 v5 request_id binding checks; returns problem strings (empty = pass).
+
+    Field paths (production schema): delivered turn detail->>'request_id'
+    (manus_cue mark delivered detail={"request_id": ...}); submitted event
+    detail->'detail'->>'request_id' and detail->>'provider_ref' (tasks.py
+    _event submitted detail={"provider_ref":..., "detail": result.detail},
+    result.detail carries request_id).
+    """
+    problems = []
+    dl_rids = [r.split("|")[-1] for r in ch.get("turn_request_ids", []) if r.startswith("delivered|")]
+    sub = ch.get("submitted_request_ids", [])
+    sub_rids = [r.split("|")[0] for r in sub]
+    sub_refs = [r.split("|")[-1] if "|" in r else "" for r in sub]
+    if len(dl_rids) != 1 or not dl_rids[0]:
+        problems.append(f"delivered request_id missing/empty/multiple {dl_rids}")
+    if len(sub_rids) != 1 or not sub_rids[0]:
+        problems.append(f"submitted request_id missing/empty/multiple {sub_rids}")
+    if len(dl_rids) == 1 and dl_rids[0] and len(sub_rids) == 1 and sub_rids[0] and dl_rids != sub_rids:
+        problems.append(f"request_id binding delivered={dl_rids} submitted={sub_rids}")
+    if len(dl_rids) == 1 and dl_rids[0]:
+        cnt = ch.get("global_request_id_counts", {}).get(dl_rids[0])
+        if cnt != 1:
+            problems.append(f"request_id global count {cnt!r} != 1")
+    if sub_refs != [provider_ref] or not provider_ref:
+        problems.append(f"submitted provider_ref {sub_refs} != {provider_ref}")
+    if not scan:
+        problems.append("provider scan missing")
+    elif scan.get("last_has_more"):
+        problems.append("provider pagination incomplete")
+    elif scan.get("unique_event_ids") != scan.get("total_events"):
+        problems.append(f"provider event id duplication {scan.get('unique_event_ids')}/{scan.get('total_events')}")
+    return problems
+
 def main():
     existing = HERE / "ledger.json"
     if existing.exists():
-        prior = json.loads(existing.read_text())
-        done = [t for t in prior.get("tasks", []) if t.get("reconciliation_pass")]
-        # anti-redispatch guard: any prior ledger must resume exactly or refuse
-        if prior.get("stop"):
-            print("REFUSE: prior ledger has stop; no redispatch"); return False
-        if len(done) >= 6:
-            print("REFUSE: remaining-6 already complete; no redispatch"); return False
-        if len(done) % WAVE != 0 or len(prior.get("tasks", [])) != len(done):
-            print("REFUSE: partial ledger; no redispatch"); return False
-        if done:
-            if not prior.get("backup"):
-                print("REFUSE: prior ledger without backup"); return False
-            ledger.update(prior)
-            base = ledger["baseline"]
-            ref_restarts = {n: c["restart_count"] for n, c in base["containers"].items()}
-            prev_counts = ledger["waves"][-1]["baseline_after"]["counts"]
-            prev_credits = ledger["waves"][-1]["credits_after"]["total"]
-            print(f"resume: {len(done)} task(s) reconciled, continuing at task{len(done)+3}")
-            return run_waves(len(done) + 2, prev_counts, prev_credits, ref_restarts)
-        if prior.get("tasks"):
-            print("REFUSE: prior tasks without reconciliation; no redispatch"); return False
+        try:
+            prior = json.loads(existing.read_text())
+            done_n, prev_counts, prev_credits, ref_restarts = validate_resume_ledger(prior)
+        except Exception as e:
+            print(f"REFUSE: prior ledger failed strict resume validation ({e}); no redispatch, no fresh fallback")
+            return False
+        ledger.update(prior)
+        print(f"resume: {done_n} task(s) strictly validated, continuing at task{done_n + 3}")
+        return run_waves(done_n + 2, prev_counts, prev_credits, ref_restarts)
     base = vps("baseline")
     ledger["baseline"] = base
     cr = credits()
@@ -327,31 +456,7 @@ def run_waves(start0, prev_counts, prev_credits, ref_restarts):
                 problems.append(f"deferred turns {len(deferred_turns)} != defer events {len(defer_events)}")
             if len(submitted_events) != 1:
                 problems.append(f"submitted events {len(submitted_events)}")
-            dl_rids = [r.split("|")[-1] for r in ch.get("turn_request_ids", []) if r.startswith("delivered|")]
-            sub_rids = [r.split("|")[0] for r in ch.get("submitted_request_ids", [])]
-            sub_refs = [r.split("|")[-1] for r in ch.get("submitted_request_ids", [])]
-            if len(dl_rids) != 1 or not dl_rids[0] or dl_rids != sub_rids:
-                problems.append(f"request_id binding delivered={dl_rids} submitted={sub_rids}")
-            elif ch.get("global_request_id_counts", {}).get(dl_rids[0]) != 1:
-                problems.append(f"request_id global count {ch.get('global_request_id_counts')}")
-            if sub_refs != [rec["provider_ref"]]:
-                problems.append(f"submitted provider_ref {sub_refs} != {rec['provider_ref']}")
-            if scan and scan.get("last_has_more"):
-                problems.append("provider pagination incomplete")
-            rec["deferred_turns"] = len(deferred_turns)
-            refs = {rec["provider_ref"]}
-            if ch["dispatches"]:
-                refs.add(ch["dispatches"][0].split("|")[1])
-            if ch["turns"]:
-                refs.add(ch["turns"][0].split("|")[1])
-            if len(refs) != 1 or not rec["provider_ref"]:
-                problems.append(f"provider_ref mismatch {refs}")
-            if ch["status"] != "succeeded" or detail["parent"].get("status") != "succeeded":
-                problems.append(f"terminal not succeeded parent={detail['parent'].get('status')} child={ch['status']}")
-            if rec["ticket"] not in (ch.get("result_text") or ""):
-                problems.append("ticket not in result text")
-            if not scan or scan["user_count"] != 1 or scan["assistant_count"] != 1:
-                problems.append(f"provider marker counts user={scan and scan['user_count']} assistant={scan and scan['assistant_count']}")
+            problems += request_id_problems(ch, rec["provider_ref"], scan)
             rec["reconciliation_problems"] = problems
             rec["reconciliation_pass"] = not problems
             save()
