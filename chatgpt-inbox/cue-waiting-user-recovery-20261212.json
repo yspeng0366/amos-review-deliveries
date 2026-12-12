@@ -1,28 +1,32 @@
 {
   "schema_version": "1.1",
   "task_id": "cue-waiting-user-recovery-20261212",
-  "delivery_sha": "21a794c7f6577fad50ce90e64a919832076e3ef2",
-  "review_round": 2,
+  "delivery_sha": "6ed66f36f5ffc04ef4b469c684969430b8a0e53d",
+  "review_round": 3,
   "attempt": 1,
-  "run_id": "run-cue-waiting-user-recovery-20261212-r2-review-1",
+  "run_id": "run-cue-waiting-user-recovery-20261212-r3-review-1",
   "status": "replied",
-  "requested_at": "2026-12-12T04:55:00Z",
-  "updated_at": "2026-12-12T05:12:00Z",
+  "requested_at": "2026-12-12T05:17:31.786Z",
+  "updated_at": "2026-12-12T05:17:31.786Z",
   "artifact_refs": [
-    "parallel/CUE_WAITING_USER_RECOVERY_REV2_20261212.md",
-    "evidence/MANIFEST_CUE_WAITING_RECOVERY_REV2_20261212.sha256",
-    "source_snapshot/app/worker.py",
+    "parallel/CUE_WAITING_USER_RECOVERY_REV3_20261212.md",
+    "evidence/MANIFEST_CUE_WAITING_RECOVERY_REV3_20261212.sha256",
     "source_snapshot/app/tasks.py",
-    "source_snapshot/app/adapters/manus_cue.py",
-    "source_snapshot/tests/test_cue_waiting_recovery_rev2.py",
-    "evidence/cue_waiting_rev2_tests_output.txt",
-    "evidence/cue_waiting_rev2_full_suite_output.txt"
+    "source_snapshot/tests/test_cue_waiting_recovery_rev3.py",
+    "evidence/cue_waiting_rev3_tests_output.txt",
+    "evidence/cue_waiting_rev3_full_suite_output.txt",
+    "evidence/cue_waiting_rev3_dispatch_gate_evidence.txt"
   ],
-  "result_ref": "REVIEWS/cue-waiting-user-recovery-20261212-r2-run-cue-waiting-user-recovery-20261212-r2-review-1.md",
-  "review_commit_sha": "925a944fafed0ba36b144b6c2df8fbd8fb5692f6",
+  "result_ref": "REVIEWS/cue-waiting-user-recovery-20261212-r3-run-cue-waiting-user-recovery-20261212-r3-review-1.md",
+  "review_commit_sha": "6840ab0adebe82cb485d76a34535bece0c7fc730",
   "last_error": null,
   "submission": {
-    "kind": "chat_message",
-    "detail": "Review pointer received as a user message in this ChatGPT conversation; review report committed. No resident-runner UI submission evidence is claimed."
+    "phase": "submitted",
+    "attempt_id": "run-cue-waiting-user-recovery-20261212-r3-review-1",
+    "evidence": {
+      "kind": "chat_message",
+      "at": "2026-12-12T05:17:31.786Z",
+      "detail": "The user submitted this review pointer in this ChatGPT conversation, and this review is the resulting reply. No resident AMOS runner UI composer-clear confirmation or generation-completion evidence is available; ui_confirmed is not claimed."
+    }
   }
 }
