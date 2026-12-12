@@ -15,12 +15,15 @@
     "evidence/cue_batch4_rev15_offline_tests_output.txt"
   ],
   "requested_at": "2026-12-12T04:27:13Z",
-  "status": "pending",
-  "attempt": 0,
-  "run_id": null,
-  "result_ref": null,
-  "review_commit_sha": null,
-  "submission": null,
+  "status": "replied",
+  "attempt": 1,
+  "run_id": "run-cue-expansion-batch4-20261212-r15-review-1",
+  "result_ref": "REVIEWS/cue-expansion-batch4-20261212-r15-run-cue-expansion-batch4-20261212-r15-review-1.md",
+  "review_commit_sha": "a1bf5843479659232a336a587fb88f286669a5e2",
+  "submission": {
+    "kind": "chat_message",
+    "detail": "REVISE: provider binding and most resume anchors improved. Resume validator accepts turns_delta >=2 without binding excess turns to persisted deferred-turn evidence; fresh wave path never populates rec.deferred_turns, so fresh and resume gates disagree. 96/96 tests are submitter evidence, not independently rerun. No Cue dispatch or production action."
+  },
   "last_error": null,
-  "updated_at": "2026-12-12T04:27:13Z"
+  "updated_at": "2026-12-12T04:30:00Z"
 }
