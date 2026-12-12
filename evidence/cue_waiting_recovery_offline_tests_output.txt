@@ -1,0 +1,16 @@
+ok current: waiting_user is safe-ack (queue entry dropped)
+ok current: waiting_user not reschedulable
+ok current: startup requeue excludes waiting_user
+ok fix: waiting_user+dispatch_record reschedulable
+ok fix: waiting_user+dispatch_record requeued on startup
+ok fix: recovery poll collects replied result -> succeeded
+ok fix: second recovery is no-op (exactly once)
+ok fix: submit_count still 1 (no re-dispatch)
+ok fix: terminal task not requeued
+ok fix: no dispatch record -> not reschedulable
+ok fix: genuine waiting parks needs_user after cap
+ok fix: capped task stops rescheduling
+ok fix: stale pre-marker waiting ignored
+ok fix: in-window waiting still detected
+14 passed
+exit=0
