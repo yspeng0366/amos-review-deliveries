@@ -10,12 +10,15 @@
     "evidence/xiaodou_plan_20261212_gate_output.txt"
   ],
   "requested_at": "2026-12-12T05:05:00Z",
-  "status": "pending",
-  "attempt": 0,
-  "run_id": null,
-  "result_ref": null,
-  "review_commit_sha": null,
-  "submission": null,
+  "status": "replied",
+  "attempt": 1,
+  "run_id": "run-xiaodou-single-account-plan-20261212-r1-review-1",
+  "result_ref": "REVIEWS/xiaodou-single-account-plan-20261212-r1-run-xiaodou-single-account-plan-20261212-r1-review-1.md",
+  "review_commit_sha": "a9cb65c8347d6cbc2adca217bdf1d28213891ae1",
+  "submission": {
+    "kind": "chat_message",
+    "detail": "Review pointer received as a user message in this ChatGPT conversation; review report committed. No resident-runner UI submission evidence is claimed."
+  },
   "last_error": null,
-  "updated_at": "2026-12-12T05:05:00Z"
+  "updated_at": "2026-12-12T05:02:32Z"
 }
