@@ -1,0 +1,2 @@
+parallel/HARK_STAGEB_PLAN_20261212.md: OK
+evidence/hark_stageB_plan_dispatch_input.md: OK
