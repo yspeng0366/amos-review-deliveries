@@ -1,0 +1,18 @@
+{
+ "schema_version": "1.1",
+ "task_id": "hark-stageB-plan-20261212",
+ "attempt": 0,
+ "run_id": null,
+ "result_ref": null,
+ "review_commit_sha": null,
+ "submission": null,
+ "last_error": null,
+ "delivery_sha": "2fa8ebd654be973d758c1ee9073174c66bda52dc",
+ "review_round": 1,
+ "status": "pending",
+ "requested_at": "2026-12-12T03:57:17Z",
+ "updated_at": "2026-12-12T03:57:17Z",
+ "artifact_refs": [
+  "parallel/HARK_STAGEB_PLAN_20261212.md"
+ ]
+}
