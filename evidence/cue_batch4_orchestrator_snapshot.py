@@ -205,6 +205,15 @@ def validate_resume_ledger(prior):
             if not isinstance(v, str) or not v or v in seen:
                 raise ValueError(f"task{idx} {key} missing/empty/duplicate")
             seen.add(v)
+        dt, de, dl = t.get("deferred_turns"), t.get("defer_events"), t.get("delivered_turns")
+        if not isinstance(dt, int) or isinstance(dt, bool) or dt < 0:
+            raise ValueError(f"task{idx} deferred_turns missing/invalid")
+        if not isinstance(de, list) or len(de) != dt or any(
+                not isinstance(e, str) or not e.startswith("dispatch_deferred_conversation_busy")
+                for e in de):
+            raise ValueError(f"task{idx} defer_events do not bind deferred_turns={dt}")
+        if dl != 1:
+            raise ValueError(f"task{idx} delivered_turns {dl!r} != 1")
         scan_probs = provider_scan_problems(t.get("provider_scan_final"),
                                              t.get("provider_ref"), FIXED_TICKETS[idx])
         if scan_probs:
@@ -262,8 +271,9 @@ def validate_resume_ledger(prior):
         for k, v in expect_delta.items():
             if delta[k] != v or delta[k] != ba["counts"][k] - w["counts_before"][k]:
                 raise ValueError(f"wave{wn} global_delta.{k}={delta[k]!r} contradicts counts anchors")
-        if not isinstance(delta["turns"], int) or isinstance(delta["turns"], bool) or delta["turns"] < 2 or delta["turns"] != ba["counts"]["turns"] - w["counts_before"]["turns"]:
-            raise ValueError(f"wave{wn} global_delta.turns contradicts counts anchors")
+        deferred_sum = sum(t["deferred_turns"] for t in tasks if t["wave"] == wn)
+        if not isinstance(delta["turns"], int) or isinstance(delta["turns"], bool) or delta["turns"] != 2 + deferred_sum or delta["turns"] != ba["counts"]["turns"] - w["counts_before"]["turns"]:
+            raise ValueError(f"wave{wn} global_delta.turns={delta['turns']!r} != delivered 2 + deferred {deferred_sum} or contradicts counts anchors")
         if not _is_num(w.get("credits_before")) or w["credits_before"] != prev_credits:
             raise ValueError(f"wave{wn} credits_before breaks continuity with prior anchor")
         ca = w.get("credits_after")
@@ -551,6 +561,9 @@ def run_waves(start0, prev_counts, prev_credits, ref_restarts):
                 problems.append(f"deferred turns {len(deferred_turns)} != defer events {len(defer_events)}")
             if len(submitted_events) != 1:
                 problems.append(f"submitted events {len(submitted_events)}")
+            rec["delivered_turns"] = len(delivered_turns)
+            rec["deferred_turns"] = len(deferred_turns)
+            rec["defer_events"] = defer_events
             problems += request_id_problems(ch, rec["provider_ref"], scan, rec["ticket"])
             rec["reconciliation_problems"] = problems
             rec["reconciliation_pass"] = not problems
