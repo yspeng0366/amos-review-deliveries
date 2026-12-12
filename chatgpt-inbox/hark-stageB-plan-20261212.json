@@ -16,12 +16,15 @@
     "evidence/hark_stageB_dispatch_gate_evidence_rev3.txt"
   ],
   "requested_at": "2026-12-12T04:22:18Z",
-  "status": "pending",
-  "attempt": 0,
-  "run_id": null,
-  "result_ref": null,
-  "review_commit_sha": null,
-  "submission": null,
+  "status": "replied",
+  "attempt": 1,
+  "run_id": "run-hark-stageB-plan-20261212-r3-review-1",
+  "result_ref": "REVIEWS/hark-stageB-plan-20261212-r3-run-hark-stageB-plan-20261212-r3-review-1.md",
+  "review_commit_sha": "7aa9c74f84d9c387f8eefddff46c7175a9b5ad8d",
+  "submission": {
+    "kind": "chat_message",
+    "detail": "REVISE: AttemptLedger trusts an existing attempts table without validating its PK/schema, so a valid SQLite DB lacking uniqueness can permit duplicate POSTs. read_secret returns bytes but OfflineClient concatenates a string header. Path-based symlink checks have check/use races. No Stage B execution clearance."
+  },
   "last_error": null,
-  "updated_at": "2026-12-12T04:22:18Z"
+  "updated_at": "2026-12-12T04:24:33Z"
 }
