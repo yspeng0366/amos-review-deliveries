@@ -1,0 +1,4 @@
+parallel/HARK_STAGEB_EXECUTION_20261212.md: OK
+evidence/hark_stageB_execution_checklist.md: OK
+evidence/hark_stageB_execution_gate_input.md: OK
+evidence/hark_stageB_execution_dispatch_gate_evidence.txt: OK
