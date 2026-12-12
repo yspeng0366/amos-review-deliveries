@@ -1,1 +1,29 @@
-{"artifact_refs":["parallel/CUE_EXPANSION_BATCH4_REMAINING6_PLAN_REV19.md","evidence/MANIFEST_CUE_EXPANSION_BATCH4_PLAN_REV19.sha256","evidence/cue_expansion_batch4_plan_rev19_hashcheck.txt","evidence/cue_batch4_gate_input_rev19.md","evidence/cue_batch4_dispatch_gate_evidence_rev19.txt","evidence/cue_batch4_orchestrator_snapshot.py","evidence/cue_batch4_vps_helper_snapshot.py","evidence/cue_batch4_rev19_offline_tests.py","evidence/cue_batch4_rev19_offline_tests_output.txt"],"attempt":0,"delivery_sha":"f13659875c6c38559e30665ae4b3b737d03e4e8a","last_error":null,"requested_at":"2026-12-12T04:50:59Z","result_ref":null,"review_commit_sha":null,"review_round":19,"run_id":null,"schema_version":"1.1","status":"pending","submission":null,"task_id":"cue-expansion-batch4-20261212","updated_at":"2026-12-12T04:50:59Z"}
+{
+  "artifact_refs": [
+    "parallel/CUE_EXPANSION_BATCH4_REMAINING6_PLAN_REV19.md",
+    "evidence/MANIFEST_CUE_EXPANSION_BATCH4_PLAN_REV19.sha256",
+    "evidence/cue_expansion_batch4_plan_rev19_hashcheck.txt",
+    "evidence/cue_batch4_gate_input_rev19.md",
+    "evidence/cue_batch4_dispatch_gate_evidence_rev19.txt",
+    "evidence/cue_batch4_orchestrator_snapshot.py",
+    "evidence/cue_batch4_vps_helper_snapshot.py",
+    "evidence/cue_batch4_rev19_offline_tests.py",
+    "evidence/cue_batch4_rev19_offline_tests_output.txt"
+  ],
+  "attempt": 1,
+  "delivery_sha": "f13659875c6c38559e30665ae4b3b737d03e4e8a",
+  "last_error": null,
+  "requested_at": "2026-12-12T04:50:59Z",
+  "result_ref": "REVIEWS/cue-expansion-batch4-20261212-r19-run-cue-expansion-batch4-20261212-r19-review-1.md",
+  "review_commit_sha": "70aa7344785ffbe15e950d2bb0c26a8260e625fd",
+  "review_round": 19,
+  "run_id": "run-cue-expansion-batch4-20261212-r19-review-1",
+  "schema_version": "1.1",
+  "status": "replied",
+  "submission": {
+    "kind": "chat_message",
+    "detail": "Review pointer received as a user message in this ChatGPT conversation; review report committed. No resident-runner UI submission evidence is claimed."
+  },
+  "task_id": "cue-expansion-batch4-20261212",
+  "updated_at": "2026-12-12T04:54:12.966Z"
+}
