@@ -255,22 +255,24 @@ def _waiting_events(kind, event_id="evt-1"):
     return [ev("status_update", FUTURE, status_update={"agent_status": "waiting", "status_detail": detail})]
 
 def test_waiting_ask(adapter, fake):
+    adapter.submit({"task_id": "amos-wait", "objective": "turn"})  # turn marker (Rev2 fail-closed window)
     fake.task_status = "waiting"
     fake.events = _waiting_events("ask")
     st = adapter.get_status(BOUND)
     assert st["status"] == "waiting_user" and st["waiting_kind"] == "ask"
     # answering an ask is a plain message
     out = adapter.continue_task(BOUND, "my answer")
-    assert out["status"] == "running" and len(fake.posts_to("task.sendMessage")) == 1
+    assert out["status"] == "running" and len(fake.posts_to("task.sendMessage")) == 2  # submit + answer
 
 def test_waiting_confirm_blocks_plain_message(adapter, fake):
+    adapter.submit({"task_id": "amos-wait", "objective": "turn"})  # turn marker (Rev2)
     fake.task_status = "waiting"
     fake.events = _waiting_events("confirm", event_id="evt-77")
     st = adapter.get_status(BOUND)
     assert st["status"] == "waiting_user" and st["waiting_kind"] == "confirm_action"
     assert st["waiting_for_event_id"] == "evt-77"
     out = adapter.continue_task(BOUND, "sure, go ahead")  # plain text must NOT confirm
-    assert out["status"] == "waiting_user" and fake.posts_to("task.sendMessage") == []
+    assert out["status"] == "waiting_user" and len(fake.posts_to("task.sendMessage")) == 1  # submit only
     assert fake.posts_to("task.confirmAction") == []
     out2 = adapter.continue_task(BOUND, {"type": "confirm_action", "event_id": "evt-77", "input": {"ok": True}})
     assert out2["status"] == "running" and len(fake.posts_to("task.confirmAction")) == 1

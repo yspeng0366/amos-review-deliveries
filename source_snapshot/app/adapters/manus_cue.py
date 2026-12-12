@@ -426,9 +426,16 @@ class ManusCueAdapter(BaseAdapter):
         return _sort_events(events)
 
     @staticmethod
-    def _waiting_kind(events: list[dict]) -> tuple[str | None, str | None]:
+    def _waiting_kind(events: list[dict], marker: int | None = None) -> tuple[str | None, str | None]:
         """Inspect the newest status_update for a waiting state.
-        Returns (waiting_kind, waiting_for_event_id)."""
+        Returns (waiting_kind, waiting_for_event_id). When a turn
+        submission marker is given, only events at/after the marker
+        count (missing/invalid timestamps are excluded): a stale
+        waiting event from an earlier turn in a reused conversation
+        must never classify the current turn."""
+        if marker is not None:
+            events = [ev for ev in events
+                      if (ts := _event_ts(ev)) is not None and ts >= marker]
         for ev in events:
             if ev.get("type") != "status_update":
                 continue
@@ -462,14 +469,26 @@ class ManusCueAdapter(BaseAdapter):
             out["note"] = "Manus reports the task as deleted; not treated as cancelled or failed."
             return out
         if raw == "waiting":
-            kind, event_id = self._waiting_kind(events)
+            marker = self._latest_turn(provider_ref).get("submitted_ms")
+            if marker is None:
+                # No turn window can be established: do not attribute a
+                # specific waiting kind from possibly-stale events.
+                # Park as waiting_user/unknown_waiting; the worker's
+                # capped poll-only recovery bounds re-polling.
+                out["status"] = "waiting_user"
+                out["waiting_kind"] = "unknown_waiting"
+                out["stop_reason"] = "waiting_no_turn_context"
+                return out
+            kind, event_id = self._waiting_kind(events, marker)
             out["status"] = "waiting_user"
             out["waiting_kind"] = kind or "unknown_waiting"
             if event_id:
                 out["waiting_for_event_id"] = event_id
             return out
         if raw == "stopped":
-            kind, event_id = self._waiting_kind(events)
+            marker0 = self._latest_turn(provider_ref).get("submitted_ms")
+            kind, event_id = (self._waiting_kind(events, marker0)
+                              if marker0 is not None else (None, None))
             if kind:
                 out["status"] = "waiting_user"
                 out["waiting_kind"] = kind

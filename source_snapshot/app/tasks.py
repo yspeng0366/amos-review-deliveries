@@ -15,6 +15,11 @@ from .task_state import assert_transition, is_terminal, IllegalTransition
 from .validation import validate_result_envelope
 from .adapters.base import ConversationBusyError
 
+WAITING_RECOVERY_CAP = 30
+"""Durable cap on poll-only recovery attempts for a waiting_user task
+whose submission is proven by a submitted DispatchRecord. Attempts are
+counted from persisted TaskEvents, so the cap survives worker restart."""
+
 class TaskNotFound(Exception):
     pass
 
@@ -363,6 +368,46 @@ class TaskService:
             self.transition(task, "unknown", "outcome_unknown", **creds)
         self.db.commit()
         return task
+
+    # -- waiting_user poll-only recovery (Cue Rev2) ---------------------------
+    def waiting_recovery_state(self, task_id: str) -> dict:
+        """Eligibility + durable attempt count for poll-only recovery.
+        Eligible ONLY when a persisted DispatchRecord proves submission
+        (submit_status=submitted, provider_ref present and matching the
+        task). Prepared/submitting/failed/outcome_unknown records and
+        missing/mismatched provider refs never activate recovery."""
+        task = self.get(task_id)
+        record = self.db.get(DispatchRecord, task_id)
+        attempts = (self.db.query(TaskEvent)
+                    .filter_by(task_id=task_id, event_type="waiting_recovery_poll")
+                    .count())
+        eligible = bool(
+            task.status == "waiting_user" and task.agent_id
+            and record is not None and record.submit_status == "submitted"
+            and record.provider_ref and task.provider_ref
+            and record.provider_ref == task.provider_ref)
+        return {"eligible": eligible, "attempts": attempts,
+                "cap": WAITING_RECOVERY_CAP}
+
+    def claim_waiting_recovery(self, task_id: str, owner: str | None = None,
+                               fencing_token: int | None = None) -> int | None:
+        """Atomically (under the caller's lease/fencing) record one
+        recovery poll attempt. Returns the new attempt count, or None
+        when ineligible or the durable cap is reached (genuine waiting
+        is parked, never polled past the cap, never resubmitted)."""
+        task = self.get(task_id)
+        try:
+            self.assert_fencing(task, owner, fencing_token)
+        except StaleFencing as e:
+            self._reject(task_id, "waiting_recovery:entry", owner, e)
+        state = self.waiting_recovery_state(task_id)
+        if not state["eligible"] or state["attempts"] >= state["cap"]:
+            self.db.commit()
+            return None
+        self._event(task, "waiting_recovery_poll",
+                    {"attempt": state["attempts"] + 1, "cap": state["cap"]})
+        self.db.commit()
+        return state["attempts"] + 1
 
     _STATUS_MAP = {"running": "running", "waiting_user": "waiting_user",
                    "waiting_external": "waiting_external", "failed": "failed",

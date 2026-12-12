@@ -28,6 +28,23 @@ def process_task(db, task_id: str, owner: str, adapter_factory=None) -> str:
     try:
         if task.status in ("draft", "planned", "queued", "approval_required"):
             task = svc.dispatch(task_id, owner, token)
+        if task.status == "waiting_user":
+            # Poll-only recovery (Cue Rev2): a waiting_user task whose
+            # submission is proven by a persisted submitted
+            # DispatchRecord is re-polled — NEVER re-dispatched. The
+            # durable attempt cap parks genuine AskUser/confirmation
+            # waits; ineligible tasks stay parked as before.
+            attempt = svc.claim_waiting_recovery(task_id, owner, token)
+            if attempt is None:
+                return "waiting_user"
+            task = svc.poll(task_id, owner, token)
+            if task.status == "verifying":
+                task = svc.collect(task_id, owner, token)
+            if task.status == "waiting_user":
+                state = svc.waiting_recovery_state(task_id)
+                return ("waiting_recovery" if state["attempts"] < state["cap"]
+                        else "waiting_user")
+            return task.status
         for _ in range(POLL_ROUNDS):
             if is_terminal(task.status) or task.status in ("waiting_user", "waiting_external", "unknown"):
                 break
@@ -52,7 +69,7 @@ def is_safe_ack(status: str) -> bool:
     from .models import TASK_TERMINAL
     return status in set(TASK_TERMINAL) | {"waiting_user", "waiting_external", "unknown", "missing"}
 
-RESCHEDULABLE = ("queued", "dispatched", "running", "verifying")
+RESCHEDULABLE = ("queued", "dispatched", "running", "verifying", "waiting_recovery")
 """Statuses a worker cycle may legitimately end in while work remains:
 the task is re-delivered (InMemoryQueue.reschedule with backoff, or
 Redis pending/claim) and driven further — poll/collect only, since the
@@ -75,7 +92,16 @@ def requeue_dispatchable(db) -> int:
     active = (db.query(Task).filter(Task.agent_id.isnot(None),
                                      Task.status.in_(["dispatched", "running", "verifying", "unknown"]))
               .all())
-    rows = fresh + [t for t in active if t.task_id in recoverable_ids]
+    # waiting_user recovery (Cue Rev2): only with a submitted record
+    # whose provider_ref matches the task — poll-only, never resubmit.
+    submitted = {r.task_id: r.provider_ref for r in db.query(DispatchRecord)
+                 .filter(DispatchRecord.submit_status == "submitted").all()
+                 if r.provider_ref}
+    waiting = (db.query(Task).filter(Task.agent_id.isnot(None),
+                                      Task.status == "waiting_user").all())
+    rows = (fresh + [t for t in active if t.task_id in recoverable_ids]
+            + [t for t in waiting if submitted.get(t.task_id) == t.provider_ref
+               and t.provider_ref])
     q = get_queue()
     for t in rows:
         q.enqueue(t.task_id)
