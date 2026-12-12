@@ -1,30 +1,27 @@
 {
   "schema_version": "1.1",
   "task_id": "hark-stageB-plan-20261212",
-  "delivery_sha": "61adda7e466073da1855f43ac062f8d56c120a57",
-  "review_round": 4,
+  "delivery_sha": "949eabc36e9512b5c6c59576e76bae315c17414c",
+  "review_round": 5,
   "artifact_refs": [
-    "parallel/HARK_STAGEB_PLAN_REV4_20261212.md",
+    "parallel/HARK_STAGEB_PLAN_REV5_20261212.md",
     "evidence/hark_stageB_transport_mock.py",
     "evidence/hark_stageB_secret_file.py",
     "evidence/test_hark_stageB_transport_mock.py",
     "evidence/test_hark_stageB_secret_file.py",
-    "evidence/hark_stageB_plan_rev4_tests.txt",
-    "evidence/MANIFEST_HARK_STAGEB_PLAN_REV4_20261212.sha256",
-    "evidence/hark_stageB_plan_rev4_20261212_hashcheck.txt",
-    "evidence/hark_stageB_gate_input_rev4.md",
-    "evidence/hark_stageB_dispatch_gate_evidence_rev4.txt"
+    "evidence/hark_stageB_plan_rev5_tests.txt",
+    "evidence/MANIFEST_HARK_STAGEB_PLAN_REV5_20261212.sha256",
+    "evidence/hark_stageB_plan_rev5_20261212_hashcheck.txt",
+    "evidence/hark_stageB_gate_input_rev5.md",
+    "evidence/hark_stageB_dispatch_gate_evidence_rev5.txt"
   ],
-  "requested_at": "2026-12-12T04:27:35Z",
-  "status": "replied",
-  "attempt": 1,
-  "run_id": "run-hark-stageB-plan-20261212-r4-review-1",
-  "result_ref": "REVIEWS/hark-stageB-plan-20261212-r4-run-hark-stageB-plan-20261212-r4-review-1.md",
-  "review_commit_sha": "c803bc57377804a4d63d4cf222271fa70a060199",
-  "submission": {
-    "kind": "chat_message",
-    "detail": "REVISE: schema checks miss SQLite PRIMARY KEY ON CONFLICT IGNORE/REPLACE. These retain checked column/index metadata but duplicate INSERT can return success, letting claim() authorize another POST. Add both schema fixtures and actual zero-POST duplicate tests. 51 tests are submitter evidence. No Hark login, secret, or Stage B execution."
-  },
+  "requested_at": "2026-12-12T04:37:25Z",
+  "status": "pending",
+  "attempt": 0,
+  "run_id": null,
+  "result_ref": null,
+  "review_commit_sha": null,
+  "submission": null,
   "last_error": null,
-  "updated_at": "2026-12-12T04:30:00Z"
+  "updated_at": "2026-12-12T04:37:25Z"
 }
