@@ -4,15 +4,20 @@
     "evidence/MANIFEST_CUE_TURNID_DEPLOY_REV2_20261212.sha256",
     "evidence/cue_turnid_rev2_readback_raw.txt"
   ],
-  "attempt": 0,
+  "attempt": 1,
   "delivery_sha": "7786a94ecea409ad12b6d2181929c1cf77e78a78",
   "last_error": null,
   "requested_at": "2026-12-12T05:08:44Z",
-  "result_ref": null,
+  "result_ref": "REVIEWS/cue-turnid-deploy-20261212-r2-run-cue-turnid-deploy-20261212-r2-review-1.md",
   "review_round": 2,
-  "run_id": null,
+  "run_id": "run-cue-turnid-deploy-20261212-r2-review-1",
   "schema_version": "1.1",
-  "status": "pending",
+  "status": "replied",
   "task_id": "cue-turnid-deploy-20261212",
-  "updated_at": "2026-12-12T05:08:44Z"
+  "updated_at": "2026-12-12T05:18:00Z",
+  "review_commit_sha": "affeb9be8ac56ebdd2a0fd83efe2969d4271482f",
+  "submission": {
+    "kind": "chat_message",
+    "detail": "Review pointer received as a user message in this ChatGPT conversation; review report committed. No resident-runner UI submission evidence is claimed."
+  }
 }
