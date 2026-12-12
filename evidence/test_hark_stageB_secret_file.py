@@ -13,6 +13,7 @@ from hark_stageB_secret_file import (
     cleanup_secret,
     ensure_secret_dir,
     read_secret,
+    read_secret_str,
     secret_metadata,
     write_secret,
 )
@@ -170,6 +171,74 @@ def test_no_temp_files_left_after_write():
     d = fresh_dir()
     write_secret(d, "token", FAKE)
     assert sorted(os.listdir(d)) == ["token"]
+
+
+# --- Rev4 R3-2/R3-3: string interface + race-oriented tests ---
+
+def test_read_secret_str_valid_and_invalid():
+    d = fresh_dir()
+    write_secret(d, "s", b"fake-token-123")
+    assert read_secret_str(d, "s") == "fake-token-123"
+    write_secret(d, "bad-utf8", b"\xff\xfe")
+    try:
+        read_secret_str(d, "bad-utf8")
+        raise AssertionError("expected SecretFileError")
+    except SecretFileError as exc:
+        assert "utf8" in str(exc)
+    write_secret(d, "spaced", b"has space")
+    try:
+        read_secret_str(d, "spaced")
+        raise AssertionError("expected SecretFileError")
+    except SecretFileError as exc:
+        assert "visible_ascii" in str(exc)
+
+
+def test_write_link_race_symlink_appears_target_untouched():
+    # Final name is swapped in as a symlink between the existence
+    # check and link(): write must refuse, target untouched, no
+    # temp residue.
+    d = fresh_dir()
+    target = os.path.join(os.path.dirname(d), "target.txt")
+    with open(target, "wb") as fh:
+        fh.write(b"original")
+    real_link = os.link
+
+    def racing_link(src, dst, src_dir_fd=None, dst_dir_fd=None):
+        os.symlink(target, os.path.join(d, dst))
+        return real_link(src, dst, src_dir_fd=src_dir_fd,
+                         dst_dir_fd=dst_dir_fd)
+
+    os.link = racing_link
+    try:
+        write_secret(d, "s", FAKE)
+        raise AssertionError("expected SecretFileError")
+    except SecretFileError as exc:
+        assert "already_exists" in str(exc)
+    finally:
+        os.link = real_link
+    with open(target, "rb") as fh:
+        assert fh.read() == b"original"
+    assert os.path.islink(os.path.join(d, "s"))
+    assert [n for n in os.listdir(d) if n.startswith(".tmp-")] == []
+
+
+def test_dir_replaced_by_symlink_after_ensure_refused():
+    base = tempfile.mkdtemp(prefix="hark-secret-")
+    os.chmod(base, 0o700)
+    vault = ensure_secret_dir(os.path.join(base, "vault"))
+    write_secret(vault, "s", FAKE)
+    os.rename(vault, vault + ".real")
+    os.symlink(vault + ".real", vault)
+    for fn in (lambda: read_secret(vault, "s"),
+               lambda: write_secret(vault, "t", FAKE),
+               lambda: cleanup_secret(vault, "s")):
+        try:
+            fn()
+            raise AssertionError("expected SecretFileError")
+        except SecretFileError as exc:
+            assert "dir_not_plain" in str(exc)
+    # Real file behind the symlink untouched.
+    assert read_secret(vault + ".real", "s") == FAKE
 
 
 if __name__ == "__main__":

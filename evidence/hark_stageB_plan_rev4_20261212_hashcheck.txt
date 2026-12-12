@@ -1,0 +1,8 @@
+parallel/HARK_STAGEB_PLAN_REV4_20261212.md: OK
+evidence/hark_stageB_transport_mock.py: OK
+evidence/hark_stageB_secret_file.py: OK
+evidence/test_hark_stageB_transport_mock.py: OK
+evidence/test_hark_stageB_secret_file.py: OK
+evidence/hark_stageB_plan_rev4_tests.txt: OK
+evidence/hark_stageB_gate_input_rev4.md: OK
+evidence/hark_stageB_dispatch_gate_evidence_rev4.txt: OK

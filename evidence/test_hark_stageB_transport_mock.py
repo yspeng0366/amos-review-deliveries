@@ -1,4 +1,5 @@
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -6,7 +7,11 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import hark_stageB_transport_mock as transport_mod
 from hark_stageB_transport_mock import OfflineClient
+from hark_stageB_secret_file import (
+    ensure_secret_dir, read_secret, read_secret_str,
+    write_secret)
 
 FAKE = "fake-secret-value-for-offline-test"
 HEALTH_OK = (200, {"ok": True})
@@ -352,6 +357,180 @@ def test_ledger_records_key_hash_not_marker_or_secret():
     assert b"marker-xyz" not in raw
     assert FAKE.encode() not in raw
     assert b"k1" not in raw  # only the SHA-256 of the key is stored
+
+
+# --- Rev4 R3-1: pre-existing ledger schema validated fail-closed ---
+
+def _fixture_ledger(ddl, user_version=None, rows=()):
+    ledger_dir = tempfile.mkdtemp(prefix="hark-ledger-")
+    os.chmod(ledger_dir, 0o700)
+    ledger = os.path.join(ledger_dir, "attempts.db")
+    fd = os.open(ledger, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    os.close(fd)
+    conn = sqlite3.connect(ledger)
+    for stmt in ddl:
+        conn.execute(stmt)
+    for row in rows:
+        conn.execute("INSERT INTO attempts VALUES (?, ?)", row)
+    if user_version is not None:
+        conn.execute(f"PRAGMA user_version={user_version}")
+    conn.commit()
+    conn.close()
+    os.chmod(ledger, 0o600)
+    return ledger
+
+
+def _assert_schema_fail_closed(ledger):
+    for _ in range(2):  # first and second claim both refuse
+        c, calls = client_for([HEALTH_OK], ledger, [0.0])
+        assert c.health() is True
+        r = c.send_once("m", "k1")
+        assert r["state"] == "unknown", r
+        assert r["reason"].startswith("ledger:ledger_schema"), r
+        assert posts(calls) == []
+
+
+def test_ledger_no_pk_table_fail_closed_zero_post():
+    # Reviewer fixture: valid DB, attempts without uniqueness.
+    ledger = _fixture_ledger(
+        ["CREATE TABLE attempts (key_hash TEXT, state TEXT)"])
+    _assert_schema_fail_closed(ledger)
+
+
+def test_ledger_wrong_column_name_fail_closed():
+    ledger = _fixture_ledger(
+        ["CREATE TABLE attempts (k TEXT PRIMARY KEY, state TEXT)"])
+    _assert_schema_fail_closed(ledger)
+
+
+def test_ledger_wrong_column_type_fail_closed():
+    ledger = _fixture_ledger(
+        ["CREATE TABLE attempts (key_hash INTEGER PRIMARY KEY,"
+         " state TEXT NOT NULL)"])
+    _assert_schema_fail_closed(ledger)
+
+
+def test_ledger_incompatible_schema_version_fail_closed():
+    ledger = _fixture_ledger(
+        ["CREATE TABLE attempts (key_hash TEXT PRIMARY KEY,"
+         " state TEXT NOT NULL)"], user_version=99)
+    _assert_schema_fail_closed(ledger)
+
+
+def test_ledger_extra_table_fail_closed():
+    ledger = _fixture_ledger(
+        ["CREATE TABLE attempts (key_hash TEXT PRIMARY KEY,"
+         " state TEXT NOT NULL)",
+         "CREATE TABLE extra (x TEXT)"], user_version=1)
+    _assert_schema_fail_closed(ledger)
+
+
+def test_ledger_bad_existing_rows_fail_closed():
+    ledger = _fixture_ledger(
+        ["CREATE TABLE attempts (key_hash TEXT PRIMARY KEY,"
+         " state TEXT NOT NULL)"], user_version=1,
+        rows=[("not-a-hash", "recorded_before_dispatch")])
+    _assert_schema_fail_closed(ledger)
+
+
+def test_ledger_legacy_exact_schema_still_suppresses():
+    # Rev3 exact schema with user_version=0: accepted, stamped,
+    # duplicate suppression intact.
+    import hashlib
+    key_hash = hashlib.sha256(b"k1").hexdigest()
+    ledger = _fixture_ledger(
+        ["CREATE TABLE attempts (key_hash TEXT PRIMARY KEY,"
+         " state TEXT NOT NULL)"],
+        rows=[(key_hash, "recorded_before_dispatch")])
+    c, calls = client_for([HEALTH_OK], ledger, [0.0])
+    assert c.health() is True
+    assert c.send_once("m", "k1")["reason"] == "duplicate_suppressed"
+    assert posts(calls) == []
+    conn = sqlite3.connect(ledger)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
+    conn.close()
+
+
+# --- Rev4 R3-2: one secret interface, bytes/str, fail closed ---
+
+def _client_with_provider(provider, script):
+    calls = []
+    script = list(script)
+    ledger_dir = tempfile.mkdtemp(prefix="hark-ledger-")
+    os.chmod(ledger_dir, 0o700)
+
+    def transport(method, path, headers, body):
+        calls.append((method, path, headers.get("Authorization")))
+        return script.pop(0)
+
+    client = OfflineClient(
+        transport, provider, clock=lambda: 0.0, sleep=lambda s: None,
+        ledger_path=os.path.join(ledger_dir, "attempts.db"))
+    return client, calls
+
+
+def test_secret_bytes_provider_accepted():
+    c, calls = _client_with_provider(lambda: FAKE.encode(),
+                                     [HEALTH_OK, SEND_OK])
+    assert c.health() is True
+    assert c.send_once("m", "k1")["state"] == "accepted"
+    assert all(h == "Bearer " + FAKE for _, _, h in calls)
+
+
+def test_read_secret_integration_bytes_and_str():
+    secret_dir = tempfile.mkdtemp(prefix="hark-secret-")
+    os.chmod(secret_dir, 0o700)
+    ensure_secret_dir(secret_dir)
+    write_secret(secret_dir, "s", FAKE.encode())
+    for provider in (lambda: read_secret(secret_dir, "s"),
+                     lambda: read_secret_str(secret_dir, "s")):
+        c, calls = _client_with_provider(provider, [HEALTH_OK, SEND_OK])
+        assert c.health() is True
+        assert c.send_once("m", "k1")["state"] == "accepted"
+        assert all(h == "Bearer " + FAKE for _, _, h in calls)
+        assert FAKE not in repr(c)
+        assert all(FAKE not in entry for entry in c.log)
+
+
+def test_secret_wrong_type_and_invalid_encoding_fail_closed():
+    bad_values = [123, None, ["x"], b"\xff\xfe", "", b"",
+                  "has space", "tab\there", b"line\nbreak"]
+    for value in bad_values:
+        c, calls = _client_with_provider(lambda v=value: v, [HEALTH_OK])
+        assert c.health() is False, value
+        assert calls == [], value  # zero transport calls
+        assert c.send_once("m", "k1")["reason"] == "health_not_verified"
+        assert calls == []
+
+
+# --- Rev4 R3-3: ledger name swapped between check and use ---
+
+def test_ledger_swapped_before_connect_fail_closed_zero_post():
+    c, calls, now, ledger = make([HEALTH_OK, SEND_OK])
+    assert c.health() is True
+    assert c.send_once("m", "k0")["state"] == "accepted"
+    real_connect = transport_mod.sqlite3.connect
+
+    def swapping_connect(path, **kwargs):
+        # Attacker swaps the validated name for a symlink to a
+        # fresh database between check and connect.
+        os.rename(ledger, ledger + ".orig")
+        other = ledger + ".other"
+        fd = os.open(other, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        os.close(fd)
+        os.symlink(other, ledger)
+        return real_connect(path, **kwargs)
+
+    c2, calls2 = client_for([HEALTH_OK], ledger, now)
+    assert c2.health() is True
+    transport_mod.sqlite3.connect = swapping_connect
+    try:
+        r = c2.send_once("m", "k1")
+    finally:
+        transport_mod.sqlite3.connect = real_connect
+    assert r["state"] == "unknown", r
+    assert "ledger_identity_changed" in r["reason"], r
+    assert posts(calls2) == []
 
 
 if __name__ == "__main__":

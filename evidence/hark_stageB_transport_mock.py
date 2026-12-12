@@ -1,4 +1,4 @@
-"""Offline mock transport contract for Hark Stage B plan review (Rev3).
+"""Offline mock transport contract for Hark Stage B plan review (Rev4).
 
 No network, no real account, no real secret. The transport is an
 injected in-memory callable; tests drive every failure mode locally.
@@ -19,6 +19,19 @@ Rev3 hard gates (r2 review B1-B3):
   and client reconstruction; concurrent claims for the same key
   yield exactly one POST. Ledger problems fail closed (zero POST).
   Without a configured ledger, send_once refuses (zero POST).
+
+Rev4 hard gates (r3 review HARK-R3-1..3):
+- R3-1 the ledger validates any pre-existing SQLite schema before
+  every claim (exact columns, primary key, user_version, row
+  sanity); a structurally valid but wrong schema fails closed.
+- R3-2 one secret interface: the provider may return str or
+  bytes; bytes are decoded as strict UTF-8 at the client boundary
+  and the value is validated (nonempty visible ASCII) before any
+  header is built. Invalid values fail closed, zero requests.
+- R3-3 ledger path operations are anchored to an open directory
+  fd (dir_fd-relative, O_NOFOLLOW); the ledger file identity
+  (dev+inode) is re-verified around the SQLite connect/insert so
+  a name swapped between check and use fails closed.
 """
 from __future__ import annotations
 
@@ -44,44 +57,138 @@ class AttemptLedger:
     and symlinks / loose permissions / wrong owner fail closed.
     Only the SHA-256 of the idempotency key is stored, never the
     marker and never any secret.
+
+    Rev4: all name operations are relative to an open directory
+    fd; any pre-existing database schema is validated exactly
+    before a claim is recorded.
     """
+
+    SCHEMA_VERSION = 1
+    _DDL = ("CREATE TABLE attempts ("
+            " key_hash TEXT PRIMARY KEY,"
+            " state TEXT NOT NULL)")
+    _STATE = "recorded_before_dispatch"
 
     def __init__(self, path, expected_uid=None):
         self._path = os.fspath(path)
         self._uid = os.geteuid() if expected_uid is None else expected_uid
 
-    def _check_dir(self):
+    def _open_dir(self):
         parent = os.path.dirname(os.path.abspath(self._path))
         if not os.path.lexists(parent):
             os.makedirs(parent, mode=0o700)
-        st = os.lstat(parent)
-        if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
-            raise LedgerError("ledger_dir_not_plain_directory")
-        if st.st_uid != self._uid:
-            raise LedgerError("ledger_dir_wrong_owner")
-        if stat.S_IMODE(st.st_mode) != 0o700:
-            raise LedgerError("ledger_dir_mode_not_0700")
-        return parent
-
-    def _ensure_file(self):
-        self._check_dir()
         try:
-            fd = os.open(self._path,
-                         os.O_CREAT | os.O_EXCL | os.O_WRONLY
-                         | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            dir_fd = os.open(parent, os.O_RDONLY
+                             | getattr(os, "O_DIRECTORY", 0)
+                             | getattr(os, "O_NOFOLLOW", 0))
+        except OSError as exc:
+            raise LedgerError(
+                f"ledger_dir_open_failed:{exc.errno}") from None
+        try:
+            st = os.fstat(dir_fd)
+            if not stat.S_ISDIR(st.st_mode):
+                raise LedgerError("ledger_dir_not_plain_directory")
+            if st.st_uid != self._uid:
+                raise LedgerError("ledger_dir_wrong_owner")
+            if stat.S_IMODE(st.st_mode) != 0o700:
+                raise LedgerError("ledger_dir_mode_not_0700")
+        except BaseException:
+            os.close(dir_fd)
+            raise
+        return dir_fd
+
+    def _open_file(self, dir_fd):
+        name = os.path.basename(self._path)
+        if not name or name in (".", ".."):
+            raise LedgerError("ledger_bad_name")
+        created = False
+        try:
+            fd = os.open(name, os.O_CREAT | os.O_EXCL | os.O_RDWR
+                         | getattr(os, "O_NOFOLLOW", 0), 0o600,
+                         dir_fd=dir_fd)
+            created = True
         except FileExistsError:
-            pass
+            try:
+                fd = os.open(name, os.O_RDWR
+                             | getattr(os, "O_NOFOLLOW", 0),
+                             dir_fd=dir_fd)
+            except OSError as exc:
+                raise LedgerError(
+                    f"ledger_open_failed:{exc.errno}") from None
         except OSError as exc:
             raise LedgerError(f"ledger_create_failed:{exc.errno}") from None
-        else:
+        try:
+            if created:
+                os.fchmod(fd, 0o600)
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                raise LedgerError("ledger_not_plain_file")
+            if st.st_uid != self._uid:
+                raise LedgerError("ledger_wrong_owner")
+            if stat.S_IMODE(st.st_mode) != 0o600:
+                raise LedgerError("ledger_mode_not_0600")
+        except BaseException:
             os.close(fd)
-        st = os.lstat(self._path)
-        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
-            raise LedgerError("ledger_not_plain_file")
-        if st.st_uid != self._uid:
-            raise LedgerError("ledger_wrong_owner")
-        if stat.S_IMODE(st.st_mode) != 0o600:
-            raise LedgerError("ledger_mode_not_0600")
+            raise
+        return fd, name, (st.st_dev, st.st_ino)
+
+    def _verify_identity(self, dir_fd, name, identity):
+        try:
+            st = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+        except OSError:
+            raise LedgerError("ledger_identity_changed") from None
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode) \
+                or (st.st_dev, st.st_ino) != identity:
+            raise LedgerError("ledger_identity_changed")
+
+    def _validate_schema(self, conn):
+        """Fail closed unless the DB is empty or exactly our schema.
+
+        Runs inside BEGIN IMMEDIATE so no concurrent writer can
+        swap the schema between validation and insert.
+        """
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        objects = conn.execute(
+            "SELECT type, name, tbl_name FROM sqlite_master"
+            " WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name"
+        ).fetchall()
+        if not objects:
+            if version != 0:
+                raise LedgerError("ledger_schema_version")
+            conn.execute(self._DDL)
+            conn.execute(f"PRAGMA user_version={self.SCHEMA_VERSION}")
+            return
+        if objects != [("table", "attempts", "attempts")]:
+            raise LedgerError("ledger_schema_objects")
+        if version not in (0, self.SCHEMA_VERSION):
+            raise LedgerError("ledger_schema_version")
+        cols = conn.execute("PRAGMA table_info(attempts)").fetchall()
+        if cols != [(0, "key_hash", "TEXT", 0, None, 1),
+                    (1, "state", "TEXT", 1, None, 0)]:
+            raise LedgerError("ledger_schema_columns")
+        indexes = conn.execute("PRAGMA index_list(attempts)").fetchall()
+        pk_indexes = [row for row in indexes
+                      if row[2] == 1 and row[3] == "pk"]
+        if len(indexes) != 1 or len(pk_indexes) != 1:
+            raise LedgerError("ledger_schema_pk")
+        idx_cols = conn.execute(
+            f"PRAGMA index_info({pk_indexes[0][1]})").fetchall()
+        if [row[2] for row in idx_cols] != ["key_hash"]:
+            raise LedgerError("ledger_schema_pk")
+        if conn.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+            raise LedgerError("ledger_integrity")
+        bad = conn.execute(
+            "SELECT COUNT(*) FROM attempts WHERE"
+            " length(key_hash) != 64"
+            " OR key_hash GLOB '*[^0-9a-f]*'"
+            " OR state != ?", (self._STATE,)).fetchone()[0]
+        if bad:
+            raise LedgerError("ledger_schema_rows")
+        if version == 0:
+            # Exact-schema legacy (Rev3) ledger: stamp the version
+            # inside this transaction. Wrong schema already failed
+            # above regardless of version.
+            conn.execute(f"PRAGMA user_version={self.SCHEMA_VERSION}")
 
     def claim(self, idempotency_key):
         """Atomically record the attempt before dispatch.
@@ -95,30 +202,50 @@ class AttemptLedger:
             raise LedgerError("bad_idempotency_key")
         key_hash = hashlib.sha256(
             idempotency_key.encode("utf-8")).hexdigest()
-        self._ensure_file()
+        dir_fd = self._open_dir()
+        try:
+            file_fd, name, identity = self._open_file(dir_fd)
+            try:
+                return self._claim_locked(dir_fd, name, identity, key_hash)
+            finally:
+                os.close(file_fd)
+        finally:
+            os.close(dir_fd)
+
+    def _claim_locked(self, dir_fd, name, identity, key_hash):
         try:
             conn = sqlite3.connect(self._path, timeout=5.0,
                                    isolation_level=None)
         except sqlite3.Error:
             raise LedgerError("ledger_open_failed") from None
         try:
+            # The name must still resolve to the exact file we
+            # validated; a swap between check and connect (or
+            # during the transaction) fails closed before insert.
+            self._verify_identity(dir_fd, name, identity)
             conn.execute("PRAGMA busy_timeout=5000")
             conn.execute("PRAGMA synchronous=FULL")
             conn.execute("BEGIN IMMEDIATE")
-            conn.execute(
-                "CREATE TABLE IF NOT EXISTS attempts ("
-                " key_hash TEXT PRIMARY KEY,"
-                " state TEXT NOT NULL)")
+            self._verify_identity(dir_fd, name, identity)
+            self._validate_schema(conn)
             try:
                 conn.execute(
                     "INSERT INTO attempts (key_hash, state) VALUES (?, ?)",
-                    (key_hash, "recorded_before_dispatch"))
+                    (key_hash, self._STATE))
             except sqlite3.IntegrityError:
-                conn.execute("ROLLBACK")
+                # Duplicate: commit (not rollback) so a legacy
+                # schema-version stamp from validation persists;
+                # no row was inserted by this claim.
+                conn.execute("COMMIT")
                 return False
+            self._verify_identity(dir_fd, name, identity)
             conn.execute("COMMIT")
             return True
         except LedgerError:
+            try:
+                conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
             raise
         except sqlite3.Error:
             try:
@@ -168,13 +295,36 @@ class OfflineClient:
         # Valid while age <= window; older than the window is expired.
         return self._clock() - self._health_at <= self.health_window_s
 
-    def _call(self, method, path, body=None):
+    def _authorization_header(self):
+        """One explicit secret interface (Rev4, HARK-R3-2).
+
+        The provider may return str or bytes (e.g. read_secret /
+        read_secret_str from the secret-file component). Bytes are
+        decoded as strict UTF-8 here; the value must be nonempty
+        visible ASCII (no whitespace/control) and bounded. Any
+        invalid type/value fails closed before a header exists,
+        without leaking the value into errors or logs.
+        """
         try:
             secret = self._secret_provider()
         except Exception:
             self._invalidate_health()
             raise TransportError("secret_unavailable") from None
-        headers = {"Authorization": "Bearer " + secret}
+        if isinstance(secret, (bytes, bytearray)):
+            try:
+                secret = bytes(secret).decode("utf-8", "strict")
+            except UnicodeDecodeError:
+                self._invalidate_health()
+                raise TransportError("secret_invalid") from None
+        if not isinstance(secret, str) or not secret \
+                or len(secret) > 65536 \
+                or any(not (33 <= ord(ch) <= 126) for ch in secret):
+            self._invalidate_health()
+            raise TransportError("secret_invalid")
+        return "Bearer " + secret
+
+    def _call(self, method, path, body=None):
+        headers = {"Authorization": self._authorization_header()}
         try:
             status, payload = self._transport(method, path, headers, body)
         except Exception as exc:  # connection error / timeout / lost response
